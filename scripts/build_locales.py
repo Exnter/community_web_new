@@ -22,6 +22,7 @@ OVERRIDES = {
         'Your account is restricted from editing right now.': 'Your account is restricted from editing right now.',
         'Content is too long, please shorten it and try again.': 'Content is too long, please shorten it and try again.',
         'Network error, please check your connection.': 'Network error, please check your connection.',
+        'wiki.template.unknown': 'Unknown template.',
     },
     'zh-hans': {
         'START::DASH': '开始吧!!',
@@ -480,15 +481,23 @@ def parse_po(path):
 
 def main():
     result = {}
+    english_from_po = {}
     for code, folder in PO_DIRS.items():
         path = os.path.join(LOCALE, folder, 'LC_MESSAGES', 'django.po')
-        result[code] = dict(parse_po(path))
-        print(f'{code:8s} {folder:8s} {len(result[code]):4d} translated entries')
+        entries = dict(parse_po(path))
+        result[code] = entries
+        if code == 'en':
+            # 英文的 msgid 本身就是界面文案，t() 找不到字典项时会原样回退，
+            # 所以只保留「msgid 是符号键、msgstr 才是真正英文」的条目。
+            # 否则 reg_notice / reg_1 / index_intro 这类键会在英文站露出裸键。
+            english_from_po = {k: v for k, v in entries.items() if v != k}
+        print(f'{code:8s} {folder:8s} {len(entries):4d} translated entries')
 
     for code, extra in OVERRIDES.items():
         result[code].update(extra)
 
-    result['en'] = dict(OVERRIDES['en'])
+    # 英文以 en.po 的符号键译文为底，OVERRIDES 里的新词条优先。
+    result['en'] = {**english_from_po, **OVERRIDES['en']}
 
     header = (
         "import type { Locale } from './i18nTypes'\n\n"

@@ -224,9 +224,23 @@ export default function AuthPage() {
         return
       }
       if (mode === 'reg') {
+        // 老站注册成功后服务端直接 login()，跳转 /index 时已是登录态。
+        // /account/register/wt 同样下发 uid/token/tokenStore，这里要写进会话，
+        // 否则只是把游客跳到首页，看起来像「注册没生效」。
+        const regKey = res.token ?? res.key ?? ''
+        if (regKey) {
+          signIn({
+            uid: Number(res.uid ?? 0),
+            key: regKey,
+            storeKey: res.tokenStore ?? res.storeKey,
+            username: res.username ?? ret.name ?? '',
+            groups: Array.isArray(res.group) ? res.group : res.group ? [res.group] : [],
+          })
+        }
         setTip(SUCCESS_TIP[mode])
         showNotify(tips[mode][SUCCESS_TIP[mode]].text, 'succ')
-        scheduleRedirect(URLS.index, 800)
+        const q = new URLSearchParams(search)
+        scheduleRedirect(q.get('next') || URLS.index, 800)
         return
       }
       setTip(SUCCESS_TIP[mode])
