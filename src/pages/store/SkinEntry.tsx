@@ -78,6 +78,12 @@ export default function SkinEntry() {
     {} as Record<string, any>,
   )
 
+  // 与老站 show_submit_page 一致：状态按钮只对皮肤管理员出现，且按当前状态
+  // 只显示一个（未上架 → Stable，已上架 → Beta）。can_edit=false 时禁止保存。
+  const btnStable = pageData.btn_stable === true
+  const btnBeta = pageData.btn_beta === true
+  const canEdit = pageData.can_edit !== false
+
   useEffect(() => {
     const skin: any = pageData.skin ?? {}
     if (!skin || Object.keys(skin).length === 0) return
@@ -102,6 +108,10 @@ export default function SkinEntry() {
   }
 
   const onSave = async () => {
+    if (!canEdit) {
+      showNotify('You have no permission to edit this skin', 'err')
+      return
+    }
     if (!name.trim() || name.length > 100) {
       showNotify(TIP.VALID_NAME, 'err')
       return
@@ -233,6 +243,7 @@ export default function SkinEntry() {
         <div id="option">
           <form id="basic" onSubmit={(e) => e.preventDefault()}>
             {!skinId && <div className="hint">Please fill the basic info first before uploading images and skin file</div>}
+            {!canEdit && <div className="hint">You have no permission to edit this skin</div>}
             <input id="skin_id" type="hidden" value={skinId} readOnly />
             <div className="row">
               <span className="g_round field">{i18nT('Skin name')}</span>
@@ -356,8 +367,8 @@ export default function SkinEntry() {
         <UploadProgress percent={progress} />
         <div id="btn_bottom">
           <div className="g_btn btn" data-type="btn_save" onClick={() => void onSave()}>{skinId ? i18nT('Save') : i18nT('Next')}</div>
-          {skinId && <div className="g_btn btn" data-type="btn_stable" onClick={() => void onStatus(2)}>Stable</div>}
-          {skinId && <div className="g_btn btn" data-type="btn_beta" onClick={() => void onStatus(1)}>Beta</div>}
+          {btnStable && <div className="g_btn btn" data-type="btn_stable" onClick={() => void onStatus(2)}>Stable</div>}
+          {btnBeta && <div className="g_btn btn" data-type="btn_beta" onClick={() => void onStatus(1)}>Beta</div>}
           <a href="#" className="btn" data-type="cancel" onClick={(e) => { e.preventDefault(); onCancel() }}>{i18nT('Cancel')}</a>
         </div>
       </div>
