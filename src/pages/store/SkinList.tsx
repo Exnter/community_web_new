@@ -151,11 +151,11 @@ export default function SkinList() {
               <span className={`radio${status === 0 ? ' curr' : ''}`} data-id="0" onClick={() => { setStatus(0) }}>{i18nT('All')}</span>
             </div>
           </div>
-          <div style={{ display: 'none' }}>
+          <div>
             <span className="g_round">{i18nT('Creator')}</span>
             <input id="cl_creator" className="g_round filter-input" value={creator} onChange={(e) => setCreator(e.target.value)} />
           </div>
-          <div style={{ display: 'none' }}>
+          <div>
             <span className="g_round">{i18nT('Keywords')}</span>
             <input id="cl_key" className="g_round filter-input" value={keyword} onChange={(e) => setKeyword(e.target.value)} />
           </div>
