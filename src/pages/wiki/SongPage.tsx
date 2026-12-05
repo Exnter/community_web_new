@@ -250,8 +250,9 @@ export default function SongPage() {
         </div>
       ) : (
         <div className="g_cont2 g_rblock nochart">
+          {/* v3 /page/create 只建 article，?type=3 已不再有对应表单；保留说明文字，
+              去掉会把用户带到空标题 article 表单的 Add 链接（谱面由编辑器上传创建）。 */}
           <span>{i18nT('You can add new charts to the song')}</span>
-          <a href={`${URLS.create}?type=3&parent=${songId}`} className="g_btn">{i18nT('Add')}</a>
         </div>
       )}
 

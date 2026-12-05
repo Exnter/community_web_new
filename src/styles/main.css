@@ -1517,30 +1517,108 @@ html[data-styles~="main"] #content {
   width: 910px;
   float: left;
 }
-html[data-styles~="main"] #notify {
+/* 全站统一通知弹窗：居中模态卡片 + 半透明遮罩，不再从页面底部弹出。
+   刻意不加 html[data-styles~="main"] 前缀：variant="simple" 的页面
+   data-styles 是 "simple"，所有 main 作用域规则都会失效。
+   NotifyLayer 只在有消息时挂载，因此这里不需要 display:none。 */
+#notify {
   position: fixed;
-  width: 100%;
-  bottom: -32px;
-  height: 32px;
-  display: none;
-  z-index: 5;
+  inset: 0;
+  z-index: 9000; /* 高于登录弹层(99)，低于「发送中」浮层(10000) */
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(16, 28, 45, .45);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: notify-fade-in .16s ease-out;
 }
-html[data-styles~="main"] #notify div {
+#notify.err { --notify-accent: #e2564d; }
+#notify.succ { --notify-accent: #4190e7; }
+#notify .notify_panel {
   position: relative;
-  margin: 0 auto;
-  width: 360px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 400px;
+  margin: 0;
+  padding: 28px 30px 24px;
+  text-align: center;
+  font-weight: normal;
+  background: #fff;
+  border: 1px solid #e3e9f2;
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(16, 34, 62, .22);
+  animation: notify-pop-in .2s cubic-bezier(.2, .8, .2, 1);
+}
+#notify .notify_icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: var(--notify-accent, #4190e7);
+  color: #fff;
+  font-size: 24px;
   font-weight: bold;
-  box-shadow: 0 0 3px #888;
+  line-height: 1;
 }
-html[data-styles~="main"] #notify div.err {
-  background-color: #4190e7;
+#notify .notify_title {
+  margin-bottom: 8px;
+  color: #24324a;
+  font-size: 16px;
+  font-weight: bold;
 }
-html[data-styles~="main"] #notify div.succ {
-  background-color: #4190e7;
+#notify p {
+  margin: 0;
+  color: #4a5872;
+  font-size: 14px;
+  line-height: 1.6;
+  word-break: break-word;
 }
-html[data-styles~="main"] #notify p {
-  line-height: 32px;
-  color: white;
+#notify .notify_actions { margin-top: 22px; }
+#notify .notify_ok {
+  min-width: 108px;
+  padding: 9px 22px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--notify-accent, #4190e7);
+  color: #fff;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+}
+#notify .notify_ok:hover { filter: brightness(1.08); }
+#notify .notify_ok:focus-visible,
+#notify .notify_close:focus-visible { outline: 2px solid #4190e7; outline-offset: 2px; }
+#notify .notify_close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #93a1b5;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+#notify .notify_close:hover { color: #24324a; }
+@keyframes notify-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes notify-pop-in {
+  from { opacity: 0; transform: translateY(8px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #notify, #notify .notify_panel { animation: none; }
 }
 html[data-styles~="main"] #login {
   position: fixed;

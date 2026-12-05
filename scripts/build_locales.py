@@ -419,6 +419,58 @@ for code, extra in PROMOTE_MESSAGES.items():
     OVERRIDES[code].update(extra)
 
 
+# ScorePage「移除成绩 / 清榜」的业务错误提示。英文 key 即英文文案，en 块无需收录。
+# 注意 -2 的语义是删成绩道具（store_player item_id=2）不足，老站误写成「没有权限」；
+# 返回码对照见 src/pages/score/scoreMessages.ts。
+SCORE_DELETE_MESSAGES = {
+    'zh-hans': {
+        'No score to delete': '没有可删除的成绩',
+        'No delete-score item available': '没有对应道具',
+        'You have deleted score this week': '三天内已删除过成绩',
+        'Delete failed': '删除失败',
+    },
+    'zh-hant': {
+        'No score to delete': '沒有可刪除的成績',
+        'No delete-score item available': '沒有對應道具',
+        'You have deleted score this week': '三天內已刪除過成績',
+        'Delete failed': '刪除失敗',
+    },
+    'ja': {
+        'No score to delete': '削除できるスコアがありません',
+        'No delete-score item available': 'スコア削除用のアイテムがありません',
+        'You have deleted score this week': '3日以内にスコアを削除済みです',
+        'Delete failed': '削除に失敗しました',
+    },
+}
+
+for code, extra in SCORE_DELETE_MESSAGES.items():
+    OVERRIDES[code].update(extra)
+
+
+# Layout.tsx 居中通知弹窗的标题 / 确认 / 关闭（关闭用于 aria-label）。
+# 英文 key 即英文文案，en 块无需收录；三种语言由这里注入。
+NOTIFY_MESSAGES = {
+    'zh-hans': {
+        'Notice': '提示',
+        'OK': '知道了',
+        'Close': '关闭',
+    },
+    'zh-hant': {
+        'Notice': '提示',
+        'OK': '知道了',
+        'Close': '關閉',
+    },
+    'ja': {
+        'Notice': 'お知らせ',
+        'OK': 'OK',
+        'Close': '閉じる',
+    },
+}
+
+for code, extra in NOTIFY_MESSAGES.items():
+    OVERRIDES[code].update(extra)
+
+
 def unquote(token):
     try:
         return ast.literal_eval(token.strip())

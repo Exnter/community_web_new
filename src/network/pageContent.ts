@@ -1,9 +1,14 @@
 import { get, post, type WebResp, type Params } from './pageBase'
+import { postForm } from './api'
 
 export const fetchScorePage = (chartId: number | string, page = 1, from?: number | string) =>
   get<WebResp>('/score/chart', { cid: chartId, page, from })
 
-export const operateScore = (payload: Params) => post<WebResp>('/score/operation', payload)
+// /api/score/operation 的 -1/-2/-3 是业务结果码，不是请求失败。
+// 若走默认 post()，postForm 会把负码统一抛成 BizError，页面只能显示 "Delete failed"，
+// 「没有对应道具」等具体原因就丢了，所以这里让响应原样回到页面按码提示。
+export const operateScore = (payload: Params): Promise<WebResp> =>
+  postForm<WebResp>('/score/operation', { body: payload, allowBizError: true })
 
 export const fetchEventPage = (eventId: number | string) =>
   get<WebResp>('/score/event', { eid: eventId })

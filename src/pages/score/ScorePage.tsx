@@ -12,6 +12,8 @@ import { avatarUrl, coverUrl, modeLabel } from '../../utils/formatters'
 import { t as i18nT } from '../../i18n'
 import { asString as s, num as n, asArray, floatFormat } from '../../utils/data'
 import type { AnyRec as Rec } from '../../utils/data'
+import type { WebResp } from '../../network/pageBase'
+import { scoreOperationErrorKey, SCORE_OP_FALLBACK_KEY } from './scoreMessages'
 
 type ScoreData = {
   chart: Rec
@@ -57,18 +59,22 @@ export default function ScorePage() {
     FALLBACK,
   )
 
+  // 按后端返回码给出对应提示，并走 i18n：-2 是「没有对应道具」而不是没权限。
+  const notifyScoreError = (res?: WebResp): boolean => {
+    const key = scoreOperationErrorKey(res?.code)
+    if (!key) return false
+    showNotify(i18nT(key), 'err')
+    return true
+  }
+
   const clearAll = async () => {
     if (!window.confirm('Are you sure to do this?')) return
     try {
       const res = await operateScore({ chart_id: chartId, type: 'clear' })
-      const rc = res?.code
-      if (rc !== undefined && Number(rc) !== 0) {
-        showNotify('Delete failed', 'err')
-        return
-      }
+      if (notifyScoreError(res)) return
       reload()
     } catch {
-      showNotify('Delete failed', 'err')
+      showNotify(i18nT(SCORE_OP_FALLBACK_KEY), 'err')
     }
   }
 
@@ -76,18 +82,10 @@ export default function ScorePage() {
     if (!window.confirm('Delete score is unrecoverable, sure to continue?')) return
     try {
       const res = await operateScore({ chart_id: chartId, from, type: 'delmy' })
-      const rc = res?.code
-      if (rc !== undefined && Number(rc) !== 0) {
-        const code = Number(rc)
-        const msg = code === -3 ? 'You have deleted score this week'
-          : code === -2 ? 'You have no permission to delete score'
-          : 'Delete failed'
-        showNotify(msg, 'err')
-        return
-      }
+      if (notifyScoreError(res)) return
       reload()
     } catch {
-      showNotify('Delete failed', 'err')
+      showNotify(i18nT(SCORE_OP_FALLBACK_KEY), 'err')
     }
   }
 

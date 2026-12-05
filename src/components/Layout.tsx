@@ -1,4 +1,4 @@
-import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Header } from './Header'
 import { Footer } from './Footer'
 import { setNotifyListener } from '../lib/notify'
@@ -52,14 +52,23 @@ export function Shell({
   const [notice, setNotice] = useState<{ msg: string; type: string } | null>(null)
   const notifyTimer = useRef<number | undefined>(undefined)
 
+  const closeNotice = useCallback(() => {
+    if (notifyTimer.current !== undefined) {
+      window.clearTimeout(notifyTimer.current)
+      notifyTimer.current = undefined
+    }
+    setNotice(null)
+  }, [])
+
   useEffect(() => {
     const off = setNotifyListener((msg, type) => {
       setNotice({ msg, type })
       if (notifyTimer.current !== undefined) window.clearTimeout(notifyTimer.current)
+      // 居中弹窗带遮罩，留足阅读时间；也可点按钮 / 遮罩 / Esc 立即关闭。
       notifyTimer.current = window.setTimeout(() => {
         notifyTimer.current = undefined
         setNotice(null)
-      }, 2000)
+      }, type === 'err' ? 4000 : 3000)
     })
     return () => {
       off()
@@ -102,7 +111,7 @@ export function Shell({
     return (
       <>
         {content}
-        <NotifyLayer notice={notice} />
+        <NotifyLayer notice={notice} onClose={closeNotice} />
       </>
     )
   }
@@ -120,15 +129,39 @@ export function Shell({
         <span className="clear"></span>
       </div>
       <Footer extra={footerExtra} />
-      <NotifyLayer notice={notice} />
+      <NotifyLayer notice={notice} onClose={closeNotice} />
     </>
   )
 }
 
-function NotifyLayer({ notice }: { notice: { msg: string; type: string } | null }) {
+function NotifyLayer({ notice, onClose }: { notice: { msg: string; type: string } | null; onClose: () => void }) {
+  useEffect(() => {
+    if (!notice) return
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [notice, onClose])
+
+  if (!notice) return null
+  const isErr = notice.type === 'err'
   return (
-    <div id="notify" style={{ display: notice ? 'block' : 'none', bottom: notice ? 0 : undefined }}>
-      <div className={`msg ${notice?.type ?? 'succ'}`}><p>{notice?.msg}</p></div>
+    <div
+      id="notify"
+      className={isErr ? 'err' : 'succ'}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="notify_title"
+      onClick={onClose}
+    >
+      <div className="notify_panel" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="notify_close" onClick={onClose} aria-label={i18nT('Close')}>×</button>
+        <div className="notify_icon" aria-hidden="true">{isErr ? '!' : '✓'}</div>
+        <div className="notify_title" id="notify_title">{i18nT('Notice')}</div>
+        <p>{notice.msg}</p>
+        <div className="notify_actions">
+          <button type="button" className="notify_ok" onClick={onClose}>{i18nT('OK')}</button>
+        </div>
+      </div>
     </div>
   )
 }
