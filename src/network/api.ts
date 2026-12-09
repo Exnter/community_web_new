@@ -256,6 +256,10 @@ export type RespPlayerInfoData = {
   username?: string
   name?: string
   avatar?: string
+  banner?: string
+  banner_url?: string
+  bannerUrl?: string
+  ring?: number
   sign?: string
   gold?: number
   goldD?: number
@@ -287,6 +291,7 @@ export type RespPlayerInfoData = {
   count_1?: number
   count_0?: number
   group?: number[]
+  group_list?: Array<{ id?: number; name?: string }>
   tab?: number
 }
 
@@ -350,6 +355,36 @@ export type RespPlayerLabelItem = {
 export type RespPlayerLabel = {
   code: number
   data?: RespPlayerLabelItem[]
+}
+
+export type RespPlayerAchieveMeta = {
+  id?: number
+  name?: string
+  desc?: string
+  cover?: string
+  type?: number
+}
+
+export type RespPlayerAchieveItem = {
+  id?: number
+  achieve_id?: number
+  name?: string
+  desc?: string
+  cover?: string
+  time?: number
+  type?: number
+  achieve?: RespPlayerAchieveMeta
+}
+
+export type RespPlayerAchieveList = {
+  code: number
+  data?: {
+    achievements?: RespPlayerAchieveItem[]
+    list?: RespPlayerAchieveItem[]
+    page?: number
+    total?: number
+    uid?: number
+  }
 }
 
 export type RespEmiriaGrantLabel = {
@@ -771,6 +806,14 @@ export const fetchPlayerAllRank = (params: { uid: number }) =>
 
 export const fetchPlayerLabels = (params: { uid: number }) =>
   getJson<RespPlayerLabel>('/player/label', { params: { touid: params.uid } })
+
+export const fetchPlayerAchievements = (params: { uid: number; page?: number }) =>
+  getJson<RespPlayerAchieveList>('/account/achieve/list', {
+    params: { touid: params.uid, page: params.page },
+  })
+
+export const deletePlayerBanner = () =>
+  postForm<PackBase>('/upload/banner/delete')
 
 export const savePlayerInfo = (payload: {
   name?: string

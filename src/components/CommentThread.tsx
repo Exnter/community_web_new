@@ -1,261 +1,319 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { getSession } from "../network/api";
-import { useI18n } from "../i18n";
-import type { PackBase } from "../network/api";
-import LoadMoreButton from "./LoadMoreButton";
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { getSession, type PackBase } from '../network/api'
+import { useI18n } from '../i18n'
+import { useAuth } from '../context/AuthContext'
+import { useDialog } from '../context/DialogContext'
+import { useToast } from '../context/ToastContext'
+import { Link } from '../context/RouterContext'
+import { avatarUidUrl } from '../utils/formatters'
+import { ct } from '../utils/clarityText'
+import AvatarImage from './AvatarImage'
+import LoadMoreButton from './LoadMoreButton'
 
 export type CommentItem = {
-  tid: number;
-  uid: number;
-  name: string;
-  time: number;
-  content: string;
-  num?: number;
-  active?: number;
-  playTime?: number;
-};
+  tid: number
+  uid: number
+  name: string
+  time: number
+  content: string
+  num?: number
+  active?: number
+  playTime?: number
+}
 
 export type CommentListResp = {
-  code: number;
-  data?: CommentItem[];
-  next?: number;
-  hasMore?: boolean;
-};
+  code: number
+  data?: CommentItem[]
+  next?: number
+  hasMore?: boolean
+}
 
 export type CommentAddResp = {
-  code: number;
-  tid?: number;
-  time?: number;
-  num?: number;
-};
+  code: number
+  tid?: number
+  time?: number
+  num?: number
+}
 
 type CommentThreadProps = {
-  fetchComments: (params: { from?: number }) => Promise<CommentListResp>;
-  submitComment: (content: string) => Promise<CommentAddResp>;
-  deleteComment: (tid: number) => Promise<PackBase>;
-  onRequireAuth?: () => void;
-};
+  fetchComments: (params: { from?: number }) => Promise<CommentListResp>
+  submitComment: (content: string) => Promise<CommentAddResp>
+  deleteComment: (tid: number) => Promise<PackBase>
+  resetKey?: string | number
+}
 
 const formatTime = (ts?: number) => {
-  if (!ts) return "";
-  const date = new Date(ts * 1000);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString();
-};
+  if (!ts) return ''
+  const date = new Date(ts * 1000)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString()
+}
 
-function CommentThread({
+export function CommentThread({
   fetchComments,
   submitComment,
   deleteComment,
-  onRequireAuth,
+  resetKey,
 }: CommentThreadProps) {
-  const { t } = useI18n();
-  const [comments, setComments] = useState<CommentItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
-  const [hasMore, setHasMore] = useState(false);
-  const [next, setNext] = useState<number | undefined>();
-  const [draft, setDraft] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState("");
-  const [deletingTid, setDeletingTid] = useState<number | null>(null);
-  const [deleteError, setDeleteError] = useState("");
+  const { lang, t } = useI18n()
+  const { uid: sessionUid, userName, openAuth } = useAuth()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
 
-  const sessionUid = getSession()?.uid;
+  const [comments, setComments] = useState<CommentItem[]>([])
+  const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState('')
+  const [hasMore, setHasMore] = useState(false)
+  const [next, setNext] = useState<number | undefined>()
+  const [draft, setDraft] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const [deletingTid, setDeletingTid] = useState<number | null>(null)
+  const [deleteError, setDeleteError] = useState('')
 
-  const loadComments = async (reset = false) => {
-    if (loading || (loadingMore && !reset)) return;
-    if (reset) setLoading(true);
-    else setLoadingMore(true);
-    setError("");
-    setDeleteError("");
-    try {
-      const resp = await fetchComments({ from: reset ? undefined : next });
-      if (resp.code !== 0) {
-        setError(t("comment.error.fetch"));
-        if (reset) setComments([]);
-        setHasMore(false);
-        setNext(undefined);
-        return;
+  const loadComments = useCallback(
+    async (reset = false, cursor?: number) => {
+      if (reset) setLoading(true)
+      else setLoadingMore(true)
+      setError('')
+      setDeleteError('')
+      try {
+        const resp = await fetchComments({ from: reset ? undefined : cursor })
+        if (resp.code !== 0) {
+          setError(t('comment.error.fetch'))
+          if (reset) setComments([])
+          setHasMore(false)
+          setNext(undefined)
+          return
+        }
+        const data = resp.data ?? []
+        setComments((prev) => (reset ? data : [...prev, ...data]))
+        setHasMore(Boolean(resp.hasMore))
+        setNext(resp.next)
+      } catch (err) {
+        console.error(err)
+        setError(t('comment.error.fetch'))
+        if (reset) {
+          setComments([])
+          setHasMore(false)
+          setNext(undefined)
+        }
+      } finally {
+        if (reset) setLoading(false)
+        else setLoadingMore(false)
       }
-      const data = resp.data ?? [];
-      setComments((prev) => (reset ? data : [...prev, ...data]));
-      setHasMore(Boolean(resp.hasMore));
-      setNext(resp.next);
-    } catch (err) {
-      console.error(err);
-      setError(t("comment.error.fetch"));
-      if (reset) {
-        setComments([]);
-        setHasMore(false);
-        setNext(undefined);
-      }
-    } finally {
-      if (reset) setLoading(false);
-      else setLoadingMore(false);
-    }
-  };
+    },
+    [fetchComments, t]
+  )
 
   useEffect(() => {
-    loadComments(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    loadComments(true)
+  }, [loadComments, resetKey])
 
   const onSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (submitting) return;
-    const session = getSession();
+    e.preventDefault()
+    if (submitting) return
+    const session = getSession()
     if (!session || session.uid === 1) {
-      setSubmitError(t("comment.error.auth"));
-      onRequireAuth?.();
-      return;
+      setSubmitError(t('comment.error.auth'))
+      openAuth('signin')
+      return
     }
-    if (!draft.trim()) {
-      setSubmitError(t("comment.error.empty"));
-      return;
+    const content = draft.trim()
+    if (!content) {
+      setSubmitError(t('comment.error.empty'))
+      return
     }
-    setSubmitting(true);
-    setSubmitError("");
+    setSubmitting(true)
+    setSubmitError('')
     try {
-      const resp = await submitComment(draft.trim());
+      const resp = await submitComment(content)
       if (resp.code !== 0) {
-        setSubmitError(t("comment.error.post"));
-        return;
+        setSubmitError(t('comment.error.post'))
+        return
       }
-      const now = Math.floor(Date.now() / 1000);
+      const now = Math.floor(Date.now() / 1000)
       const newItem: CommentItem = {
         tid: resp.tid ?? now,
         uid: session.uid,
-        name: session.uid.toString(),
+        name: userName ?? session.username ?? String(session.uid),
         time: resp.time ?? now,
-        content: draft.trim(),
+        content,
         num: resp.num,
-      };
-      setComments((prev) => [newItem, ...prev]);
-      setDraft("");
+      }
+      setComments((prev) => [newItem, ...prev])
+      setDraft('')
+      toast(t('comment.submit'))
     } catch (err) {
-      console.error(err);
-      setSubmitError(t("comment.error.post"));
+      console.error(err)
+      setSubmitError(t('comment.error.post'))
     } finally {
-      setSubmitting(false);
+      setSubmitting(false)
     }
-  };
+  }
 
   const handleDelete = async (tid: number) => {
-    if (deletingTid) return;
-    const session = getSession();
+    if (deletingTid) return
+    const session = getSession()
     if (!session || session.uid === 1) {
-      onRequireAuth?.();
-      return;
+      openAuth('signin')
+      return
     }
-    const target = comments.find((item) => item.tid === tid);
-    if (!target || target.uid !== session.uid) return;
-    if (!window.confirm(t("comment.confirmDelete"))) return;
-    setDeletingTid(tid);
-    setDeleteError("");
+    const target = comments.find((item) => item.tid === tid)
+    if (!target || target.uid !== session.uid) return
+
+    const ok = await confirm({
+      title: t('comment.delete'),
+      message: t('comment.confirmDelete'),
+      confirmLabel: t('comment.delete'),
+      cancelLabel: ct(lang, 'common.cancel'),
+      danger: true,
+    })
+    if (!ok) return
+
+    setDeletingTid(tid)
+    setDeleteError('')
     try {
-      const resp = await deleteComment(tid);
+      const resp = await deleteComment(tid)
       if (resp.code !== 0) {
-        setDeleteError(t("comment.error.delete"));
-        return;
+        setDeleteError(t('comment.error.delete'))
+        return
       }
-      setComments((prev) => prev.filter((item) => item.tid !== tid));
+      setComments((prev) => prev.filter((item) => item.tid !== tid))
+      toast(t('comment.delete'))
     } catch (err) {
-      console.error(err);
-      setDeleteError(t("comment.error.delete"));
+      console.error(err)
+      setDeleteError(t('comment.error.delete'))
     } finally {
-      setDeletingTid(null);
+      setDeletingTid(null)
     }
-  };
+  }
 
   return (
-    <div className="comment-thread">
-      <form className="comment-editor" onSubmit={onSubmit}>
-        <label className="comment-label">
-          <span>{t("comment.label")}</span>
+    <div className="surface-sheet" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <form className="comment-composer" onSubmit={onSubmit}>
+        {sessionUid && (
+          <AvatarImage
+            src={avatarUidUrl(sessionUid)}
+            seed={sessionUid}
+            alt={userName ?? ''}
+            className="avatar-img avatar-md"
+            width={38}
+            height={38}
+          />
+        )}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <textarea
+            className="clarity-textarea"
             value={draft}
-            placeholder={t("comment.placeholder")}
-            onChange={(e) => setDraft(e.target.value)}
+            placeholder={t('comment.placeholder')}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              if (submitError) setSubmitError('')
+            }}
             rows={3}
           />
-        </label>
-        {submitError && <p className="comment-error">{submitError}</p>}
-        <div className="comment-editor-actions">
-          {sessionUid && (
-            <span className="comment-hint">
-              {t("comment.currentUser", { uid: sessionUid })}
+          {submitError && <p className="dlg-err">{submitError}</p>}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span className="form-hint">
+              {sessionUid ? t('comment.currentUser', { uid: sessionUid }) : t('comment.label')}
             </span>
-          )}
-          <button
-            className="btn primary small"
-            type="submit"
-            disabled={submitting}
-          >
-            {submitting ? t("comment.submitting") : t("comment.submit")}
-          </button>
+            <button type="submit" className="btn-ink btn-sm" disabled={submitting}>
+              {submitting ? t('comment.submitting') : t('comment.submit')}
+            </button>
+          </div>
         </div>
       </form>
 
-      {error && <div className="comment-error">{error}</div>}
-      {deleteError && <div className="comment-error">{deleteError}</div>}
-      {loading && (
-        <div className="comment-skeleton">
-          <div className="line wide" />
-          <div className="line" />
-          <div className="line" />
+      {error && <div className="clarity-notice is-error">{error}</div>}
+      {deleteError && <div className="clarity-notice is-error">{deleteError}</div>}
+
+      {loading ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {[1, 2, 3].map((k) => (
+            <div key={k} style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+              <div className="skel-block" style={{ inlineSize: 38, blockSize: 38, flex: 'none' }} />
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="skel-block" style={{ inlineSize: '36%', blockSize: 13 }} />
+                <div className="skel-block" style={{ inlineSize: '82%', blockSize: 13 }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : comments.length === 0 && !error ? (
+        <p style={{ textAlign: 'center', color: 'var(--ink-400)', paddingBlock: 18 }}>
+          {t('comment.empty')}
+        </p>
+      ) : (
+        <div>
+          {comments.map((item) => (
+            <div className="comment-item" key={`${item.tid}-${item.time}`}>
+              <AvatarImage
+                src={item.uid ? avatarUidUrl(item.uid) : undefined}
+                seed={item.uid || item.name}
+                alt={item.name}
+                className="avatar-img avatar-md"
+                width={38}
+                height={38}
+              />
+              <div style={{ minInlineSize: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  {item.uid ? (
+                    <Link
+                      href={`/player/${item.uid}`}
+                      style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-900)' }}
+                    >
+                      {item.name || t('comment.user.unknown')}
+                    </Link>
+                  ) : (
+                    <strong style={{ fontSize: 13.5 }}>{item.name || t('comment.user.unknown')}</strong>
+                  )}
+                  {item.num !== undefined && (
+                    <span className="pill-tag mono">#{item.num}</span>
+                  )}
+                  <span style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+                    {formatTime(item.time)}
+                  </span>
+                  {sessionUid === item.uid && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ marginInlineStart: 'auto', fontSize: 12 }}
+                      onClick={() => handleDelete(item.tid)}
+                      disabled={deletingTid === item.tid}
+                    >
+                      {deletingTid === item.tid ? t('comment.deleting') : t('comment.delete')}
+                    </button>
+                  )}
+                </div>
+                <p
+                  style={{
+                    marginBlockStart: 6,
+                    color: 'var(--ink-700)',
+                    lineHeight: 1.65,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {item.content}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
       )}
-      {!loading && comments.length === 0 && !error && (
-        <div className="comment-empty">{t("comment.empty")}</div>
-      )}
-
-      <div className="comment-list">
-        {comments.map((item) => (
-          <div className="comment-card" key={`${item.tid}-${item.time}`}>
-            <div className="comment-header">
-              {item.uid ? (
-                <a className="comment-user" href={`/player/${item.uid}`}>
-                  {item.name || t("comment.user.unknown")}
-                </a>
-              ) : (
-                <strong>{item.name || t("comment.user.unknown")}</strong>
-              )}
-              <span className="comment-time">{formatTime(item.time)}</span>
-              {item.num !== undefined && (
-                <span className="pill ghost">#{item.num}</span>
-              )}
-              {sessionUid === item.uid && (
-                <button
-                  className="btn ghost small"
-                  type="button"
-                  onClick={() => handleDelete(item.tid)}
-                  disabled={deletingTid === item.tid}
-                >
-                  {deletingTid === item.tid
-                    ? t("comment.deleting")
-                    : t("comment.delete")}
-                </button>
-              )}
-            </div>
-            <p className="comment-body">{item.content}</p>
-          </div>
-        ))}
-      </div>
 
       {hasMore && (
-        <div className="comment-actions">
-          <LoadMoreButton
-            label={t("comment.loadMore")}
-            loadingLabel={t("comment.loading")}
-            loading={loadingMore}
-            onClick={() => loadComments(false)}
-          />
-        </div>
+        <LoadMoreButton
+          label={t('comment.loadMore')}
+          loadingLabel={t('comment.loading')}
+          loading={loadingMore}
+          onClick={() => loadComments(false, next)}
+        />
       )}
     </div>
-  );
+  )
 }
 
-export default CommentThread;
+export default CommentThread

@@ -1,47 +1,42 @@
-import HomePage from './pages/Home'
-import PlayerRankPage from './pages/PlayerRank'
-import ChartListPage from './pages/ChartList'
-import EventListPage from './pages/EventList'
-import EventDetailPage from './pages/EventDetail'
-import EventEditPage from './pages/EventEdit'
-import SkinListPage from './pages/SkinList'
-import SkinDetailPage from './pages/SkinDetail'
-import WikiPage from './pages/Wiki'
-import WikiCreatePage from './pages/WikiCreate'
-import SongPage from './pages/Song'
-import SongEditPage from './pages/SongEdit'
-import ChartPage from './pages/Chart'
-import ChartEditPage from './pages/ChartEdit'
-import PlayerPage from './pages/Player'
-import PlayerEditPage from './pages/PlayerEdit'
-import ActivationCodePage from './pages/ActivationCode'
-import SearchPage from './pages/Search'
-import HistoryPage from './pages/History'
-import EmiriaPage from './pages/Emiria'
+import { lazy, Suspense } from 'react'
+import { useRouter } from './context/RouterContext'
+import PageShell from './components/PageShell'
+import HomePage from './pages/HomePage'
 
-const isPlayerRankPath = (path: string) => {
-  return (
-    path.startsWith('/page/all/player') ||
-    path === '/all_player' ||
-    path === '/page/all/player/'
-  )
-}
+const PlayerRankPage = lazy(() => import('./pages/PlayerRankPage'))
+const ChartListPage = lazy(() => import('./pages/ChartListPage'))
+const EventListPage = lazy(() => import('./pages/EventListPage'))
+const EventDetailPage = lazy(() => import('./pages/EventDetailPage'))
+const EventEditPage = lazy(() => import('./pages/EventEditPage'))
+const SkinListPage = lazy(() => import('./pages/SkinListPage'))
+const SkinDetailPage = lazy(() => import('./pages/SkinDetailPage'))
+const WikiPage = lazy(() => import('./pages/WikiPage'))
+const WikiCreatePage = lazy(() => import('./pages/WikiCreatePage'))
+const SongPage = lazy(() => import('./pages/SongPage'))
+const SongEditPage = lazy(() => import('./pages/SongEditPage'))
+const ChartPage = lazy(() => import('./pages/ChartPage'))
+const ChartEditPage = lazy(() => import('./pages/ChartEditPage'))
+const PlayerPage = lazy(() => import('./pages/PlayerPage'))
+const PlayerEditPage = lazy(() => import('./pages/PlayerEditPage'))
+const ActivationCodePage = lazy(() => import('./pages/ActivationCodePage'))
+const SearchPage = lazy(() => import('./pages/SearchPage'))
+const HistoryPage = lazy(() => import('./pages/HistoryPage'))
+const EmiriaPage = lazy(() => import('./pages/EmiriaPage'))
 
-const isChartListPath = (path: string) => {
-  return path.startsWith('/page/all/chart') || path.startsWith('/all_chart')
-}
+const isPlayerRankPath = (path: string) =>
+  path.startsWith('/page/all/player') ||
+  path === '/all_player' ||
+  path === '/page/all/player/'
 
-const isEventPath = (path: string) => {
-  return path.startsWith('/score/event')
-}
+const isChartListPath = (path: string) =>
+  path.startsWith('/page/all/chart') || path.startsWith('/all_chart')
 
-const isEventEditPath = (path: string) => {
-  return path.startsWith('/score/event/edit')
-}
+const isEventPath = (path: string) => path.startsWith('/score/event')
+const isEventEditPath = (path: string) => path.startsWith('/score/event/edit')
 
-const hasEventId = () => {
-  const search = new URLSearchParams(window.location.search)
-  const eid = search.get('eid') ?? search.get('id')
+const hasEventId = (search: string) => {
+  const params = new URLSearchParams(search)
+  const eid = params.get('eid') ?? params.get('id')
   return eid !== null && eid !== ''
 }
 
@@ -51,114 +46,80 @@ const isSkinDetailPath = (path: string) =>
 const isSkinListPath = (path: string) =>
   path.startsWith('/store/skin') && !path.startsWith('/store/skin/detail')
 
-const isWikiPath = (path: string) => {
-  return path.startsWith('/wiki/')
+const isWikiCreatePath = (path: string) =>
+  path === '/wiki/create' || path === '/wiki/create/'
+
+const isWikiPath = (path: string) => path.startsWith('/wiki/')
+
+const isSongEditPath = (path: string) =>
+  path.startsWith('/song/') && path.includes('/edit')
+
+const isSongPath = (path: string) => path.startsWith('/song/')
+
+const isChartEditPath = (path: string) =>
+  path.startsWith('/chart/') && path.includes('/edit')
+
+const isChartPath = (path: string) => path.startsWith('/chart/')
+
+const isPlayerPath = (path: string) =>
+  path.startsWith('/player/') || path.startsWith('/accounts/user/')
+
+const isPlayerEditPath = (path: string) =>
+  path.startsWith('/accounts/config/profile') ||
+  path.startsWith('/account/config/profile')
+
+const isActivationCodePath = (path: string) =>
+  path === '/code' || path === '/code/'
+
+const isSearchPath = (path: string) => path.startsWith('/search')
+
+const isHistoryPath = (path: string) =>
+  path === '/history' || path === '/history/'
+
+const isEmiriaPath = (path: string) =>
+  path === '/emiria' || path === '/emiria/'
+
+function resolvePage(path: string, search: string) {
+  if (isEmiriaPath(path)) return <EmiriaPage />
+  if (isPlayerEditPath(path)) return <PlayerEditPage />
+  if (isActivationCodePath(path)) return <ActivationCodePage />
+  if (isSearchPath(path)) return <SearchPage />
+  if (isHistoryPath(path)) return <HistoryPage />
+  if (isPlayerPath(path)) return <PlayerPage />
+  if (isSongEditPath(path)) return <SongEditPage />
+  if (isChartEditPath(path)) return <ChartEditPage />
+  if (isChartPath(path)) return <ChartPage />
+  if (isSongPath(path)) return <SongPage />
+  if (isWikiCreatePath(path)) return <WikiCreatePage />
+  if (isWikiPath(path)) return <WikiPage />
+  if (isSkinDetailPath(path)) return <SkinDetailPage />
+  if (isSkinListPath(path)) return <SkinListPage />
+  if (isEventEditPath(path)) return <EventEditPage />
+  if (isEventPath(path)) {
+    return hasEventId(search) ? <EventDetailPage /> : <EventListPage />
+  }
+  if (isChartListPath(path)) return <ChartListPage />
+  if (isPlayerRankPath(path)) return <PlayerRankPage />
+  return <HomePage />
 }
 
-const isWikiCreatePath = (path: string) => {
-  return path === '/wiki/create' || path === '/wiki/create/'
-}
-
-const isSongPath = (path: string) => {
-  return path.startsWith('/song/')
-}
-
-const isSongEditPath = (path: string) => {
-  return path.startsWith('/song/') && path.includes('/edit')
-}
-
-const isChartEditPath = (path: string) => {
-  return path.startsWith('/chart/') && path.includes('/edit')
-}
-
-const isChartPath = (path: string) => {
-  return path.startsWith('/chart/')
-}
-
-const isPlayerPath = (path: string) => {
-  return path.startsWith('/player/') || path.startsWith('/accounts/user/')
-}
-
-const isPlayerEditPath = (path: string) => {
+function PageFallback() {
   return (
-    path.startsWith('/accounts/config/profile') ||
-    path.startsWith('/account/config/profile')
+    <div style={{ display: 'flex', justifyContent: 'center', paddingBlock: 72 }}>
+      <progress className="loading-spinner" aria-label="Loading" />
+    </div>
   )
 }
 
-const isActivationCodePath = (path: string) => {
-  return path === '/code' || path === '/code/'
-}
-
-const isSearchPath = (path: string) => {
-  return path.startsWith('/search')
-}
-
-const isHistoryPath = (path: string) => {
-  return path === '/history' || path === '/history/'
-}
-
-const isEmiriaPath = (path: string) => {
-  return path === '/emiria' || path === '/emiria/'
-}
-
-function App() {
-  const path = window.location.pathname
-  if (isEmiriaPath(path)) {
-    return <EmiriaPage />
-  }
-  if (isPlayerEditPath(path)) {
-    return <PlayerEditPage />
-  }
-  if (isActivationCodePath(path)) {
-    return <ActivationCodePage />
-  }
-  if (isSearchPath(path)) {
-    return <SearchPage />
-  }
-  if (isHistoryPath(path)) {
-    return <HistoryPage />
-  }
-  if (isPlayerPath(path)) {
-    return <PlayerPage />
-  }
-  if (isSongEditPath(path)) {
-    return <SongEditPage />
-  }
-  if (isChartEditPath(path)) {
-    return <ChartEditPage />
-  }
-  if (isChartPath(path)) {
-    return <ChartPage />
-  }
-  if (isSongPath(path)) {
-    return <SongPage />
-  }
-  if (isWikiCreatePath(path)) {
-    return <WikiCreatePage />
-  }
-  if (isWikiPath(path)) {
-    return <WikiPage />
-  }
-  if (isSkinDetailPath(path)) {
-    return <SkinDetailPage />
-  }
-  if (isSkinListPath(path)) {
-    return <SkinListPage />
-  }
-  if (isEventEditPath(path)) {
-    return <EventEditPage />
-  }
-  if (isEventPath(path)) {
-    return hasEventId() ? <EventDetailPage /> : <EventListPage />
-  }
-  if (isChartListPath(path)) {
-    return <ChartListPage />
-  }
-  if (isPlayerRankPath(path)) {
-    return <PlayerRankPage />
-  }
-  return <HomePage />
+export function App() {
+  const { location } = useRouter()
+  return (
+    <PageShell>
+      <Suspense fallback={<PageFallback />}>
+        {resolvePage(location.pathname, location.search)}
+      </Suspense>
+    </PageShell>
+  )
 }
 
 export default App

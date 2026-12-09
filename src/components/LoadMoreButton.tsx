@@ -3,25 +3,31 @@ type LoadMoreButtonProps = {
   loadingLabel: string
   loading?: boolean
   disabled?: boolean
+  meta?: string
   onClick: () => void
-  className?: string
 }
 
-function LoadMoreButton({
+export function LoadMoreButton({
   label,
   loadingLabel,
   loading = false,
   disabled = false,
+  meta,
   onClick,
-  className = '',
 }: LoadMoreButtonProps) {
-  const classNames = `load-more${className ? ` ${className}` : ''}`
-  const isDisabled = disabled || loading
-
   return (
-    <button className={classNames} type="button" onClick={onClick} disabled={isDisabled}>
-      {loading ? loadingLabel : label}
-    </button>
+    <div className="load-more-bar">
+      {meta && <span className="load-more-meta num">{meta}</span>}
+      <button
+        type="button"
+        className="btn-white btn-sm"
+        onClick={onClick}
+        disabled={disabled || loading}
+      >
+        {loading && <progress className="loading-spinner" aria-label={loadingLabel} />}
+        <span>{loading ? loadingLabel : label}</span>
+      </button>
+    </div>
   )
 }
 

@@ -1,7 +1,8 @@
-import AvatarImage from './AvatarImage'
+import { Link } from '../context/RouterContext'
 import { avatarUidUrl } from '../utils/formatters'
+import AvatarImage from './AvatarImage'
 
-type RankingBarItem = {
+export type RankingBarItem = {
   uid?: number
   name?: string
   value?: number
@@ -10,71 +11,68 @@ type RankingBarItem = {
 
 type RankingBarsProps = {
   items: RankingBarItem[]
-  columns?: {
-    rank: string
-    player: string
-    value: string
-  }
+  highlightUid?: number
 }
 
-const toNumber = (value?: number) => (Number.isFinite(value) ? Number(value) : 0)
+const toNumber = (val?: number) => (Number.isFinite(val) ? Number(val) : 0)
 
-const renderLabel = (item: RankingBarItem, labelText: string) => {
-  if (item.uid) {
-    return (
-      <a className='wiki-template-label' href={`/player/${item.uid}`}>
-        {labelText}
-      </a>
-    )
-  }
-  return <span className='wiki-template-label'>{labelText}</span>
-}
-
-const formatName = (item: RankingBarItem) =>
-  item.name ?? (item.uid ? `#${item.uid}` : '-')
-
-function RankingBars({ items, columns }: RankingBarsProps) {
+export function RankingBars({ items, highlightUid }: RankingBarsProps) {
   const max = Math.max(...items.map((item) => toNumber(item.value)), 1)
+
   return (
-    <div className='wiki-template-bars-wrap'>
-      {columns && (
-        <div className='wiki-template-bars-head'>
-          <span>{columns.rank}</span>
-          <span>{columns.player}</span>
-          <span>{columns.value}</span>
-        </div>
-      )}
-      <ul className='wiki-template-bars'>
-        {items.map((item, index) => {
-          const value = toNumber(item.value)
-          const percent = Math.round((value / max) * 100)
-          const rank = item.rank ?? index + 1
-          const displayName = formatName(item)
-          return (
-            <li key={`${item.uid ?? 'row'}-${item.rank ?? index}`}>
-              <span className='wiki-template-rank'>{rank}</span>
-              <div className='wiki-template-user'>
-                {item.uid ? (
-                  <AvatarImage
-                    className='wiki-template-avatar'
-                    src={avatarUidUrl(item.uid)}
-                    alt={displayName}
-                    seed={item.uid}
-                  />
-                ) : (
-                  <span className='wiki-template-avatar placeholder' aria-hidden='true' />
-                )}
-                {renderLabel(item, displayName)}
-              </div>
-              <span className='wiki-template-value'>{value}</span>
-              <div className='wiki-template-bar' style={{ width: `${percent}%` }} />
-            </li>
-          )
-        })}
-      </ul>
+    <div className="ranking-bars-list stagger-rows">
+      {items.map((item, index) => {
+        const rank = item.rank ?? index + 1
+        const val = toNumber(item.value)
+        const percent = Math.round((val / max) * 100)
+        const displayName = item.name ?? (item.uid ? `#${item.uid}` : '-')
+        const isMe = Boolean(highlightUid && item.uid === highlightUid)
+
+        return (
+          <div
+            key={`${item.uid ?? 'row'}-${rank}-${index}`}
+            className="ranking-bar-row stagger-item"
+            style={
+              isMe
+                ? {
+                    background:
+                      'linear-gradient(100deg, var(--me-grad-start) 0%, var(--me-grad-mid) 48%, var(--me-grad-end) 100%)',
+                  }
+                : undefined
+            }
+          >
+            <span className={`rank-circle${rank === 1 ? ' is-top' : ''}`}>{rank}</span>
+
+            <div className="table-player-cell">
+              <AvatarImage
+                src={item.uid ? avatarUidUrl(item.uid) : undefined}
+                seed={item.uid ?? displayName}
+                alt={displayName}
+                className="avatar-img avatar-sm"
+                width={28}
+                height={28}
+              />
+              {item.uid ? (
+                <Link href={`/player/${item.uid}`} style={{ fontWeight: 500 }}>
+                  {displayName}
+                </Link>
+              ) : (
+                <span>{displayName}</span>
+              )}
+            </div>
+
+            <div className="ranking-bar-track" aria-hidden="true">
+              <div className="ranking-bar-fill" style={{ inlineSize: `${percent}%` }} />
+            </div>
+
+            <strong className="num" style={{ textAlign: 'right', color: 'var(--ink-900)' }}>
+              {val.toLocaleString()}
+            </strong>
+          </div>
+        )
+      })}
     </div>
   )
 }
 
 export default RankingBars
-export type { RankingBarItem }

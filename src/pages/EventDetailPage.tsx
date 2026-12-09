@@ -1,0 +1,321 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  fetchEventCharts,
+  fetchEventRanking,
+  fetchStoreEvents,
+  type RespEventChartItem,
+  type RespRankingEventItem,
+  type RespStoreEventItem,
+} from '../network/api'
+import { useI18n } from '../i18n'
+import { Link, useRouter } from '../context/RouterContext'
+import { useAuth } from '../context/AuthContext'
+import { isOrgMember } from '../utils/auth'
+import { chartTypeBadge, coverUrl, modeLabel } from '../utils/formatters'
+import { buildEventStatus, parseEventDate } from '../utils/events'
+import RankingBars from '../components/RankingBars'
+import { BeatmapSkeletonGrid } from '../components/Skeletons'
+
+const parseEventId = (search: string): number | undefined => {
+  const params = new URLSearchParams(search)
+  const raw = params.get('eid') ?? params.get('id')
+  if (!raw) return undefined
+  const num = Number(raw)
+  return Number.isFinite(num) ? num : undefined
+}
+
+const getEventTypeKey = (type?: string | number): string => {
+  const num = type !== undefined && type !== '' ? Number(type) : NaN
+  if (num === 0) return 'events.type.default'
+  if (num === 1) return 'events.type.section'
+  if (num === 2) return 'events.type.newDefault'
+  if (num === 3) return 'events.type.newSection'
+  if (num === 4) return 'events.type.combo'
+  return 'events.type.unknown'
+}
+
+export function EventDetailPage() {
+  const { t } = useI18n()
+  const { location } = useRouter()
+  const { uid: sessionUid, groups } = useAuth()
+
+  const eventId = useMemo(() => parseEventId(location.search), [location.search])
+  const canManage = useMemo(() => isOrgMember(groups), [groups])
+
+  const [info, setInfo] = useState<RespStoreEventItem | undefined>()
+  const [infoLoading, setInfoLoading] = useState(false)
+  const [infoError, setInfoError] = useState('')
+
+  const [charts, setCharts] = useState<RespEventChartItem[]>([])
+  const [chartsLoading, setChartsLoading] = useState(false)
+  const [chartsError, setChartsError] = useState('')
+
+  const [ranking, setRanking] = useState<RespRankingEventItem[]>([])
+  const [rankingLoading, setRankingLoading] = useState(false)
+  const [rankingError, setRankingError] = useState('')
+
+  useEffect(() => {
+    if (!eventId) {
+      setInfoError(t('events.detail.error.missing'))
+      setChartsError(t('events.detail.error.missing'))
+      setRankingError(t('events.detail.error.missing'))
+      return
+    }
+
+    let cancelled = false
+    setInfoLoading(true)
+    setChartsLoading(true)
+    setInfoError('')
+    setChartsError('')
+
+    const scanEventInfo = async () => {
+      try {
+        let from: number | undefined = 0
+        let found: RespStoreEventItem | undefined
+        let hasError = false
+
+        for (let attempt = 0; attempt < 10 && !found; attempt++) {
+          const resp = await fetchStoreEvents({ active: 0, from })
+          if (cancelled) return
+          if (resp.code !== 0 || !resp.data) {
+            hasError = true
+            break
+          }
+          found = resp.data.find((item) => item.eid === eventId)
+          if (found || !resp.hasMore || resp.next === undefined) break
+          from = resp.next
+        }
+
+        if (cancelled) return
+        if (found) {
+          setInfo(found)
+        } else {
+          setInfo(undefined)
+          setInfoError(
+            hasError ? t('events.error.fetch') : t('events.detail.error.notFound')
+          )
+        }
+      } catch (err) {
+        console.error(err)
+        if (!cancelled) setInfoError(t('events.error.network'))
+      } finally {
+        if (!cancelled) setInfoLoading(false)
+      }
+    }
+
+    scanEventInfo()
+
+    fetchEventCharts({ eid: eventId })
+      .then((resp) => {
+        if (cancelled) return
+        if (resp.code !== 0 || !resp.data) {
+          setChartsError(t('events.detail.charts.error'))
+          setCharts([])
+        } else {
+          setCharts(resp.data)
+        }
+      })
+      .catch((err) => {
+        console.error(err)
+        if (!cancelled) setChartsError(t('events.detail.charts.error'))
+      })
+      .finally(() => {
+        if (!cancelled) setChartsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [eventId, t])
+
+  const rankingEventId = info?.scoreId ?? info?.scoreID ?? eventId
+
+  useEffect(() => {
+    if (!rankingEventId) return
+    let cancelled = false
+    setRankingLoading(true)
+    setRankingError('')
+
+    fetchEventRanking({ eid: rankingEventId })
+      .then((resp) => {
+        if (cancelled) return
+        if (resp.code !== 0) {
+          setRankingError(t('events.detail.ranking.error'))
+          setRanking([])
+        } else {
+          setRanking(resp.data ?? [])
+        }
+      })
+      .catch((err) => {
+        console.error(err)
+        if (!cancelled) setRankingError(t('events.detail.ranking.error'))
+      })
+      .finally(() => {
+        if (!cancelled) setRankingLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [rankingEventId, t])
+
+  const formatDate = (ts?: string | number) => {
+    const parsed = parseEventDate(ts)
+    return parsed ? parsed.toLocaleDateString() : t('events.time.unknown')
+  }
+
+  const status = buildEventStatus(info?.start, info?.end)
+
+  return (
+    <>
+      <section className="page-head" style={{ gap: 14 }}>
+        <div className="detail-crumb-row">
+          <Link href="/score/event" className="btn-ghost">
+            ← {t('nav.events')}
+          </Link>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {eventId && (
+              <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+                Event #{eventId}
+              </span>
+            )}
+            {canManage && eventId && (
+              <Link href={`/score/event/edit?eid=${eventId}`} className="btn-white btn-sm">
+                {t('events.edit.open')}
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {infoError ? (
+          <div className="clarity-notice is-error">{infoError}</div>
+        ) : (
+          <div className="detail-hero-card">
+            <div className="detail-banner-strip">
+              <img
+                src={coverUrl(info?.cover)}
+                alt={info?.name ?? 'Event'}
+                referrerPolicy="no-referrer"
+              />
+              <div className="detail-banner-scrim">
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="pill-tag is-ink">{t(`events.status.${status}`)}</span>
+                  <span className="pill-tag">{t(getEventTypeKey(info?.type))}</span>
+                  {eventId && <span className="pill-tag mono">#{eventId}</span>}
+                </div>
+              </div>
+            </div>
+
+            <div className="detail-hero-body is-single">
+              {infoLoading ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="skel-block" style={{ inlineSize: '50%', blockSize: 28 }} />
+                  <div className="skel-block" style={{ inlineSize: '34%', blockSize: 14 }} />
+                </div>
+              ) : (
+                <div>
+                  <h1 style={{ fontSize: 'clamp(24px, 3vw, 32px)' }}>
+                    {info?.name ?? t('events.name.untitled')}
+                  </h1>
+                  <p className="num" style={{ fontSize: 14, color: 'var(--ink-500)', marginBlockStart: 6 }}>
+                    {formatDate(info?.start)} — {formatDate(info?.end)}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Event Charts */}
+      <section className="section-block">
+        <div className="section-bar">
+          <h2>{t('events.detail.charts.title')}</h2>
+        </div>
+
+        {chartsError && <div className="clarity-notice is-error">{chartsError}</div>}
+
+        {chartsLoading ? (
+          <BeatmapSkeletonGrid count={4} />
+        ) : charts.length === 0 ? (
+          <div className="empty-state">
+            <p>{t('events.detail.charts.empty')}</p>
+          </div>
+        ) : (
+          <div className="beatmap-grid stagger-list">
+            {charts.map((c) => {
+              const badge = chartTypeBadge(c.type)
+              return (
+                <Link
+                  key={c.cid}
+                  href={`/chart/${c.cid}`}
+                  className="bm-card stagger-item"
+                >
+                  <div className="bm-thumb">
+                    <img
+                      src={coverUrl(c.cover)}
+                      alt={c.title ?? ''}
+                      width={92}
+                      height={92}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+                  <div className="bm-body">
+                    <div className="bm-title">{c.title || `#${c.cid}`}</div>
+                    <div className="bm-sub">{c.artist || '—'}</div>
+                    <div className="bm-meta">
+                      <span className="pill-tag">{modeLabel(c.mode)}</span>
+                      {c.version && <span className="pill-tag">{c.version}</span>}
+                      {c.level !== undefined && (
+                        <span className="pill-tag mono">Lv.{c.level}</span>
+                      )}
+                      {badge && (
+                        <span className={`pill-tag${c.type === 2 ? ' is-ink' : ''}`}>
+                          {badge.label}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Event Ranking */}
+      <section className="section-block">
+        <div className="section-bar">
+          <h2>{t('events.detail.ranking.title')}</h2>
+        </div>
+
+        {rankingError && <div className="clarity-notice is-error">{rankingError}</div>}
+
+        {rankingLoading ? (
+          <div className="surface-sheet" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="skel-block" style={{ inlineSize: '100%', blockSize: 28 }} />
+            <div className="skel-block" style={{ inlineSize: '86%', blockSize: 28 }} />
+            <div className="skel-block" style={{ inlineSize: '74%', blockSize: 28 }} />
+          </div>
+        ) : ranking.length === 0 ? (
+          <div className="empty-state">
+            <p>{t('events.detail.ranking.empty')}</p>
+          </div>
+        ) : (
+          <RankingBars
+            highlightUid={sessionUid}
+            items={ranking.map((row, idx) => ({
+              uid: row.uid,
+              name: row.username ?? `#${row.uid}`,
+              value: row.score ?? 0,
+              rank: row.index ?? idx + 1,
+            }))}
+          />
+        )}
+      </section>
+    </>
+  )
+}
+
+export default EventDetailPage

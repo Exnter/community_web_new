@@ -1,172 +1,173 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import '../styles/range-slider.css'
 
 type RangeSliderProps = {
   label: string
   min: number
   max: number
+  step?: number
   minValue: string
   maxValue: string
   onMinChange: (value: string) => void
   onMaxChange: (value: string) => void
   minPlaceholder?: string
   maxPlaceholder?: string
-  step?: number
 }
 
-export default function RangeSlider({
+export function RangeSlider({
   label,
   min,
   max,
+  step = 1,
   minValue,
   maxValue,
   onMinChange,
   onMaxChange,
   minPlaceholder,
   maxPlaceholder,
-  step = 1,
 }: RangeSliderProps) {
   const trackRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<'min' | 'max' | null>(null)
 
-  // 解析输入值，如果为空或无效则使用默认边界
-  const parseValue = (val: string, fallback: number) => {
-    const num = Number(val)
-    if (val === '' || Number.isNaN(num)) return fallback
-    return Math.max(min, Math.min(max, num))
-  }
+  const parseValue = useCallback(
+    (raw: string, fallback: number) => {
+      if (raw.trim() === '') return fallback
+      const num = Number(raw)
+      if (!Number.isFinite(num)) return fallback
+      return Math.min(max, Math.max(min, num))
+    },
+    [max, min]
+  )
 
   const currentMin = parseValue(minValue, min)
   const currentMax = parseValue(maxValue, max)
 
-  // 计算滑块位置百分比
-  const range = max - min
-  const minPercent = ((currentMin - min) / range) * 100
-  const maxPercent = ((currentMax - min) / range) * 100
+  const minPercent = ((currentMin - min) / (max - min)) * 100
+  const maxPercent = ((currentMax - min) / (max - min)) * 100
+  const fillLeft = Math.min(minPercent, maxPercent)
+  const fillWidth = Math.max(0, maxPercent - minPercent)
 
-  const getValueFromPosition = useCallback(
+  const valueFromClientX = useCallback(
     (clientX: number) => {
-      if (!trackRef.current) return min
-      const rect = trackRef.current.getBoundingClientRect()
-      const percent = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-      const rawValue = min + percent * range
-      // 对齐到 step
-      return Math.round(rawValue / step) * step
+      const rect = trackRef.current?.getBoundingClientRect()
+      if (!rect || rect.width === 0) return min
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+      const raw = min + ratio * (max - min)
+      const snapped = Math.round(raw / step) * step
+      return Math.min(max, Math.max(min, snapped))
     },
-    [min, range, step]
+    [max, min, step]
   )
-
-  const handleMouseDown = (type: 'min' | 'max') => (e: React.MouseEvent) => {
-    e.preventDefault()
-    setDragging(type)
-  }
-
-  const handleTouchStart = (type: 'min' | 'max') => (e: React.TouchEvent) => {
-    e.preventDefault()
-    setDragging(type)
-  }
 
   useEffect(() => {
     if (!dragging) return
 
-    const handleMove = (clientX: number) => {
-      const newValue = getValueFromPosition(clientX)
+    const update = (clientX: number) => {
+      const next = valueFromClientX(clientX)
       if (dragging === 'min') {
-        // 最小值不能超过最大值
-        const clampedValue = Math.min(newValue, currentMax)
-        onMinChange(String(clampedValue))
+        onMinChange(String(Math.min(next, currentMax)))
       } else {
-        // 最大值不能低于最小值
-        const clampedValue = Math.max(newValue, currentMin)
-        onMaxChange(String(clampedValue))
+        onMaxChange(String(Math.max(next, currentMin)))
       }
     }
 
-    const handleMouseMove = (e: MouseEvent) => handleMove(e.clientX)
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length > 0) handleMove(e.touches[0].clientX)
+    const onMouseMove = (e: MouseEvent) => update(e.clientX)
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches[0]) update(e.touches[0].clientX)
     }
+    const onEnd = () => setDragging(null)
 
-    const handleUp = () => setDragging(null)
-
-    document.addEventListener('mousemove', handleMouseMove)
-    document.addEventListener('mouseup', handleUp)
-    document.addEventListener('touchmove', handleTouchMove)
-    document.addEventListener('touchend', handleUp)
-
+    document.addEventListener('mousemove', onMouseMove)
+    document.addEventListener('mouseup', onEnd)
+    document.addEventListener('touchmove', onTouchMove, { passive: true })
+    document.addEventListener('touchend', onEnd)
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleUp)
-      document.removeEventListener('touchmove', handleTouchMove)
-      document.removeEventListener('touchend', handleUp)
+      document.removeEventListener('mousemove', onMouseMove)
+      document.removeEventListener('mouseup', onEnd)
+      document.removeEventListener('touchmove', onTouchMove)
+      document.removeEventListener('touchend', onEnd)
     }
-  }, [dragging, currentMin, currentMax, getValueFromPosition, onMinChange, onMaxChange])
+  }, [currentMax, currentMin, dragging, onMaxChange, onMinChange, valueFromClientX])
 
-  // 点击轨道时移动最近的滑块
-  const handleTrackClick = (e: React.MouseEvent) => {
-    if (dragging) return
-    const value = getValueFromPosition(e.clientX)
-    const distToMin = Math.abs(value - currentMin)
-    const distToMax = Math.abs(value - currentMax)
+  const handleTrackClick = (clientX: number) => {
+    const next = valueFromClientX(clientX)
+    const distToMin = Math.abs(next - currentMin)
+    const distToMax = Math.abs(next - currentMax)
     if (distToMin <= distToMax) {
-      onMinChange(String(Math.min(value, currentMax)))
+      onMinChange(String(Math.min(next, currentMax)))
     } else {
-      onMaxChange(String(Math.max(value, currentMin)))
+      onMaxChange(String(Math.max(next, currentMin)))
     }
   }
 
   return (
-    <div className="range-slider-field">
-      <span className="range-slider-label">{label}</span>
-      <div className="range-slider-container">
-        <input
-          type="number"
-          className="range-slider-input"
-          value={minValue}
-          min={min}
-          max={max}
-          step={step}
-          placeholder={minPlaceholder}
-          onChange={(e) => onMinChange(e.target.value)}
-        />
-        <div className="range-slider-track-wrapper">
-          <div
-            ref={trackRef}
-            className="range-slider-track"
-            onClick={handleTrackClick}
-          >
-            <div
-              className="range-slider-fill"
-              style={{
-                left: `${minPercent}%`,
-                width: `${maxPercent - minPercent}%`,
-              }}
-            />
-            <div
-              className={`range-slider-thumb range-slider-thumb-min ${dragging === 'min' ? 'active' : ''}`}
-              style={{ left: `${minPercent}%` }}
-              onMouseDown={handleMouseDown('min')}
-              onTouchStart={handleTouchStart('min')}
-            />
-            <div
-              className={`range-slider-thumb range-slider-thumb-max ${dragging === 'max' ? 'active' : ''}`}
-              style={{ left: `${maxPercent}%` }}
-              onMouseDown={handleMouseDown('max')}
-              onTouchStart={handleTouchStart('max')}
-            />
-          </div>
+    <div className="clarity-range">
+      <div className="clarity-range-head">
+        <span>{label}</span>
+        <div className="clarity-range-inputs">
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={minValue}
+            placeholder={minPlaceholder ?? String(min)}
+            onChange={(e) => onMinChange(e.target.value)}
+            aria-label={`${label} min`}
+          />
+          <span style={{ color: 'var(--ink-300)' }}>–</span>
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={maxValue}
+            placeholder={maxPlaceholder ?? String(max)}
+            onChange={(e) => onMaxChange(e.target.value)}
+            aria-label={`${label} max`}
+          />
         </div>
-        <input
-          type="number"
-          className="range-slider-input"
-          value={maxValue}
-          min={min}
-          max={max}
-          step={step}
-          placeholder={maxPlaceholder}
-          onChange={(e) => onMaxChange(e.target.value)}
+      </div>
+
+      <div
+        ref={trackRef}
+        className="clarity-range-track"
+        onClick={(e) => handleTrackClick(e.clientX)}
+      >
+        <div className="clarity-range-rail" />
+        <div
+          className="clarity-range-fill"
+          style={{
+            insetInlineStart: `${fillLeft}%`,
+            inlineSize: `${fillWidth}%`,
+          }}
+        />
+        <div
+          className="clarity-range-thumb"
+          style={{ insetInlineStart: `${minPercent}%` }}
+          onMouseDown={(e) => {
+            e.stopPropagation()
+            setDragging('min')
+          }}
+          onTouchStart={(e) => {
+            e.stopPropagation()
+            setDragging('min')
+          }}
+        />
+        <div
+          className="clarity-range-thumb"
+          style={{ insetInlineStart: `${maxPercent}%` }}
+          onMouseDown={(e) => {
+            e.stopPropagation()
+            setDragging('max')
+          }}
+          onTouchStart={(e) => {
+            e.stopPropagation()
+            setDragging('max')
+          }}
         />
       </div>
     </div>
   )
 }
+
+export default RangeSlider
