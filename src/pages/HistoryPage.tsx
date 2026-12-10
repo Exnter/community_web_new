@@ -3,6 +3,7 @@ import { fetchRoomHistoryLog } from '../network/api'
 import { useI18n } from '../i18n'
 import { Link, useRouter } from '../context/RouterContext'
 import { avatarUidUrl } from '../utils/formatters'
+import { isSafeHistoryMid } from '../utils/security'
 import { ct } from '../utils/clarityText'
 import AvatarImage from '../components/AvatarImage'
 
@@ -96,15 +97,18 @@ const parseHistoryLog = (text: string): { events: HistoryEvent[]; invalid: numbe
       return
     }
     const event = parts[1].trim()
-    const fields: Record<string, string> = {}
+    const fields = Object.create(null) as Record<string, string>
     for (let i = 2; i < parts.length; i++) {
       const seg = parts[i]
       if (!seg) continue
       const eqIdx = seg.indexOf('=')
       if (eqIdx === -1) {
-        fields[seg] = ''
+        if (seg !== '__proto__' && seg !== 'constructor' && seg !== 'prototype') {
+          fields[seg] = ''
+        }
       } else {
         const k = seg.slice(0, eqIdx)
+        if (!k || k === '__proto__' || k === 'constructor' || k === 'prototype') continue
         const vRaw = seg.slice(eqIdx + 1)
         try {
           fields[k] = decodeURIComponent(vRaw)
@@ -151,6 +155,12 @@ export function HistoryPage() {
       setInvalidLines(0)
       return
     }
+    if (!isSafeHistoryMid(mid)) {
+      setError(ct(lang, 'security.invalidHistoryMid'))
+      setEvents([])
+      setInvalidLines(0)
+      return
+    }
 
     let cancelled = false
     setLoading(true)
@@ -185,7 +195,7 @@ export function HistoryPage() {
     return () => {
       cancelled = true
     }
-  }, [mid, t])
+  }, [lang, mid, t])
 
   const { matchGroups, timeline, playerCount, timeRange } = useMemo(() => {
     const map = new Map<string, MatchGroup>()
@@ -265,7 +275,7 @@ export function HistoryPage() {
   }
 
   const eventLabel = (ev: string) => {
-    const k = eventLabelMap[ev]
+    const k = Object.prototype.hasOwnProperty.call(eventLabelMap, ev) ? eventLabelMap[ev] : undefined
     return k ? t(k) : t('history.event.unknown')
   }
 
@@ -311,7 +321,7 @@ export function HistoryPage() {
           <div>
             <h1>{t('history.title')}</h1>
             <p className="page-head-sub">
-              {mid ? `Match Log #${mid}` : t('history.desc')}
+              {mid ? t('history.meta.mid', { mid }) : t('history.desc')}
             </p>
           </div>
         </div>
@@ -327,7 +337,8 @@ export function HistoryPage() {
             />
           </label>
           <button type="submit" className="btn-ink" disabled={loading}>
-            {ct(lang, 'history.midSubmit')}
+            {loading && <span className="loading-spinner" aria-hidden="true" />}
+            {loading ? t('history.input.loading') : ct(lang, 'history.midSubmit')}
           </button>
         </form>
 
@@ -385,7 +396,10 @@ export function HistoryPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <span className="pill-tag is-ink mono">#{group.id}</span>
                       <strong style={{ fontFamily: 'var(--font-display)', fontSize: 17 }}>
-                        {startF.title || (startF.chart ? `Chart #${startF.chart}` : `Match #${group.id}`)}
+                        {startF.title ||
+                          (startF.chart
+                            ? `${t('history.field.chart')} #${startF.chart}`
+                            : t('history.match.label', { id: group.id }))}
                       </strong>
                     </div>
                     <span className="num" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
@@ -397,7 +411,7 @@ export function HistoryPage() {
                   <div className="history-match-meta">
                     {startF.chart && (
                       <span>
-                        Chart:{' '}
+                        {t('history.field.chart')}:{' '}
                         {isNumericId(startF.chart) ? (
                           <Link href={`/chart/${startF.chart}`} style={{ color: 'var(--brand-600)', fontWeight: 500 }}>
                             #{startF.chart}
@@ -409,7 +423,7 @@ export function HistoryPage() {
                     )}
                     {songValue && (
                       <span>
-                        Song:{' '}
+                        {t('history.field.song')}:{' '}
                         {isNumericId(songValue) ? (
                           <Link href={`/song/${songValue}`} style={{ color: 'var(--brand-600)', fontWeight: 500 }}>
                             #{songValue}
@@ -419,8 +433,16 @@ export function HistoryPage() {
                         )}
                       </span>
                     )}
-                    {endF.winner_uid && <span>Winner: {endF.winner_uid}</span>}
-                    {endF.score_mode && <span>Mode: {endF.score_mode}</span>}
+                    {endF.winner_uid && (
+                      <span>
+                        {t('history.field.winner')}: {endF.winner_uid}
+                      </span>
+                    )}
+                    {endF.score_mode && (
+                      <span>
+                        {t('history.field.scoreMode')}: {endF.score_mode}
+                      </span>
+                    )}
                   </div>
 
                   {teams.length > 0 && (
@@ -434,15 +456,21 @@ export function HistoryPage() {
                       <table className="clarity-spaced-table" style={{ minInlineSize: 560 }}>
                         <thead>
                           <tr>
-                            <th>Player</th>
-                            <th className="is-num" style={{ inlineSize: 110 }}>Score</th>
-                            <th className="is-num" style={{ inlineSize: 90 }}>Acc</th>
-                            <th className="is-num" style={{ inlineSize: 100 }}>Combo</th>
-                            <th>Details</th>
+                            <th>{ct(lang, 'history.table.player')}</th>
+                            <th className="is-num" style={{ inlineSize: 110 }}>
+                              {ct(lang, 'history.table.score')}
+                            </th>
+                            <th className="is-num" style={{ inlineSize: 90 }}>
+                              {ct(lang, 'history.table.acc')}
+                            </th>
+                            <th className="is-num" style={{ inlineSize: 100 }}>
+                              {ct(lang, 'history.table.combo')}
+                            </th>
+                            <th>{ct(lang, 'history.table.details')}</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {group.scores.map((sc) => {
+                          {group.scores.map((sc, scIdx) => {
                             const f = sc.fields
                             const displayName = f.name || f.username || f.uname
                             const isFc =
@@ -455,7 +483,7 @@ export function HistoryPage() {
                               .join(' · ')
 
                             return (
-                              <tr key={sc.raw}>
+                              <tr key={`${sc.ts}-${scIdx}`}>
                                 <td style={{ background: 'var(--canvas)' }}>
                                   {f.uid ? renderUserChip(f.uid, displayName) : (displayName || '—')}
                                 </td>

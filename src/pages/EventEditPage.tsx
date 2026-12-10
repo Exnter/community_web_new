@@ -15,6 +15,17 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { isOrgMember } from '../utils/auth'
 import { coverUrl, modeLabel } from '../utils/formatters'
+import {
+  decodeUploadSaveKey,
+  isSafeUploadUrl,
+  parsePositiveIntId,
+} from '../utils/security'
+import { ct } from '../utils/clarityText'
+import {
+  ClarityCoverUploader,
+  ClarityDatePicker,
+  ClaritySelect,
+} from '../components/ClarityFormControls'
 
 type ChartPreviewData = {
   id: number
@@ -33,24 +44,11 @@ type ChartPreviewEntry = {
 
 const parseEventId = (search: string): number | undefined => {
   const params = new URLSearchParams(search)
-  const raw = params.get('eid') ?? params.get('id')
-  if (!raw) return undefined
-  const num = Number(raw)
-  return Number.isFinite(num) ? num : undefined
-}
-
-const decodeSaveKey = (policy?: string): string | undefined => {
-  if (!policy) return undefined
-  try {
-    const parsed = JSON.parse(atob(policy)) as Record<string, unknown>
-    return typeof parsed['save-key'] === 'string' ? parsed['save-key'] : undefined
-  } catch {
-    return undefined
-  }
+  return parsePositiveIntId(params.get('eid') ?? params.get('id'))
 }
 
 export function EventEditPage() {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const { location } = useRouter()
   const { isLoggedIn, groups, openAuth } = useAuth()
   const { toast } = useToast()
@@ -296,7 +294,7 @@ export function EventEditPage() {
     setCoverUploading(true)
     try {
       const sign = await fetchEventCoverUpload({ eid: effectiveEventId, type: 1 })
-      if (sign.code !== 0 || !sign.url || !sign.meta) {
+      if (sign.code !== 0 || !sign.url || !sign.meta || !isSafeUploadUrl(sign.url)) {
         const mod = Math.abs(sign.code) % 1000
         setCoverError(
           mod === 3 ? t('events.edit.error.permission') : t('events.edit.cover.error')
@@ -313,7 +311,7 @@ export function EventEditPage() {
         return
       }
 
-      const saveKey = decodeSaveKey(sign.meta.policy)
+      const saveKey = decodeUploadSaveKey(sign.meta.policy)
       if (!saveKey) {
         setCoverError(t('events.edit.cover.error'))
         return
@@ -338,6 +336,11 @@ export function EventEditPage() {
     }
   }
 
+  const weekdays = useMemo(
+    () => ct(lang, 'player.edit.birth.weekdays').split(','),
+    [lang]
+  )
+
   return (
     <>
       <section className="page-head">
@@ -346,7 +349,7 @@ export function EventEditPage() {
             href={eventId ? `/score/event?eid=${eventId}` : '/score/event'}
             className="btn-ghost"
           >
-            ← {t('events.edit.back')}
+            ← {eventId ? t('events.edit.back') : t('events.create.back')}
           </Link>
         </div>
         <div className="page-head-row">
@@ -377,56 +380,73 @@ export function EventEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('events.edit.field.name')}</span>
                 <input
-                  className="dlg-input"
+                  className="clarity-field-control"
                   type="text"
                   value={name}
+                  placeholder={t('events.edit.field.namePlaceholder')}
                   disabled={!canManage}
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
 
-              <label className="form-field">
+              <div className="form-field">
                 <span className="form-label">{t('events.edit.field.type')}</span>
-                <select
-                  className="dlg-select"
+                <ClaritySelect
+                  searchable={false}
+                  ariaLabel={t('events.edit.field.type')}
                   value={type}
                   disabled={!canManage}
-                  onChange={(e) => setType(e.target.value)}
-                >
-                  <option value="0">{t('events.type.default')}</option>
-                  <option value="1">{t('events.type.section')}</option>
-                  <option value="2">{t('events.type.newDefault')}</option>
-                  <option value="3">{t('events.type.newSection')}</option>
-                  <option value="4">{t('events.type.combo')}</option>
-                </select>
-              </label>
+                  options={[
+                    { value: '0', label: t('events.type.default') },
+                    { value: '1', label: t('events.type.section') },
+                    { value: '2', label: t('events.type.newDefault') },
+                    { value: '3', label: t('events.type.newSection') },
+                    { value: '4', label: t('events.type.combo') },
+                  ]}
+                  onChange={setType}
+                />
+              </div>
 
-              <label className="form-field">
+              <div className="form-field">
                 <span className="form-label">{t('events.edit.field.start')}</span>
-                <input
-                  className="dlg-input"
-                  type="date"
+                <ClarityDatePicker
+                  allowFuture
                   value={start}
+                  lang={lang}
                   disabled={!canManage}
-                  onChange={(e) => setStart(e.target.value)}
+                  ariaLabel={t('events.edit.field.start')}
+                  placeholder={ct(lang, 'events.edit.datePlaceholder')}
+                  clearLabel={ct(lang, 'player.edit.birth.clear')}
+                  todayLabel={ct(lang, 'player.edit.birth.today')}
+                  selectYearLabel={ct(lang, 'player.edit.birth.selectYear')}
+                  selectMonthLabel={ct(lang, 'player.edit.birth.selectMonth')}
+                  weekdays={weekdays}
+                  onChange={setStart}
                 />
-              </label>
+              </div>
 
-              <label className="form-field">
+              <div className="form-field">
                 <span className="form-label">{t('events.edit.field.end')}</span>
-                <input
-                  className="dlg-input"
-                  type="date"
+                <ClarityDatePicker
+                  allowFuture
                   value={end}
+                  lang={lang}
                   disabled={!canManage}
-                  onChange={(e) => setEnd(e.target.value)}
+                  ariaLabel={t('events.edit.field.end')}
+                  placeholder={ct(lang, 'events.edit.datePlaceholder')}
+                  clearLabel={ct(lang, 'player.edit.birth.clear')}
+                  todayLabel={ct(lang, 'player.edit.birth.today')}
+                  selectYearLabel={ct(lang, 'player.edit.birth.selectYear')}
+                  selectMonthLabel={ct(lang, 'player.edit.birth.selectMonth')}
+                  weekdays={weekdays}
+                  onChange={setEnd}
                 />
-              </label>
+              </div>
 
               <label className="form-field">
                 <span className="form-label">{t('events.edit.field.wiki')}</span>
                 <input
-                  className="dlg-input mono"
+                  className="clarity-field-control mono"
                   type="text"
                   value={wiki}
                   placeholder="0"
@@ -438,7 +458,7 @@ export function EventEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('events.edit.field.cover')}</span>
                 <input
-                  className="dlg-input mono"
+                  className="clarity-field-control mono"
                   type="text"
                   value={cover}
                   disabled={!canManage}
@@ -452,7 +472,7 @@ export function EventEditPage() {
               <span className="form-label">{t('events.edit.field.cids')}</span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
-                  className="dlg-input mono"
+                  className="clarity-field-control mono"
                   type="text"
                   value={chartInput}
                   placeholder={t('events.edit.chart.placeholder')}
@@ -530,7 +550,7 @@ export function EventEditPage() {
                 <p className="dlg-ok">{saveSuccess}</p>
                 {createdId && (
                   <Link href={`/score/event?eid=${createdId}`} className="btn-ghost">
-                    → /score/event?eid={createdId}
+                    {t('events.edit.createdLink')} →
                   </Link>
                 )}
               </div>
@@ -538,48 +558,35 @@ export function EventEditPage() {
 
             <div className="form-actions">
               <button type="submit" className="btn-ink" disabled={!canManage || saving}>
+                {saving && <span className="loading-spinner" aria-hidden="true" />}
                 {saving ? t('events.edit.saving') : t('events.edit.save')}
               </button>
             </div>
           </form>
 
-          <div className="surface-sheet form-stack">
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 17 }}>
-              {t('events.edit.cover.upload')}
-            </h2>
-            <div className="cover-upload-preview">
-              <img
-                src={coverUrl(cover || undefined)}
-                alt={name || 'Event Cover'}
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            <input
-              type="file"
-              accept="image/png,image/jpeg"
-              className="file-drop-input"
-              disabled={!canManage}
-              onChange={(e) => {
-                setCoverError('')
-                setCoverSuccess('')
-                setCoverFile(e.target.files?.[0] ?? null)
-              }}
-            />
-            {coverError && <p className="dlg-err">{coverError}</p>}
-            {coverSuccess && <p className="dlg-ok">{coverSuccess}</p>}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="btn-ink btn-sm"
-                disabled={!canManage || coverUploading}
-                onClick={handleCoverUpload}
-              >
-                {coverUploading
-                  ? t('events.edit.cover.uploading')
-                  : t('events.edit.cover.upload')}
-              </button>
-            </div>
-          </div>
+          <ClarityCoverUploader
+            title={t('song.edit.cover.title')}
+            currentSrc={coverUrl(cover || undefined)}
+            alt={name || t('events.name.untitled')}
+            file={coverFile}
+            onFileChange={(f) => {
+              setCoverError('')
+              setCoverSuccess('')
+              setCoverFile(f)
+            }}
+            onInvalidFile={(msg) => {
+              setCoverSuccess('')
+              setCoverError(msg)
+            }}
+            onUpload={handleCoverUpload}
+            uploading={coverUploading}
+            disabled={!canManage}
+            uploadLabel={t('events.edit.cover.upload')}
+            uploadingLabel={t('events.edit.cover.uploading')}
+            hint={t('events.edit.cover.hint')}
+            error={coverError}
+            success={coverSuccess}
+          />
         </section>
       )}
     </>

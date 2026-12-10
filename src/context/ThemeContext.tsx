@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -9,6 +10,9 @@ import {
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type ResolvedTheme = 'light' | 'dark'
+
+/** Temporarily lock the site to light mode and hide theme switching controls. */
+export const DARK_MODE_ENABLED = false
 
 type ThemeContextValue = {
   preference: ThemePreference
@@ -27,22 +31,25 @@ const getSystemTheme = (): ResolvedTheme => {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-const resolveTheme = (pref: ThemePreference): ResolvedTheme =>
-  pref === 'system' ? getSystemTheme() : pref
+const resolveTheme = (pref: ThemePreference): ResolvedTheme => {
+  if (!DARK_MODE_ENABLED) return 'light'
+  return pref === 'system' ? getSystemTheme() : pref
+}
 
 const applyThemeToDom = (pref: ThemePreference): ResolvedTheme => {
-  const resolved = resolveTheme(pref)
+  const effectivePref: ThemePreference = DARK_MODE_ENABLED ? pref : 'light'
+  const resolved = resolveTheme(effectivePref)
   if (typeof document !== 'undefined') {
     const root = document.documentElement
     root.dataset.theme = resolved
-    root.dataset.themePref = pref
+    root.dataset.themePref = effectivePref
     root.style.colorScheme = resolved
   }
   return resolved
 }
 
 const readInitialPreference = (): ThemePreference => {
-  if (typeof window === 'undefined') return 'light'
+  if (!DARK_MODE_ENABLED || typeof window === 'undefined') return 'light'
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
     if (isPreference(stored)) return stored
@@ -55,20 +62,26 @@ const readInitialPreference = (): ThemePreference => {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreference] = useState<ThemePreference>(readInitialPreference)
+  const [preference, setPreferenceState] = useState<ThemePreference>(readInitialPreference)
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     resolveTheme(readInitialPreference())
   )
 
+  const setPreference = useCallback((next: ThemePreference) => {
+    if (!DARK_MODE_ENABLED) return
+    setPreferenceState(next)
+  }, [])
+
   useEffect(() => {
-    setResolvedTheme(applyThemeToDom(preference))
+    const effectivePref: ThemePreference = DARK_MODE_ENABLED ? preference : 'light'
+    setResolvedTheme(applyThemeToDom(effectivePref))
     try {
-      window.localStorage.setItem(STORAGE_KEY, preference)
+      window.localStorage.setItem(STORAGE_KEY, effectivePref)
     } catch {
       // ignore storage errors
     }
 
-    if (preference !== 'system' || !window.matchMedia) return
+    if (!DARK_MODE_ENABLED || effectivePref !== 'system' || !window.matchMedia) return
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const handleChange = () => {
       setResolvedTheme(applyThemeToDom('system'))
@@ -78,13 +91,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [preference])
 
   const value = useMemo(
-    () => ({ preference, resolvedTheme, setPreference }),
-    [preference, resolvedTheme]
+    () => ({
+      preference: DARK_MODE_ENABLED ? preference : ('light' as ThemePreference),
+      resolvedTheme: DARK_MODE_ENABLED ? resolvedTheme : ('light' as ResolvedTheme),
+      setPreference,
+    }),
+    [preference, resolvedTheme, setPreference]
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useTheme = () => {
   const ctx = useContext(ThemeContext)
   if (!ctx) throw new Error('useTheme must be used within ThemeProvider')

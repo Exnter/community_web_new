@@ -51,8 +51,10 @@ export function ClarityDialog({
   const onAfterOpenRef = useRef(onAfterOpen)
   const onExitedRef = useRef(onExited)
 
-  onAfterOpenRef.current = onAfterOpen
-  onExitedRef.current = onExited
+  useEffect(() => {
+    onAfterOpenRef.current = onAfterOpen
+    onExitedRef.current = onExited
+  }, [onAfterOpen, onExited])
 
   useEffect(() => {
     const dlg = dialogRef.current

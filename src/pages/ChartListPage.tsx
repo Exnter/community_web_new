@@ -7,6 +7,7 @@ import { getOrgParam } from '../utils/locale'
 import { ct, MODE_OPTIONS } from '../utils/clarityText'
 import RangeSlider from '../components/RangeSlider'
 import LoadMoreButton from '../components/LoadMoreButton'
+import ModeIcon from '../components/ModeIcon'
 import { BeatmapSkeletonGrid } from '../components/Skeletons'
 
 type ChartFilters = {
@@ -50,19 +51,28 @@ const DEFAULT_FILTERS: ChartFilters = {
   order: 'desc',
 }
 
+const VALID_MODE_VALUES = new Set(MODE_OPTIONS.map((m) => m.value))
+
 const parseFiltersFromSearch = (searchStr: string): ChartFilters => {
   const params = new URLSearchParams(searchStr)
   const modeRaw = params.get('mode')
   const modeNum = modeRaw === null || modeRaw === '' ? -1 : Number(modeRaw)
+  const validMode = VALID_MODE_VALUES.has(modeNum) ? modeNum : -1
+
   const freeRaw = params.get('free')
   const freeNum = freeRaw === null || freeRaw === '' ? -1 : Number(freeRaw)
+  const validFree = freeNum === 0 || freeNum === 1 ? freeNum : -1
 
   const typeRaw = params.get('type')
   const parsedTypes = typeRaw
-    ? typeRaw
-        .split(',')
-        .map((v) => Number(v))
-        .filter((n) => !Number.isNaN(n) && n >= 0 && n <= 2)
+    ? Array.from(
+        new Set(
+          typeRaw
+            .split(',')
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n >= 0 && n <= 2)
+        )
+      )
     : []
 
   const sortRaw = params.get('sort')
@@ -73,8 +83,8 @@ const parseFiltersFromSearch = (searchStr: string): ChartFilters => {
 
   return {
     keyword: params.get('word') ?? params.get('keyword') ?? '',
-    mode: Number.isFinite(modeNum) ? modeNum : -1,
-    free: Number.isFinite(freeNum) ? freeNum : -1,
+    mode: validMode,
+    free: validFree,
     types: parsedTypes.length ? parsedTypes : [2],
     levelMin: params.get('lvmin') ?? '',
     levelMax: params.get('lvmax') ?? '',
@@ -85,6 +95,38 @@ const parseFiltersFromSearch = (searchStr: string): ChartFilters => {
     sort,
     order,
   }
+}
+
+const buildSearchFromFilters = (f: ChartFilters): string => {
+  const sp = new URLSearchParams()
+  if (f.keyword.trim()) sp.set('word', f.keyword.trim())
+  if (f.mode !== -1) sp.set('mode', String(f.mode))
+  if (f.free !== -1) sp.set('free', String(f.free))
+  const sortedTypes = [...f.types].sort((a, b) => a - b)
+  if (!(sortedTypes.length === 1 && sortedTypes[0] === 2) && sortedTypes.length > 0) {
+    sp.set('type', sortedTypes.join(','))
+  }
+  if (f.levelMin.trim()) sp.set('lvmin', f.levelMin.trim())
+  if (f.levelMax.trim()) sp.set('lvmax', f.levelMax.trim())
+  if (f.bpmMin.trim()) sp.set('bpmmin', f.bpmMin.trim())
+  if (f.bpmMax.trim()) sp.set('bpmmax', f.bpmMax.trim())
+  if (f.lengthMin.trim()) sp.set('lenmin', f.lengthMin.trim())
+  if (f.lengthMax.trim()) sp.set('lenmax', f.lengthMax.trim())
+  if (f.sort !== 'time') sp.set('sort', f.sort)
+  if (f.order !== 'desc') sp.set('order', f.order)
+  const qs = sp.toString()
+  return qs ? `?${qs}` : ''
+}
+
+const normalizeRangePair = (minStr: string, maxStr: string): [number | undefined, number | undefined] => {
+  const a = minStr.trim() === '' ? undefined : Number(minStr)
+  const b = maxStr.trim() === '' ? undefined : Number(maxStr)
+  const validA = a !== undefined && Number.isFinite(a) && a >= 0 ? a : undefined
+  const validB = b !== undefined && Number.isFinite(b) && b >= 0 ? b : undefined
+  if (validA !== undefined && validB !== undefined && validA > validB) {
+    return [validB, validA]
+  }
+  return [validA, validB]
 }
 
 const formatDuration = (sec?: number) => {
@@ -103,7 +145,7 @@ const formatUpdated = (ts?: number) => {
 
 export function ChartListPage() {
   const { lang, t } = useI18n()
-  const { location } = useRouter()
+  const { location, navigate } = useRouter()
 
   const [filters, setFilters] = useState<ChartFilters>(() =>
     parseFiltersFromSearch(location.search)
@@ -117,6 +159,7 @@ export function ChartListPage() {
   const [showAdvanced, setShowAdvanced] = useState(false)
 
   const reqTokenRef = useRef(0)
+  const lastSyncedSearchRef = useRef<string | null>(null)
   const orgParam = useMemo(() => getOrgParam(lang), [lang])
 
   const loadCharts = useCallback(
@@ -126,11 +169,9 @@ export function ChartListPage() {
       else setLoadingMore(true)
       setError('')
 
-      const numOrUndef = (raw: string) => {
-        if (raw.trim() === '') return undefined
-        const n = Number(raw)
-        return Number.isFinite(n) ? n : undefined
-      }
+      const [lvmin, lvmax] = normalizeRangePair(activeFilters.levelMin, activeFilters.levelMax)
+      const [bpmmin, bpmmax] = normalizeRangePair(activeFilters.bpmMin, activeFilters.bpmMax)
+      const [lenmin, lenmax] = normalizeRangePair(activeFilters.lengthMin, activeFilters.lengthMax)
 
       try {
         const resp = await fetchStoreListV2(
@@ -143,12 +184,12 @@ export function ChartListPage() {
             free: activeFilters.free !== -1 ? activeFilters.free : undefined,
             type: activeFilters.types.length ? activeFilters.types.join(',') : undefined,
             word: activeFilters.keyword.trim() || undefined,
-            lvmin: numOrUndef(activeFilters.levelMin),
-            lvmax: numOrUndef(activeFilters.levelMax),
-            bpmmin: numOrUndef(activeFilters.bpmMin),
-            bpmmax: numOrUndef(activeFilters.bpmMax),
-            lenmin: numOrUndef(activeFilters.lengthMin),
-            lenmax: numOrUndef(activeFilters.lengthMax),
+            lvmin,
+            lvmax,
+            bpmmin,
+            bpmmax,
+            lenmin,
+            lenmax,
           },
           { clientVersion: '6.3.22' }
         )
@@ -193,20 +234,35 @@ export function ChartListPage() {
     [orgParam, t]
   )
 
-  // Re-sync whenever URL search changes (e.g. clicking a flyout filter link)
+  // Re-sync whenever URL search changes (e.g. clicking a flyout filter link or browser Back)
   useEffect(() => {
+    if (lastSyncedSearchRef.current !== null && lastSyncedSearchRef.current === location.search) {
+      lastSyncedSearchRef.current = null
+      return
+    }
+    lastSyncedSearchRef.current = null
     const nextFilters = parseFiltersFromSearch(location.search)
     setFilters(nextFilters)
     loadCharts(true, nextFilters)
   }, [location.search, loadCharts])
 
+  const syncUrlWithFilters = (nextFilters: ChartFilters) => {
+    const nextSearch = buildSearchFromFilters(nextFilters)
+    if (nextSearch !== location.search) {
+      lastSyncedSearchRef.current = nextSearch
+      navigate(`${location.pathname}${nextSearch}`, { replace: true, transition: false })
+    }
+  }
+
   const applyFilters = (nextFilters: ChartFilters) => {
     setFilters(nextFilters)
+    syncUrlWithFilters(nextFilters)
     loadCharts(true, nextFilters)
   }
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault()
+    syncUrlWithFilters(filters)
     loadCharts(true, filters)
   }
 
@@ -221,6 +277,7 @@ export function ChartListPage() {
 
   const resetAll = () => {
     setFilters(DEFAULT_FILTERS)
+    syncUrlWithFilters(DEFAULT_FILTERS)
     loadCharts(true, DEFAULT_FILTERS)
   }
 
@@ -236,9 +293,7 @@ export function ChartListPage() {
         <div className="page-head-row">
           <div>
             <h1>{t('charts.title')}</h1>
-            <p className="page-head-sub num">
-              {error ? error : t('charts.results.count', { count: charts.length })}
-            </p>
+            <p className="page-head-sub">{t('charts.desc')}</p>
           </div>
         </div>
 
@@ -255,16 +310,33 @@ export function ChartListPage() {
               onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
             />
           </label>
-          <button type="submit" className="btn-ink" disabled={loading}>
-            {loading ? t('charts.loading') : t('charts.filter.apply')}
+          <button type="submit" className="btn-ink chart-search-submit" disabled={loading}>
+            {loading && <span className="loading-spinner" aria-hidden="true" />}
+            {loading ? t('charts.loading') : t('search.submit')}
           </button>
           <button
             type="button"
-            className="btn-white btn-stable"
+            className="btn-white btn-stable adv-toggle-btn"
             aria-expanded={showAdvanced}
             onClick={() => setShowAdvanced((v) => !v)}
           >
             {showAdvanced ? ct(lang, 'filter.advancedClose') : ct(lang, 'filter.advancedOpen')}
+            <svg
+              className="adv-toggle-chevron"
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 6.25 8 10.25 12 6.25"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </button>
         </form>
 
@@ -287,6 +359,7 @@ export function ChartListPage() {
                   aria-pressed={filters.mode === m.value}
                   onClick={() => applyFilters({ ...filters, mode: m.value })}
                 >
+                  <ModeIcon mode={m.value} size={14} />
                   {t(m.key)}
                 </button>
               ))}
@@ -317,8 +390,8 @@ export function ChartListPage() {
           <div className={`adv-drawer-shell${showAdvanced ? ' is-open' : ''}`}>
             <div className="adv-drawer-inner">
               <div className="adv-drawer">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <div className="adv-filter-row">
+                  <div className="adv-filter-cluster">
                     <span className="form-label">{t('charts.filter.type')}</span>
                     {statusChoices.map((st) => (
                       <button
@@ -333,7 +406,9 @@ export function ChartListPage() {
                     ))}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span className="adv-filter-sep" aria-hidden="true" />
+
+                  <div className="adv-filter-cluster">
                     <span className="form-label">{t('charts.filter.free')}</span>
                     {(
                       [
@@ -354,7 +429,10 @@ export function ChartListPage() {
                     ))}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span className="adv-filter-sep" aria-hidden="true" />
+
+                  <div className="adv-filter-cluster">
+                    <span className="form-label">{t('charts.filter.order')}</span>
                     <button
                       type="button"
                       className="chip"
@@ -373,6 +451,8 @@ export function ChartListPage() {
                     </button>
                   </div>
                 </div>
+
+                <div className="adv-drawer-divider" aria-hidden="true" />
 
                 <div className="range-grid">
                   <RangeSlider
@@ -407,7 +487,7 @@ export function ChartListPage() {
                   />
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+                <div className="adv-drawer-foot">
                   <button type="button" className="btn-ghost" onClick={resetAll}>
                     {t('charts.filter.reset')}
                   </button>
@@ -417,6 +497,7 @@ export function ChartListPage() {
                     disabled={loading}
                     onClick={() => loadCharts(true, filters)}
                   >
+                    {loading && <span className="loading-spinner" aria-hidden="true" />}
                     {t('charts.filter.apply')}
                   </button>
                 </div>
@@ -427,6 +508,9 @@ export function ChartListPage() {
       </section>
 
       <section className="section-block">
+        {error && charts.length > 0 && (
+          <div className="clarity-notice is-error">{error}</div>
+        )}
         {loading ? (
           <BeatmapSkeletonGrid count={10} />
         ) : charts.length === 0 ? (
@@ -460,6 +544,7 @@ export function ChartListPage() {
                   <div className="bm-meta">
                     {item.modeLabels.slice(0, 3).map((m) => (
                       <span key={m} className="pill-tag">
+                        <ModeIcon mode={m} size={12} />
                         {m}
                       </span>
                     ))}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   fetchEventCharts,
   fetchEventRanking,
+  fetchRankingList,
   fetchStoreEvents,
   type RespEventChartItem,
   type RespRankingEventItem,
@@ -13,15 +14,20 @@ import { useAuth } from '../context/AuthContext'
 import { isOrgMember } from '../utils/auth'
 import { chartTypeBadge, coverUrl, modeLabel } from '../utils/formatters'
 import { buildEventStatus, parseEventDate } from '../utils/events'
-import RankingBars from '../components/RankingBars'
+import { parsePositiveIntId } from '../utils/security'
+import RankingBars, {
+  type EventChartPlayerScore,
+  type EventChartSummaryItem,
+} from '../components/RankingBars'
+import ModeIcon from '../components/ModeIcon'
 import { BeatmapSkeletonGrid } from '../components/Skeletons'
+
+const MAX_EVENT_BREAKDOWN_CHARTS = 8
+const BREAKDOWN_CONCURRENCY = 3
 
 const parseEventId = (search: string): number | undefined => {
   const params = new URLSearchParams(search)
-  const raw = params.get('eid') ?? params.get('id')
-  if (!raw) return undefined
-  const num = Number(raw)
-  return Number.isFinite(num) ? num : undefined
+  return parsePositiveIntId(params.get('eid') ?? params.get('id'))
 }
 
 const getEventTypeKey = (type?: string | number): string => {
@@ -44,6 +50,7 @@ export function EventDetailPage() {
 
   const [info, setInfo] = useState<RespStoreEventItem | undefined>()
   const [infoLoading, setInfoLoading] = useState(false)
+  const [infoReady, setInfoReady] = useState(false)
   const [infoError, setInfoError] = useState('')
 
   const [charts, setCharts] = useState<RespEventChartItem[]>([])
@@ -54,8 +61,19 @@ export function EventDetailPage() {
   const [rankingLoading, setRankingLoading] = useState(false)
   const [rankingError, setRankingError] = useState('')
 
+  const [playerChartScores, setPlayerChartScores] = useState<
+    Record<number, Record<number, EventChartPlayerScore>>
+  >({})
+  const [availableChartIds, setAvailableChartIds] = useState<number[]>([])
+
   useEffect(() => {
     if (!eventId) {
+      setInfo(undefined)
+      setInfoReady(false)
+      setCharts([])
+      setRanking([])
+      setPlayerChartScores({})
+      setAvailableChartIds([])
       setInfoError(t('events.detail.error.missing'))
       setChartsError(t('events.detail.error.missing'))
       setRankingError(t('events.detail.error.missing'))
@@ -63,10 +81,17 @@ export function EventDetailPage() {
     }
 
     let cancelled = false
+    setInfo(undefined)
+    setInfoReady(false)
+    setRanking([])
+    setPlayerChartScores({})
+    setAvailableChartIds([])
     setInfoLoading(true)
     setChartsLoading(true)
+    setRankingLoading(true)
     setInfoError('')
     setChartsError('')
+    setRankingError('')
 
     const scanEventInfo = async () => {
       try {
@@ -99,7 +124,10 @@ export function EventDetailPage() {
         console.error(err)
         if (!cancelled) setInfoError(t('events.error.network'))
       } finally {
-        if (!cancelled) setInfoLoading(false)
+        if (!cancelled) {
+          setInfoLoading(false)
+          setInfoReady(true)
+        }
       }
     }
 
@@ -131,7 +159,7 @@ export function EventDetailPage() {
   const rankingEventId = info?.scoreId ?? info?.scoreID ?? eventId
 
   useEffect(() => {
-    if (!rankingEventId) return
+    if (!infoReady || !rankingEventId) return
     let cancelled = false
     setRankingLoading(true)
     setRankingError('')
@@ -157,7 +185,110 @@ export function EventDetailPage() {
     return () => {
       cancelled = true
     }
-  }, [rankingEventId, t])
+  }, [infoReady, rankingEventId, t])
+
+  const rankedUids = useMemo(
+    () =>
+      Array.from(
+        new Set(ranking.filter((row) => row.uid > 0).map((row) => row.uid))
+      ),
+    [ranking]
+  )
+
+  const breakdownTargets = useMemo(
+    () => charts.slice(0, MAX_EVENT_BREAKDOWN_CHARTS),
+    [charts]
+  )
+  const targetCidsKey = breakdownTargets.map((c) => c.cid).join(',')
+  const rankedUidsKey = rankedUids.join(',')
+
+  useEffect(() => {
+    setPlayerChartScores({})
+    setAvailableChartIds([])
+    if (breakdownTargets.length === 0 || rankedUids.length === 0) return
+
+    let cancelled = false
+    const controller = new AbortController()
+    const uidSet = new Set(rankedUids)
+    const nextScores: Record<number, Record<number, EventChartPlayerScore>> = {}
+    const liveCids = new Set<number>()
+    let matchedCount = 0
+
+    const queue = [...breakdownTargets]
+    const worker = async () => {
+      while (queue.length > 0 && !cancelled) {
+        const chart = queue.shift()
+        if (!chart) break
+        try {
+          const resp = await fetchRankingList(
+            { cid: chart.cid, pro: 0, order: 0 },
+            { priority: 'low', signal: controller.signal }
+          )
+          if (cancelled) return
+          if (resp.code === 0 && Array.isArray(resp.data) && resp.data.length > 0) {
+            liveCids.add(chart.cid)
+            for (let i = 0; i < resp.data.length; i++) {
+              const entry = resp.data[i]
+              if (!uidSet.has(entry.uid)) continue
+              if (!nextScores[entry.uid]) nextScores[entry.uid] = {}
+              if (nextScores[entry.uid][chart.cid]) continue
+              nextScores[entry.uid][chart.cid] = {
+                cid: chart.cid,
+                score: entry.score,
+                acc: entry.acc,
+                combo: entry.combo,
+                fc: entry.fc,
+                rank: entry.ranking ?? i + 1,
+                judge: entry.judge,
+                best: entry.best,
+                cool: entry.cool,
+                good: entry.good,
+                miss: entry.miss,
+              }
+              matchedCount += 1
+            }
+          }
+        } catch {
+          // Ignore aborted or unavailable chart ranking lookups
+        }
+      }
+    }
+
+    const workers = Array.from(
+      { length: Math.min(BREAKDOWN_CONCURRENCY, breakdownTargets.length) },
+      () => worker()
+    )
+
+    Promise.all(workers).then(() => {
+      if (cancelled) return
+      if (matchedCount > 0) {
+        setPlayerChartScores(nextScores)
+        setAvailableChartIds(
+          breakdownTargets.filter((c) => liveCids.has(c.cid)).map((c) => c.cid)
+        )
+      }
+    })
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [targetCidsKey, rankedUidsKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const breakdownCharts = useMemo<EventChartSummaryItem[]>(() => {
+    if (availableChartIds.length === 0) return []
+    const allowed = new Set(availableChartIds)
+    return breakdownTargets
+      .filter((c) => allowed.has(c.cid))
+      .map((c) => ({
+        cid: c.cid,
+        title: c.title,
+        version: c.version,
+        level: c.level,
+        cover: c.cover,
+        mode: c.mode,
+      }))
+  }, [availableChartIds, breakdownTargets])
 
   const formatDate = (ts?: string | number) => {
     const parsed = parseEventDate(ts)
@@ -176,7 +307,7 @@ export function EventDetailPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {eventId && (
               <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-                Event #{eventId}
+                {t('events.detail.meta.id', { id: eventId })}
               </span>
             )}
             {canManage && eventId && (
@@ -194,7 +325,7 @@ export function EventDetailPage() {
             <div className="detail-banner-strip">
               <img
                 src={coverUrl(info?.cover)}
-                alt={info?.name ?? 'Event'}
+                alt={info?.name ?? t('events.eyebrow')}
                 referrerPolicy="no-referrer"
               />
               <div className="detail-banner-scrim">
@@ -265,7 +396,10 @@ export function EventDetailPage() {
                     <div className="bm-title">{c.title || `#${c.cid}`}</div>
                     <div className="bm-sub">{c.artist || '—'}</div>
                     <div className="bm-meta">
-                      <span className="pill-tag">{modeLabel(c.mode)}</span>
+                      <span className="pill-tag">
+                        <ModeIcon mode={c.mode} size={12} />
+                        {modeLabel(c.mode)}
+                      </span>
                       {c.version && <span className="pill-tag">{c.version}</span>}
                       {c.level !== undefined && (
                         <span className="pill-tag mono">Lv.{c.level}</span>
@@ -305,6 +439,9 @@ export function EventDetailPage() {
         ) : (
           <RankingBars
             highlightUid={sessionUid}
+            podiumBanners
+            breakdownCharts={breakdownCharts}
+            chartScores={playerChartScores}
             items={ranking.map((row, idx) => ({
               uid: row.uid,
               name: row.username ?? `#${row.uid}`,

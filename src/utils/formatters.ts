@@ -1,6 +1,12 @@
-const EMPTY_COVER_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><rect width="160" height="160" fill="#F0F2F6"/><circle cx="80" cy="80" r="24" fill="none" stroke="#C5C9D2" stroke-width="5"/><circle cx="80" cy="80" r="6" fill="#9CA1AD"/></svg>'
-)}`
+import { EMPTY_COVER_PLACEHOLDER, sanitizeExternalUrl } from './security'
+
+const hasControlChars = (str: string): boolean => {
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
 
 const buildAvatarFallbackSvg = (seed?: string | number) => {
   const raw = seed === undefined || seed === null ? '' : String(seed).trim()
@@ -21,57 +27,74 @@ const buildAvatarFallbackSvg = (seed?: string | number) => {
   )}`
 }
 
+const isUntrustedScheme = (raw: string) => /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)
+
 export const coverUrl = (cover?: string) => {
-  if (!cover) return EMPTY_COVER_SVG
-  if (cover.startsWith('http://') || cover.startsWith('https://') || cover.startsWith('data:')) {
-    return cover
+  const raw = cover?.trim()
+  if (!raw || hasControlChars(raw)) return EMPTY_COVER_PLACEHOLDER
+  if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('//')) {
+    return sanitizeExternalUrl(raw, { allowProtocolRelative: true }) ?? EMPTY_COVER_PLACEHOLDER
   }
-  if (cover.startsWith('//')) return cover
-  const clean = cover.replace(/^\/+/, '')
-  return `//cni.mugzone.net/${clean}`
+  if (isUntrustedScheme(raw)) return EMPTY_COVER_PLACEHOLDER
+  const clean = raw.replace(/^\/+/, '')
+  return `https://cni.mugzone.net/${clean}`
 }
 
 export const avatarFallbackUrl = (seed?: string | number) => buildAvatarFallbackSvg(seed)
 
 export const avatarUrl = (avatar?: string, seed?: string | number) => {
-  if (!avatar) return avatarFallbackUrl(seed)
-  if (avatar.startsWith('http://') || avatar.startsWith('https://') || avatar.startsWith('data:')) {
-    return avatar
+  const raw = avatar?.trim()
+  if (!raw || hasControlChars(raw)) return avatarFallbackUrl(seed)
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return sanitizeExternalUrl(raw) ?? avatarFallbackUrl(seed)
   }
-  if (avatar.startsWith('//')) return avatar
-  if (avatar.startsWith('/')) return `//cni.machart.top${avatar}`
-  return `//cni.machart.top/avatar/${avatar}!avatar64`
+  if (raw.startsWith('//')) {
+    const normalized = raw.startsWith('//cni.machart.top/avatar/')
+      ? `https://cni.mugzone.net${raw.slice('//cni.machart.top'.length)}`
+      : `https:${raw}`
+    return sanitizeExternalUrl(normalized) ?? avatarFallbackUrl(seed)
+  }
+  if (isUntrustedScheme(raw)) return avatarFallbackUrl(seed)
+  if (raw.startsWith('/')) return `https://cni.mugzone.net${raw}`
+  const qIdx = raw.indexOf('?')
+  const pathPart = qIdx >= 0 ? raw.slice(0, qIdx) : raw
+  const queryPart = qIdx >= 0 ? raw.slice(qIdx) : ''
+  const suffix = pathPart.includes('!') ? '' : '!avatar64'
+  return `https://cni.mugzone.net/avatar/${pathPart}${suffix}${queryPart}`
 }
 
 export const avatarUidUrl = (avatar?: number) => {
-  if (!avatar) return avatarFallbackUrl(avatar)
-  return `//cni.machart.top/avatar/${avatar}!avatar64`
+  if (!avatar || !Number.isSafeInteger(avatar) || avatar <= 0) return avatarFallbackUrl(avatar)
+  return `https://cni.mugzone.net/avatar/${avatar}!avatar64`
 }
 
 export const playerBannerUrl = (banner?: string) => {
   const raw = banner?.trim()
-  if (!raw) return undefined
-  if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) {
-    return raw
+  if (!raw || hasControlChars(raw)) return undefined
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return sanitizeExternalUrl(raw)
   }
-  if (raw.startsWith('//')) return `http:${raw}`
+  if (raw.startsWith('//')) {
+    return sanitizeExternalUrl(`http:${raw}`)
+  }
+  if (isUntrustedScheme(raw)) return undefined
   const normalized = raw.startsWith('/') ? raw : `/${raw}`
   return `http://cni.machart.top${normalized}`
 }
 
 export const achieveCoverUrl = (cover?: string) => {
   const raw = cover?.trim()
-  if (!raw) return EMPTY_COVER_SVG
-  if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) {
-    return raw
+  if (!raw || hasControlChars(raw)) return EMPTY_COVER_PLACEHOLDER
+  if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('//')) {
+    return sanitizeExternalUrl(raw, { allowProtocolRelative: true }) ?? EMPTY_COVER_PLACEHOLDER
   }
-  if (raw.startsWith('//')) return raw
+  if (isUntrustedScheme(raw)) return EMPTY_COVER_PLACEHOLDER
   const clean = raw.replace(/^\/+/, '')
   return `https://cni.mugzone.net/${clean}`
 }
 
 export const playerLabelUrl = (item: number | string) =>
-  `https://cni.mugzone.net/static/img/plabel/${item}`
+  `https://cni.mugzone.net/static/img/plabel/${encodeURIComponent(String(item))}`
 
 export const modeMap: Record<number, string> = {
   0: 'Key',

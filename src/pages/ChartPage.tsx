@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   addComment,
   clearChartRanking,
@@ -29,11 +29,14 @@ import {
 } from '../utils/formatters'
 import { getOrgParam } from '../utils/locale'
 import { isPublisher } from '../utils/auth'
+import { parsePositiveIntId } from '../utils/security'
 import { ct } from '../utils/clarityText'
 import AvatarImage from '../components/AvatarImage'
 import CommentThread from '../components/CommentThread'
 import WikiViewer from '../components/WikiViewer'
-import { TableSkeletonRows } from '../components/Skeletons'
+import ModeIcon from '../components/ModeIcon'
+import { RankBoardSkeletonRows } from '../components/Skeletons'
+import { usePlayerBanners } from '../hooks/usePlayerBanners'
 
 type ChartTab = 'ranking' | 'comment' | 'donate' | 'wiki'
 type RankSort = 'score' | 'combo' | 'acc'
@@ -46,6 +49,30 @@ const RANK_GRADE_MAP: Record<number, number> = {
   3: 3,
   4: 2,
   5: 1,
+}
+
+const JUDGE_LABELS: Record<number, string> = {
+  0: 'Judge A',
+  1: 'Judge B',
+  2: 'Judge C',
+  3: 'Judge D',
+  4: 'Judge E',
+}
+
+const formatFirst5DateTime = (ts?: number): string => {
+  if (!ts || !Number.isFinite(ts)) return '—'
+  try {
+    return new Date(ts * 1000).toLocaleString(undefined, {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+  } catch {
+    return new Date(ts * 1000).toLocaleDateString()
+  }
 }
 
 const MOD_FLAGS: Array<[number, string]> = [
@@ -65,16 +92,13 @@ const MOD_FLAGS: Array<[number, string]> = [
 
 const parseChartId = (pathname: string, search: string): number | undefined => {
   const match = pathname.match(/\/chart\/(\d+)/)
-  if (match) return Number(match[1])
-  const cid = new URLSearchParams(search).get('cid')
-  if (!cid) return undefined
-  const num = Number(cid)
-  return Number.isFinite(num) ? num : undefined
+  if (match) return parsePositiveIntId(match[1])
+  return parsePositiveIntId(new URLSearchParams(search).get('cid'))
 }
 
-const decodeMods = (mask?: number): string[] => {
+const decodeMods = (mask?: number, noModLabel = 'No Mod'): string[] => {
   if (mask === undefined || mask === null) return []
-  if (mask === 0) return ['No Mod']
+  if (mask === 0) return [noModLabel]
   const list: string[] = []
   MOD_FLAGS.forEach(([bit, label]) => {
     if ((mask & bit) !== 0) list.push(label)
@@ -127,6 +151,8 @@ export function ChartPage() {
   const [rankSort, setRankSort] = useState<RankSort>('score')
   const [rankMod, setRankMod] = useState<RankMod>('all')
   const [ranking, setRanking] = useState<RespRanking | undefined>()
+  const [baseRankingRows, setBaseRankingRows] = useState<RespRankingItem[]>([])
+  const [proRankingRows, setProRankingRows] = useState<RespRankingItem[]>([])
   const [loadingRanking, setLoadingRanking] = useState(false)
   const [rankingError, setRankingError] = useState('')
   const [clearingRank, setClearingRank] = useState(false)
@@ -137,7 +163,18 @@ export function ChartPage() {
   const [donateAmount, setDonateAmount] = useState('10')
   const [donating, setDonating] = useState(false)
 
+  const rankReqTokenRef = useRef(0)
+  const donateReqTokenRef = useRef(0)
+
   useEffect(() => {
+    setInfo(undefined)
+    setFirst5(undefined)
+    setRanking(undefined)
+    setBaseRankingRows([])
+    setProRankingRows([])
+    setDonates([])
+    setDonateError('')
+    setRankingError('')
     if (!chartId || Number.isNaN(chartId)) {
       setInfoError(t('chart.error.missingId'))
       return
@@ -181,6 +218,7 @@ export function ChartPage() {
 
   const loadRanking = useCallback(async () => {
     if (!chartId) return
+    const token = ++rankReqTokenRef.current
     setLoadingRanking(true)
     setRankingError('')
     try {
@@ -189,17 +227,23 @@ export function ChartPage() {
         pro,
         order: buildOrderMask(rankSort, rankMod),
       })
+      if (token !== rankReqTokenRef.current) return
       if (resp.code !== 0) {
         setRankingError(t('chart.ranking.error'))
         setRanking(undefined)
         return
       }
       setRanking(resp)
+      if (rankSort === 'score' && rankMod === 'all') {
+        if (pro === 0) setBaseRankingRows(resp.data ?? [])
+        else setProRankingRows(resp.data ?? [])
+      }
     } catch (err) {
       console.error(err)
+      if (token !== rankReqTokenRef.current) return
       setRankingError(t('chart.ranking.error'))
     } finally {
-      setLoadingRanking(false)
+      if (token === rankReqTokenRef.current) setLoadingRanking(false)
     }
   }, [chartId, pro, rankMod, rankSort, t])
 
@@ -209,10 +253,12 @@ export function ChartPage() {
 
   const loadDonateList = useCallback(async () => {
     if (!chartId) return
+    const token = ++donateReqTokenRef.current
     setLoadingDonate(true)
     setDonateError('')
     try {
       const resp = await fetchChartDonateList({ cid: chartId })
+      if (token !== donateReqTokenRef.current) return
       if (resp.code !== 0) {
         setDonateError(t('chart.donate.error'))
         setDonates([])
@@ -221,9 +267,10 @@ export function ChartPage() {
       }
     } catch (err) {
       console.error(err)
+      if (token !== donateReqTokenRef.current) return
       setDonateError(t('chart.donate.error'))
     } finally {
-      setLoadingDonate(false)
+      if (token === donateReqTokenRef.current) setLoadingDonate(false)
     }
   }, [chartId, t])
 
@@ -296,11 +343,18 @@ export function ChartPage() {
       openAuth('signin')
       return
     }
-    const gold = Number(donateAmount)
-    if (!Number.isFinite(gold) || gold <= 0) {
+    const gold = Number(donateAmount.trim())
+    if (!Number.isInteger(gold) || gold < 1 || gold > 1000) {
       setDonateError(t('chart.donate.invalid'))
       return
     }
+    const ok = await confirm({
+      title: ct(lang, 'confirm.donate.title'),
+      message: ct(lang, 'confirm.donate.msg').replace('{{gold}}', String(gold)),
+      confirmLabel: t('chart.donate.send'),
+      cancelLabel: ct(lang, 'common.cancel'),
+    })
+    if (!ok) return
     setDonating(true)
     setDonateError('')
     try {
@@ -363,14 +417,54 @@ export function ChartPage() {
   const positivePct = hasRating ? Math.round(((info?.like ?? 0) / totalVotes) * 100) : 0
   const score5 = hasRating ? (((info?.like ?? 0) / totalVotes) * 5).toFixed(1) : '--'
 
-  const rows: RespRankingItem[] = ranking?.data ?? []
-  const top1 = rows[0]
+  const rows: RespRankingItem[] = useMemo(() => ranking?.data ?? [], [ranking?.data])
+  const top3ChartUids = useMemo(
+    () =>
+      rows
+        .filter((item, idx) => (item.ranking ?? idx + 1) <= 3)
+        .slice(0, 3)
+        .map((item) => item.uid),
+    [rows]
+  )
+  const {
+    getRowBannerState: getChartRowBanner,
+    handleRowPointerEnter: onChartRowEnter,
+    handleRowPointerLeave: onChartRowLeave,
+    markBannerLoaded: markChartBannerLoaded,
+    markBannerFailed: markChartBannerFailed,
+  } = usePlayerBanners(top3ChartUids, 220)
 
   const first5Slots = [
     { key: 'first3', level: 2, data: first5?.first3, label: 'Judge C' },
     { key: 'first4', level: 3, data: first5?.first4, label: 'Judge D' },
     { key: 'first5', level: 4, data: first5?.first5, label: 'Judge E' },
   ]
+
+  const findFirst5Score = useCallback(
+    (uid: number, firstTime: number, judgeLevel: number) => {
+      const pools: RespRankingItem[][] = [baseRankingRows, proRankingRows, rows]
+      const candidates: Array<{ item: RespRankingItem; rankNo: number }> = []
+      const seen = new Set<string>()
+      for (const pool of pools) {
+        for (let i = 0; i < pool.length; i++) {
+          const item = pool[i]
+          if (item.uid !== uid) continue
+          const dedupeKey = `${item.time ?? 0}-${item.score}-${item.judge ?? -1}-${item.pro ? 1 : 0}`
+          if (seen.has(dedupeKey)) continue
+          seen.add(dedupeKey)
+          candidates.push({ item, rankNo: item.ranking ?? i + 1 })
+        }
+      }
+      if (candidates.length === 0) return undefined
+      const exact = candidates.find(
+        (c) => c.item.time !== undefined && Math.abs(c.item.time - firstTime) <= 120
+      )
+      if (exact) return exact
+      const sameJudge = candidates.find((c) => c.item.judge === judgeLevel)
+      return sameJudge ?? candidates[0]
+    },
+    [baseRankingRows, proRankingRows, rows]
+  )
 
   return (
     <>
@@ -385,7 +479,7 @@ export function ChartPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {chartId && (
               <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-                /chart/{chartId}
+                CID {chartId}
               </span>
             )}
             {chartId && (
@@ -413,11 +507,15 @@ export function ChartPage() {
                       type="button"
                       className="pill-tag is-ink is-clickable mono"
                       onClick={handleCopyId}
+                      title={ct(lang, 'chart.copyId')}
                     >
                       c{chartId}
                     </button>
                   )}
-                  <span className="pill-tag">{modeLabel(info?.mode)}</span>
+                  <span className="pill-tag">
+                    <ModeIcon mode={info?.mode} size={12} />
+                    {modeLabel(info?.mode)}
+                  </span>
                   {typeBadge && (
                     <span className={`pill-tag${info?.type === 2 ? ' is-ink' : ''}`}>
                       {typeBadge.label}
@@ -537,7 +635,7 @@ export function ChartPage() {
 
                 {rankLevel !== undefined && (
                   <div className="meter-row">
-                    <span>Level</span>
+                    <span>{t('chart.edit.field.level')}</span>
                     <span className="meter-track">
                       <i style={{ inlineSize: `${Math.min(100, rankLevel * 2.5)}%` }} />
                     </span>
@@ -553,60 +651,208 @@ export function ChartPage() {
       </section>
 
       {/* First Clear (First5) Section */}
-      <section className="section-block" aria-label={t('chart.first5.title')}>
+      <section className="section-block first5-section" aria-label={t('chart.first5.title')}>
         <div className="section-bar">
           <h2>{t('chart.first5.title')}</h2>
         </div>
 
         <div className="first5-grid">
-          {first5Slots.map((slot) =>
-            loadingFirst5 ? (
-              <div key={slot.key} className="first5-card" aria-hidden="true">
-                <div className="skel-block" style={{ inlineSize: 44, blockSize: 44, flex: 'none' }} />
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div className="skel-block" style={{ inlineSize: '58%', blockSize: 14 }} />
-                  <div className="skel-block" style={{ inlineSize: '36%', blockSize: 11 }} />
-                </div>
-              </div>
-            ) : slot.data ? (
-              <Link key={slot.key} href={`/player/${slot.data.uid}`} className="first5-card">
-                <AvatarImage
-                  src={avatarUidUrl(slot.data.uid)}
-                  seed={slot.data.uid}
-                  alt={slot.data.username}
-                  className="avatar-img avatar-lg"
-                  width={48}
-                  height={48}
-                />
-                <div style={{ minInlineSize: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <span className={`judge-dot is-j${slot.level}`} />
-                    <strong style={{ fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {slot.data.username}
-                    </strong>
-                  </div>
-                  <div className="num" style={{ fontSize: 12, color: 'var(--ink-400)', marginBlockStart: 3 }}>
-                    {slot.label} · {new Date(slot.data.time * 1000).toLocaleDateString()}
+          {first5Slots.map((slot) => {
+            if (loadingFirst5) {
+              return (
+                <div key={slot.key} className="first5-card" aria-hidden="true">
+                  <div className="skel-block" style={{ inlineSize: 44, blockSize: 44, flex: 'none' }} />
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div className="skel-block" style={{ inlineSize: '58%', blockSize: 14 }} />
+                    <div className="skel-block" style={{ inlineSize: '36%', blockSize: 11 }} />
                   </div>
                 </div>
-              </Link>
-            ) : (
-              <div key={slot.key} className="first5-card" style={{ opacity: 0.65 }}>
-                <span className="avatar-img avatar-lg" aria-hidden="true" />
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <span className={`judge-dot is-j${slot.level}`} />
-                    <strong style={{ fontSize: 14, color: 'var(--ink-500)' }}>
-                      {t('chart.first5.vacant')}
-                    </strong>
+              )
+            }
+            if (!slot.data) {
+              return (
+                <div key={slot.key} className="first5-card" style={{ opacity: 0.65 }}>
+                  <span className="avatar-img avatar-lg" aria-hidden="true" />
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <span className={`judge-dot is-j${slot.level}`} />
+                      <strong style={{ fontSize: 14, color: 'var(--ink-500)' }}>
+                        {t('chart.first5.vacant')}
+                      </strong>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--ink-400)', marginBlockStart: 2 }}>
+                      {slot.label}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--ink-400)', marginBlockStart: 2 }}>
-                    {slot.label}
+                </div>
+              )
+            }
+
+            const matchedHit = findFirst5Score(slot.data.uid, slot.data.time, slot.level)
+            const matched = matchedHit?.item
+            const popId = `first5-pop-${slot.key}`
+            const isExactFirstRun = Boolean(
+              matched?.time !== undefined && Math.abs(matched.time - slot.data.time) <= 120
+            )
+            const gradeMapped =
+              matched?.rank !== undefined ? RANK_GRADE_MAP[matched.rank] : undefined
+            const gradeText = gradeMapped !== undefined ? `M${gradeMapped}` : 'M5'
+            const hasCounts = Boolean(
+              matched &&
+                (Number.isFinite(matched.best) ||
+                  Number.isFinite(matched.cool) ||
+                  Number.isFinite(matched.good) ||
+                  Number.isFinite(matched.miss))
+            )
+            const mods = matched ? decodeMods(matched.mod, t('chart.ranking.mod.none')) : []
+            const judgeName =
+              matched?.judge !== undefined && JUDGE_LABELS[matched.judge]
+                ? JUDGE_LABELS[matched.judge]
+                : slot.label
+
+            return (
+              <div key={slot.key} className="first5-slot">
+                <Link
+                  href={`/player/${slot.data.uid}`}
+                  className="first5-card"
+                  aria-describedby={popId}
+                >
+                  <AvatarImage
+                    src={avatarUidUrl(slot.data.uid)}
+                    seed={slot.data.uid}
+                    alt={slot.data.username}
+                    className="avatar-img avatar-lg"
+                    width={48}
+                    height={48}
+                  />
+                  <div style={{ minInlineSize: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <span className={`judge-dot is-j${slot.level}`} />
+                      <strong
+                        style={{
+                          fontSize: 14.5,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {slot.data.username}
+                      </strong>
+                    </div>
+                    <div
+                      className="num"
+                      style={{ fontSize: 12, color: 'var(--ink-400)', marginBlockStart: 3 }}
+                    >
+                      {slot.label} · {new Date(slot.data.time * 1000).toLocaleDateString()}
+                    </div>
                   </div>
+                </Link>
+
+                <div
+                  id={popId}
+                  className="first5-popover"
+                  role="tooltip"
+                  aria-label={ct(lang, 'chart.first5.detailLabel')}
+                >
+                  {matched ? (
+                    <>
+                      <div className="first5-pop-head">
+                        <div className="first5-pop-badges">
+                          <span className={`judge-dot is-j${matched.judge ?? slot.level}`} />
+                          <span className={`pill-tag${gradeText === 'M5' ? ' is-ink' : ''}`}>
+                            {gradeText}
+                          </span>
+                          {matchedHit?.rankNo && (
+                            <span className="first5-pop-rank num">#{matchedHit.rankNo}</span>
+                          )}
+                          {matched.fc && <span className="pill-tag is-ink">FC</span>}
+                        </div>
+                        <span className="first5-pop-tag">
+                          {isExactFirstRun ? slot.label : ct(lang, 'chart.first5.currentRanked')}
+                        </span>
+                      </div>
+
+                      <div className="first5-pop-metrics num">
+                        <div className="first5-pop-metric">
+                          <span>{t('chart.ranking.score')}</span>
+                          <strong>
+                            {Number.isFinite(matched.score) ? matched.score.toLocaleString() : '—'}
+                          </strong>
+                        </div>
+                        <div className="first5-pop-metric">
+                          <span>{t('chart.ranking.acc')}</span>
+                          <strong>
+                            {Number.isFinite(matched.acc) ? `${matched.acc.toFixed(2)}%` : '—'}
+                          </strong>
+                        </div>
+                        <div className="first5-pop-metric">
+                          <span>{t('chart.ranking.combo')}</span>
+                          <strong>
+                            {Number.isFinite(matched.combo)
+                              ? `${matched.combo.toLocaleString()}x`
+                              : '—'}
+                          </strong>
+                        </div>
+                      </div>
+
+                      {hasCounts && (
+                        <div className="first5-pop-judges mono">
+                          <div>
+                            <span>BEST</span>
+                            <strong>{(matched.best ?? 0).toLocaleString()}</strong>
+                          </div>
+                          <div>
+                            <span>COOL</span>
+                            <strong>{(matched.cool ?? 0).toLocaleString()}</strong>
+                          </div>
+                          <div>
+                            <span>GOOD</span>
+                            <strong>{(matched.good ?? 0).toLocaleString()}</strong>
+                          </div>
+                          <div>
+                            <span>MISS</span>
+                            <strong>{(matched.miss ?? 0).toLocaleString()}</strong>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="first5-pop-foot">
+                        <span className="first5-pop-mods">
+                          {judgeName}
+                          {mods.length > 0 ? ` · ${mods.join(' · ')}` : ''}
+                        </span>
+                        <span className="first5-pop-time num">
+                          {isExactFirstRun
+                            ? formatFirst5DateTime(slot.data.time)
+                            : `${ct(lang, 'chart.first5.achievedAt')} ${formatFirst5DateTime(slot.data.time)}`}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="first5-pop-head">
+                        <div className="first5-pop-badges">
+                          <span className={`judge-dot is-j${slot.level}`} />
+                          <strong style={{ fontSize: 13, color: 'var(--ink-900)' }}>
+                            {slot.label}
+                          </strong>
+                          <span className="pill-tag is-ink">M5</span>
+                        </div>
+                        <span className="first5-pop-tag mono">UID {slot.data.uid}</span>
+                      </div>
+                      <div className="first5-pop-meta-line">
+                        <span>{ct(lang, 'chart.first5.achievedAt')}</span>
+                        <strong className="num">{formatFirst5DateTime(slot.data.time)}</strong>
+                      </div>
+                      <div className="first5-pop-empty">
+                        {ct(lang, 'chart.first5.noScoreDetail')}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             )
-          )}
+          })}
         </div>
       </section>
 
@@ -653,7 +899,7 @@ export function ChartPage() {
                   aria-pressed={pro === 0}
                   onClick={() => setPro(0)}
                 >
-                  Default
+                  {ct(lang, 'chart.ranking.default')}
                 </button>
                 <button
                   type="button"
@@ -661,7 +907,7 @@ export function ChartPage() {
                   aria-pressed={pro === 1}
                   onClick={() => setPro(1)}
                 >
-                  Pro
+                  {ct(lang, 'chart.ranking.pro')}
                 </button>
                 <span style={{ inlineSize: 1, blockSize: 16, background: 'var(--hairline-mid)', marginInline: 4 }} />
                 {(
@@ -710,7 +956,8 @@ export function ChartPage() {
                     disabled={clearingRank}
                     onClick={handleClearRanking}
                   >
-                    {t('chart.ranking.clear')}
+                    {clearingRank && <span className="loading-spinner" aria-hidden="true" />}
+                    {clearingRank ? t('chart.ranking.clearing') : t('chart.ranking.clear')}
                   </button>
                 )}
               </div>
@@ -718,85 +965,35 @@ export function ChartPage() {
 
             {rankingError && <div className="clarity-notice is-error">{rankingError}</div>}
 
-            {top1 && !loadingRanking && (
-              <div className="top1-card">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                  <span className="pill-tag is-ink" style={{ padding: '5px 11px' }}>
-                    #1 · {top1.rank !== undefined && RANK_GRADE_MAP[top1.rank] !== undefined ? `M${RANK_GRADE_MAP[top1.rank]}` : '-'}
-                  </span>
-                  <AvatarImage
-                    src={avatarUidUrl(top1.uid)}
-                    seed={top1.uid}
-                    alt={top1.username}
-                    className="avatar-img avatar-md"
-                    width={38}
-                    height={38}
-                  />
-                  <div>
-                    <Link href={`/player/${top1.uid}`} style={{ fontWeight: 700, fontSize: 15.5 }}>
-                      {top1.username || t('chart.ranking.unknown')}
-                    </Link>
-                    <div style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-                      {formatRelTime(top1.time)} · {decodeMods(top1.mod).join(' · ') || 'No Mod'}
-                    </div>
-                  </div>
-                </div>
-                <div className="num" style={{ display: 'flex', gap: 24, alignItems: 'baseline' }}>
-                  <div>
-                    <span style={{ fontSize: 11, color: 'var(--ink-400)', display: 'block' }}>
-                      {t('chart.ranking.score')}
-                    </span>
-                    <strong style={{ fontSize: 19, fontFamily: 'var(--font-display)' }}>
-                      {top1.score.toLocaleString()}
-                    </strong>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: 11, color: 'var(--ink-400)', display: 'block' }}>
-                      {t('chart.ranking.acc')}
-                    </span>
-                    <strong style={{ fontSize: 16 }}>{(top1.acc ?? 0).toFixed(2)}%</strong>
-                  </div>
-                  <div>
-                    <span style={{ fontSize: 11, color: 'var(--ink-400)', display: 'block' }}>
-                      {t('chart.ranking.combo')}
-                    </span>
-                    <strong style={{ fontSize: 16 }}>
-                      {top1.combo.toLocaleString()}x{top1.fc ? ' · FC' : ''}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-            )}
-
             <div className="table-scroll">
-              <table className="clarity-spaced-table">
-                <thead>
-                  <tr>
-                    <th style={{ inlineSize: 56 }}>#</th>
-                    <th>{t('chart.ranking.player')}</th>
-                    <th style={{ inlineSize: 96 }}>{t('chart.ranking.level')}</th>
-                    <th className="is-num" style={{ inlineSize: 116 }}>{t('chart.ranking.score')}</th>
-                    <th className="is-num" style={{ inlineSize: 96 }}>{t('chart.ranking.acc')}</th>
-                    <th className="is-num" style={{ inlineSize: 108 }}>{t('chart.ranking.combo')}</th>
-                    <th className="is-num" style={{ inlineSize: 132 }}>{t('chart.ranking.time')}</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <div
+                className="rank-board rank-board-chart"
+                data-lang={lang}
+                role="table"
+                aria-label={t('chart.tab.ranking')}
+              >
+                <div className="rank-board-head" role="row">
+                  <div className="rank-head-col" role="columnheader">#</div>
+                  <div className="rank-head-col" role="columnheader">{t('chart.ranking.player')}</div>
+                  <div className="rank-head-col is-num" role="columnheader">{t('chart.ranking.level')}</div>
+                  <div className="rank-head-col is-num" role="columnheader">{t('chart.ranking.score')}</div>
+                  <div className="rank-head-col is-num" role="columnheader">{t('chart.ranking.acc')}</div>
+                  <div className="rank-head-col is-num" role="columnheader">{t('chart.ranking.combo')}</div>
+                  <div className="rank-head-col is-num" role="columnheader">{t('chart.ranking.time')}</div>
+                </div>
+                <div className="rank-board-body" role="rowgroup">
                   {loadingRanking ? (
-                    <TableSkeletonRows rows={8} cols={7} />
+                    <RankBoardSkeletonRows rows={8} cols={7} />
                   ) : rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: 28, borderRadius: 16 }}>
-                        {t('chart.ranking.empty')}
-                      </td>
-                    </tr>
+                    <div className="rank-board-empty">{t('chart.ranking.empty')}</div>
                   ) : (
                     rows.map((item, idx) => {
                       const rankNo = item.ranking ?? idx + 1
+                      const isTop3 = rankNo <= 3
                       const gradeMapped =
                         item.rank !== undefined ? RANK_GRADE_MAP[item.rank] : undefined
                       const gradeText = gradeMapped !== undefined ? `M${gradeMapped}` : '-'
-                      const mods = decodeMods(item.mod)
+                      const mods = decodeMods(item.mod, t('chart.ranking.mod.none'))
                       const hasCounts =
                         Number.isFinite(item.best) ||
                         Number.isFinite(item.cool) ||
@@ -804,30 +1001,66 @@ export function ChartPage() {
                         Number.isFinite(item.miss)
                       const hasTooltip = hasCounts || mods.length > 0
                       const isMe = Boolean(sessionUid && item.uid === sessionUid)
+                      const banner = getChartRowBanner(item.uid, isTop3)
 
                       return (
-                        <tr key={`${item.uid}-${rankNo}-${idx}`} className={isMe ? 'is-me' : undefined}>
-                          <td>
-                            <span className={`rank-circle${rankNo === 1 ? ' is-top' : ''}`}>
+                        <div
+                          key={`${item.uid}-${rankNo}-${idx}`}
+                          role="row"
+                          data-rank={rankNo}
+                          data-uid={item.uid}
+                          className={[
+                            'rank-row',
+                            isTop3 ? 'is-top3' : '',
+                            isMe ? 'is-me' : '',
+                            banner.visible ? 'has-banner' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          onPointerEnter={(ev) => onChartRowEnter(item.uid, isTop3, ev.pointerType)}
+                          onPointerLeave={() => onChartRowLeave(item.uid)}
+                        >
+                          {banner.url && (
+                            <div
+                              className={`rank-row-banner${banner.visible ? ' is-visible' : ''}`}
+                              aria-hidden="true"
+                            >
+                              <img
+                                src={banner.url}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                onLoad={() => markChartBannerLoaded(banner.url!)}
+                                onError={() => markChartBannerFailed(banner.url!)}
+                              />
+                            </div>
+                          )}
+
+                          <div className="rank-cell-col" role="cell">
+                            <span
+                              className={`rank-circle${rankNo === 1 ? ' is-top' : ''}${isTop3 ? ' is-podium' : ''}`}
+                            >
                               {rankNo}
                             </span>
-                          </td>
-                          <td>
+                          </div>
+                          <div className="rank-cell-col" role="cell">
                             <div className="table-player-cell">
                               <AvatarImage
                                 src={avatarUidUrl(item.uid)}
                                 seed={item.uid}
                                 alt={item.username}
-                                className="avatar-img avatar-sm"
-                                width={28}
-                                height={28}
+                                className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
+                                width={isTop3 ? 52 : 28}
+                                height={isTop3 ? 52 : 28}
                               />
-                              <Link href={`/player/${item.uid}`}>
+                              <Link
+                                href={`/player/${item.uid}`}
+                                className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}
+                              >
                                 {item.username || t('chart.ranking.unknown')}
                               </Link>
                             </div>
-                          </td>
-                          <td>
+                          </div>
+                          <div className="rank-cell-col is-num" role="cell">
                             <div className="grade-cell" tabIndex={hasTooltip ? 0 : undefined}>
                               {item.judge !== undefined && item.judge >= 0 && item.judge <= 4 && (
                                 <span className={`judge-dot is-j${item.judge}`} />
@@ -848,31 +1081,36 @@ export function ChartPage() {
                                 </div>
                               )}
                             </div>
-                          </td>
-                          <td className="is-num table-score-val">{item.score.toLocaleString()}</td>
-                          <td className="is-num">{(item.acc ?? 0).toFixed(2)}%</td>
-                          <td className="is-num">
+                          </div>
+                          <div className="rank-cell-col is-num table-score-val" role="cell">
+                            {Number.isFinite(item.score) ? item.score.toLocaleString() : '—'}
+                          </div>
+                          <div className="rank-cell-col is-num" role="cell">
+                            {Number.isFinite(item.acc) ? `${item.acc.toFixed(2)}%` : '—'}
+                          </div>
+                          <div className="rank-cell-col is-num table-combo-cell" role="cell">
                             <span style={{ fontWeight: item.fc ? 700 : 400 }}>
-                              {item.combo.toLocaleString()}x
+                              {Number.isFinite(item.combo) ? item.combo.toLocaleString() : 0}x
                             </span>
                             {item.fc && (
                               <span className="pill-tag is-ink" style={{ marginInlineStart: 6 }}>
                                 FC
                               </span>
                             )}
-                          </td>
-                          <td
-                            className="is-num table-time-cell"
+                          </div>
+                          <div
+                            className="rank-cell-col is-num table-time-cell"
+                            role="cell"
                             title={item.time ? new Date(item.time * 1000).toLocaleString() : undefined}
                           >
                             {formatRelTime(item.time)}
-                          </td>
-                        </tr>
+                          </div>
+                        </div>
                       )
                     })
                   )}
-                </tbody>
-              </table>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -899,7 +1137,7 @@ export function ChartPage() {
                 {t('chart.tab.donate')}
               </span>
               <input
-                className="dlg-input mono"
+                className="clarity-field-control mono"
                 type="number"
                 min={1}
                 max={1000}
@@ -908,6 +1146,7 @@ export function ChartPage() {
                 style={{ inlineSize: 120 }}
               />
               <button type="submit" className="btn-ink btn-sm" disabled={donating}>
+                {donating && <span className="loading-spinner" aria-hidden="true" />}
                 {donating ? t('chart.donate.sending') : t('chart.donate.send')}
               </button>
               {donateError && <span className="dlg-err">{donateError}</span>}

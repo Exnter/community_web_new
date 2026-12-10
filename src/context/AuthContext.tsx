@@ -15,6 +15,7 @@ import {
   login,
   register,
   setSession,
+  subscribeSessionSync,
   type AuthSession,
   type RespLogin,
 } from '../network/api'
@@ -60,7 +61,7 @@ const makeError = (code: number, fallback: string) =>
 
 const readValidSession = (): AuthSession | undefined => {
   const s = getSession()
-  return s && s.uid !== 1 ? s : undefined
+  return s && Number.isSafeInteger(s.uid) && s.uid > 1 ? s : undefined
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -83,15 +84,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    if (!session || session.uid === 1 || session.username) return
+    return subscribeSessionSync((synced) => {
+      setSessionState(synced && Number.isSafeInteger(synced.uid) && synced.uid > 1 ? synced : undefined)
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!session || session.uid <= 1) return
     let cancelled = false
     const loadProfile = async () => {
       try {
         const resp = await fetchPlayerInfo({ uid: session.uid })
         if (resp.code !== 0 || cancelled) return
-        const resolvedName = resp.data?.name ?? resp.data?.username
-        if (!resolvedName || cancelled) return
-        const next: AuthSession = { ...session, username: resolvedName }
+        const resolvedName = resp.data?.name ?? resp.data?.username ?? session.username
+        const serverGroups = Array.isArray(resp.data?.group)
+          ? resp.data.group.filter((g) => Number.isSafeInteger(g) && g > 0)
+          : session.groups
+        const prevGroupsKey = (session.groups ?? []).join(',')
+        const nextGroupsKey = (serverGroups ?? []).join(',')
+        if (resolvedName === session.username && prevGroupsKey === nextGroupsKey) return
+        const next: AuthSession = {
+          ...session,
+          username: resolvedName,
+          groups: serverGroups,
+        }
         setSession(next)
         setSessionState(next)
       } catch (err) {
@@ -102,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [session])
+  }, [session?.uid]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const openAuth = useCallback(
     (mode: AuthMode = 'signin', onSuccess?: (payload: AuthSuccessPayload) => void) => {
@@ -141,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const disableSubmit = useMemo(() => {
     if (loading) return true
-    if (!name.trim() || !password.trim()) return true
+    if (!name.trim() || password.length === 0) return true
     if (tab === 'signup' && !email.trim()) return true
     return false
   }, [email, loading, name, password, tab])
@@ -153,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(true)
     setError('')
     try {
-      const hashed = md5(password.trim())
+      const hashed = md5(password)
       if (!hashed || hashed.length !== 32) {
         setError(t('auth.error.md5'))
         setLoading(false)
@@ -203,7 +219,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         cb?.({ username: resolvedName, uid: resp.uid })
         return
       }
-      closeModal()
+      setError(t(tab === 'signin' ? ERRORS.login : ERRORS.register))
     } catch (err) {
       console.error(err)
       setError(t(tab === 'signin' ? ERRORS.login : ERRORS.register))
@@ -330,6 +346,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 className="btn-ink btn-sm"
                 disabled={disableSubmit}
               >
+                {loading && <span className="loading-spinner" aria-hidden="true" />}
                 {loading
                   ? t('auth.submit.loading')
                   : tab === 'signin'

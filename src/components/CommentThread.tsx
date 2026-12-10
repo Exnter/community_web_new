@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { getSession, type PackBase } from '../network/api'
 import { useI18n } from '../i18n'
 import { useAuth } from '../context/AuthContext'
@@ -71,15 +71,18 @@ export function CommentThread({
   const [submitError, setSubmitError] = useState('')
   const [deletingTid, setDeletingTid] = useState<number | null>(null)
   const [deleteError, setDeleteError] = useState('')
+  const reqTokenRef = useRef(0)
 
   const loadComments = useCallback(
     async (reset = false, cursor?: number) => {
+      const token = ++reqTokenRef.current
       if (reset) setLoading(true)
       else setLoadingMore(true)
       setError('')
       setDeleteError('')
       try {
         const resp = await fetchComments({ from: reset ? undefined : cursor })
+        if (token !== reqTokenRef.current) return
         if (resp.code !== 0) {
           setError(t('comment.error.fetch'))
           if (reset) setComments([])
@@ -93,6 +96,7 @@ export function CommentThread({
         setNext(resp.next)
       } catch (err) {
         console.error(err)
+        if (token !== reqTokenRef.current) return
         setError(t('comment.error.fetch'))
         if (reset) {
           setComments([])
@@ -100,8 +104,10 @@ export function CommentThread({
           setNext(undefined)
         }
       } finally {
-        if (reset) setLoading(false)
-        else setLoadingMore(false)
+        if (token === reqTokenRef.current) {
+          if (reset) setLoading(false)
+          else setLoadingMore(false)
+        }
       }
     },
     [fetchComments, t]
@@ -220,6 +226,7 @@ export function CommentThread({
               {sessionUid ? t('comment.currentUser', { uid: sessionUid }) : t('comment.label')}
             </span>
             <button type="submit" className="btn-ink btn-sm" disabled={submitting}>
+              {submitting && <span className="loading-spinner" aria-hidden="true" />}
               {submitting ? t('comment.submitting') : t('comment.submit')}
             </button>
           </div>

@@ -1,6 +1,10 @@
 import { Link } from '../context/RouterContext'
 import { useI18n } from '../i18n'
-import { useTheme, type ThemePreference } from '../context/ThemeContext'
+import {
+  DARK_MODE_ENABLED,
+  useTheme,
+  type ThemePreference,
+} from '../context/ThemeContext'
 import { ct } from '../utils/clarityText'
 
 const THEME_OPTIONS: ThemePreference[] = ['light', 'dark', 'system']
@@ -70,7 +74,7 @@ export function SiteFooter() {
         <span>Copyright © 2013 ~ 2026 Mugzone</span>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-          <div className="footer-switch-group" role="group" aria-label="Language">
+          <div className="footer-switch-group" role="group" aria-label={t('footer.language')}>
             {locales.map((loc) => (
               <button
                 key={loc}
@@ -83,18 +87,20 @@ export function SiteFooter() {
             ))}
           </div>
 
-          <div className="footer-switch-group" role="group" aria-label="Theme">
-            {THEME_OPTIONS.map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                className={`footer-switch-btn${preference === opt ? ' is-active' : ''}`}
-                onClick={() => setPreference(opt)}
-              >
-                {t(`theme.${opt}`)}
-              </button>
-            ))}
-          </div>
+          {DARK_MODE_ENABLED && (
+            <div className="footer-switch-group" role="group" aria-label={t('footer.theme')}>
+              {THEME_OPTIONS.map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  className={`footer-switch-btn${preference === opt ? ' is-active' : ''}`}
+                  onClick={() => setPreference(opt)}
+                >
+                  {t(`theme.${opt}`)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </footer>

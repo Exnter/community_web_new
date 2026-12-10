@@ -2,11 +2,14 @@ import {
   createContext,
   useCallback,
   useContext,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
 } from 'react'
 import ClarityDialog from '../components/ClarityDialog'
+import { useI18n } from '../i18n'
+import { ct } from '../utils/clarityText'
 
 type ConfirmOptions = {
   title: string
@@ -33,6 +36,7 @@ type DialogContextValue = {
 const DialogContext = createContext<DialogContextValue | undefined>(undefined)
 
 export function DialogProvider({ children }: { children: ReactNode }) {
+  const { lang } = useI18n()
   const [confirmState, setConfirmState] = useState<
     (ConfirmOptions & { resolve: (val: boolean) => void }) | null
   >(null)
@@ -44,17 +48,32 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const [renderedPrompt, setRenderedPrompt] = useState<PromptOptions | null>(null)
   const [promptValue, setPromptValue] = useState('')
 
+  const confirmResolverRef = useRef<((val: boolean) => void) | null>(null)
+  const promptResolverRef = useRef<((val: string | null) => void) | null>(null)
+
   const confirm = useCallback((options: ConfirmOptions) => {
+    if (confirmResolverRef.current) {
+      const prevResolve = confirmResolverRef.current
+      confirmResolverRef.current = null
+      prevResolve(false)
+    }
     setRenderedConfirm(options)
     return new Promise<boolean>((resolve) => {
+      confirmResolverRef.current = resolve
       setConfirmState({ ...options, resolve })
     })
   }, [])
 
   const prompt = useCallback((options: PromptOptions) => {
+    if (promptResolverRef.current) {
+      const prevResolve = promptResolverRef.current
+      promptResolverRef.current = null
+      prevResolve(null)
+    }
     setRenderedPrompt(options)
     setPromptValue(options.initialValue ?? '')
     return new Promise<string | null>((resolve) => {
+      promptResolverRef.current = resolve
       setPromptState({ ...options, resolve })
     })
   }, [])
@@ -62,6 +81,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const closeConfirm = (accepted: boolean) => {
     if (!confirmState) return
     const resolver = confirmState.resolve
+    if (confirmResolverRef.current === resolver) confirmResolverRef.current = null
     setConfirmState(null)
     resolver(accepted)
   }
@@ -69,6 +89,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const closePrompt = (value: string | null) => {
     if (!promptState) return
     const resolver = promptState.resolve
+    if (promptResolverRef.current === resolver) promptResolverRef.current = null
     setPromptState(null)
     resolver(value)
   }
@@ -101,7 +122,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                   background: 'var(--canvas)',
                 }}
                 onClick={() => closeConfirm(false)}
-                aria-label="Close"
+                aria-label={ct(lang, 'common.close')}
               >
                 ✕
               </button>
@@ -117,7 +138,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                 className="btn-white btn-sm"
                 onClick={() => closeConfirm(false)}
               >
-                {renderedConfirm.cancelLabel ?? 'Cancel'}
+                {renderedConfirm.cancelLabel ?? ct(lang, 'common.cancel')}
               </button>
               <button
                 type="button"
@@ -125,7 +146,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                 onClick={() => closeConfirm(true)}
                 autoFocus
               >
-                {renderedConfirm.confirmLabel ?? 'Confirm'}
+                {renderedConfirm.confirmLabel ?? ct(lang, 'common.confirm')}
               </button>
             </div>
           </>
@@ -151,7 +172,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                   background: 'var(--canvas)',
                 }}
                 onClick={() => closePrompt(null)}
-                aria-label="Close"
+                aria-label={ct(lang, 'common.close')}
               >
                 ✕
               </button>
@@ -177,10 +198,10 @@ export function DialogProvider({ children }: { children: ReactNode }) {
                 className="btn-white btn-sm"
                 onClick={() => closePrompt(null)}
               >
-                {renderedPrompt.cancelLabel ?? 'Cancel'}
+                {renderedPrompt.cancelLabel ?? ct(lang, 'common.cancel')}
               </button>
               <button type="submit" className="btn-ink btn-sm">
-                {renderedPrompt.confirmLabel ?? 'Save'}
+                {renderedPrompt.confirmLabel ?? ct(lang, 'common.save')}
               </button>
             </div>
           </form>

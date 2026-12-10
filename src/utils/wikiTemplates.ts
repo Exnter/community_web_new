@@ -1,4 +1,5 @@
-import { avatarFallbackUrl, avatarUidUrl, coverUrl } from './formatters'
+import { avatarUidUrl, coverUrl } from './formatters'
+import { parsePositiveIntId } from './security'
 import type { RespWikiTemplate } from '../network/api'
 import type { WikiTemplate } from './wiki'
 
@@ -22,7 +23,7 @@ export const renderTemplateHtml = (
 ) => {
   if (resp.message) {
     return `<div class="wiki-template-placeholder wiki-template-warning">${escapeHtml(
-      resp.message
+      String(resp.message)
     )}</div>`
   }
 
@@ -53,15 +54,17 @@ export const renderTemplateHtml = (
   if (name === '_user') {
     const u = asUser(data)
     if (!u) return ''
-    const avatar = u.uid
+    const safeUid = parsePositiveIntId(u.uid)
+    const avatar = safeUid
       ? `<img class="wiki-template-user-avatar" src="${escapeHtml(
-          avatarUidUrl(u.uid)
+          avatarUidUrl(safeUid)
         )}" alt="${escapeHtml(
-          u.username ?? ''
-        )}" onerror="this.onerror=null;this.src='${avatarFallbackUrl(u.uid)}'">`
+          String(u.username ?? '')
+        )}" data-fallback-uid="${safeUid}" loading="lazy" referrerpolicy="no-referrer">`
       : `<span class="avatar-img" aria-hidden="true"></span>`
-    return `<a class="wiki-template-card" href="/player/${u.uid ?? ''}">${avatar}<strong style="font-size:14px">${escapeHtml(
-      u.username ?? ''
+    const hrefAttr = safeUid ? ` href="/player/${safeUid}"` : ''
+    return `<a class="wiki-template-card"${hrefAttr}>${avatar}<strong style="font-size:14px">${escapeHtml(
+      String(u.username ?? '')
     )}</strong></a>`
   }
 
@@ -77,16 +80,17 @@ export const renderTemplateHtml = (
         )}</div>`
       : ''
     const cover = coverUrl(c.cover ? String(c.cover) : undefined)
-    const link = c.id ? `href="/chart/${c.id}"` : ''
-    return `<a class="wiki-template-card" ${link}><img class="wiki-template-chart-cover" src="${escapeHtml(
+    const safeChartId = parsePositiveIntId(c.id)
+    const link = safeChartId ? ` href="/chart/${safeChartId}"` : ''
+    return `<a class="wiki-template-card"${link}><img class="wiki-template-chart-cover" src="${escapeHtml(
       cover
     )}" alt="${escapeHtml(
-      c.title ?? ''
-    )}" /><div style="min-inline-size:0;flex:1"><strong style="display:block;font-size:14.5px;color:var(--ink-900)">${escapeHtml(
-      c.title ?? ''
+      String(c.title ?? '')
+    )}" loading="lazy" referrerpolicy="no-referrer" /><div style="min-inline-size:0;flex:1"><strong style="display:block;font-size:14.5px;color:var(--ink-900)">${escapeHtml(
+      String(c.title ?? '')
     )}</strong><div style="font-size:12.5px;color:var(--ink-500)">${escapeHtml(
-      c.artist ?? ''
-    )} · ${escapeHtml(c.version ?? '')}</div>${condition}</div>${finish}</a>`
+      String(c.artist ?? '')
+    )} · ${escapeHtml(String(c.version ?? ''))}</div>${condition}</div>${finish}</a>`
   }
 
   if (name === '_grouplist') {
@@ -94,19 +98,20 @@ export const renderTemplateHtml = (
       groupId?: number
       users?: Array<{ uid?: number; username?: string }>
     }
-    if (!group || !group.users?.length) {
+    if (!group || !Array.isArray(group.users) || !group.users.length) {
       return `<div class="wiki-template-placeholder wiki-template-warning">${escapeHtml(
         t('wiki.template.empty')
       )}</div>`
     }
     const items = group.users
-      .map(
-        (u) =>
-          `<li>${escapeHtml(u.username ?? '')}${u.uid ? ` (UID ${u.uid})` : ''}</li>`
-      )
+      .map((u) => {
+        const safeUid = parsePositiveIntId(u.uid)
+        return `<li>${escapeHtml(String(u.username ?? ''))}${safeUid ? ` (UID ${safeUid})` : ''}</li>`
+      })
       .join('')
+    const safeGroupId = parsePositiveIntId(group.groupId)
     return `<div class="wiki-template-card" style="flex-direction:column;align-items:flex-start;gap:8px"><strong style="font-size:14px">${escapeHtml(
-      t('wiki.template.group', { id: group.groupId ?? '' })
+      t('wiki.template.group', { id: safeGroupId ?? '' })
     )}</strong><ul style="margin:0;padding-inline-start:18px;font-size:13px;color:var(--ink-700)">${items}</ul></div>`
   }
 
@@ -119,29 +124,34 @@ export const renderTemplateHtml = (
         t('wiki.template.empty')
       )}</div>`
     }
-    const max = Math.max(...list.map((i) => Number(i.total) || 0), 1)
+    let max = 1
+    for (const entry of list) {
+      const val = Number(entry.total)
+      if (Number.isFinite(val) && val > max) max = val
+    }
     const rows = list
       .map((item, index) => {
-        const percent = Math.round(((Number(item.total) || 0) / max) * 100)
+        const numericTotal = Number(item.total)
+        const safeTotal = Number.isFinite(numericTotal) ? numericTotal : 0
+        const percent = Math.min(100, Math.max(0, Math.round((safeTotal / max) * 100)))
+        const safeUid = parsePositiveIntId(item.uid)
         const displayName = escapeHtml(
-          item.username ?? (item.uid ? `#${item.uid}` : '-')
+          String(item.username ?? (safeUid ? `#${safeUid}` : '-'))
         )
         const rank = index + 1
-        const avatar = item.uid
+        const avatar = safeUid
           ? `<img class="avatar-img avatar-sm" style="margin:0" src="${escapeHtml(
-              avatarUidUrl(item.uid)
-            )}" alt="${displayName}" onerror="this.onerror=null;this.src='${avatarFallbackUrl(
-              item.uid
-            )}'">`
+              avatarUidUrl(safeUid)
+            )}" alt="${displayName}" data-fallback-uid="${safeUid}" loading="lazy" referrerpolicy="no-referrer">`
           : `<span class="avatar-img avatar-sm" aria-hidden="true"></span>`
-        const label = item.uid
-          ? `<a href="/player/${item.uid}" style="text-decoration:none;color:var(--ink-900);font-weight:500">${displayName}</a>`
+        const label = safeUid
+          ? `<a href="/player/${safeUid}" style="text-decoration:none;color:var(--ink-900);font-weight:500">${displayName}</a>`
           : `<span>${displayName}</span>`
         return `<div class="ranking-bar-row" style="box-shadow:none;background:var(--surface)"><span class="rank-circle${
           rank === 1 ? ' is-top' : ''
-        }">${rank}</span><div class="table-player-cell">${avatar}${label}</div><div class="ranking-bar-track"><div class="ranking-bar-fill" style="inline-size:${percent}%"></div></div><strong class="num" style="text-align:right">${
-          item.total ?? 0
-        }</strong></div>`
+        }">${rank}</span><div class="table-player-cell">${avatar}${label}</div><div class="ranking-bar-track"><div class="ranking-bar-fill" style="inline-size:${percent}%"></div></div><strong class="num" style="text-align:right">${escapeHtml(
+          String(safeTotal)
+        )}</strong></div>`
       })
       .join('')
     return `<div style="display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:18px;background:var(--canvas)"><strong style="font-size:14.5px;color:var(--ink-900)">${escapeHtml(
@@ -170,15 +180,20 @@ export const applyTemplateHtml = (
   templateBlocks: Array<string | undefined>
 ) => {
   if (!templateBlocks.length) return html
-  const container = document.createElement('div')
-  container.innerHTML = html
+  if (typeof DOMParser === 'undefined') return html
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(html, 'text/html')
   templateBlocks.forEach((fragment, idx) => {
     if (!fragment) return
-    const target = container.querySelector(`[data-template-idx="${idx}"]`)
+    const target = doc.querySelector(`[data-template-idx="${idx}"]`)
     if (target) {
-      target.innerHTML = fragment
+      const fragDoc = parser.parseFromString(fragment, 'text/html')
+      target.textContent = ''
+      Array.from(fragDoc.body.childNodes).forEach((child) => {
+        target.appendChild(doc.importNode(child, true))
+      })
       target.classList.add('wiki-template-loaded')
     }
   })
-  return container.innerHTML
+  return doc.body.innerHTML
 }

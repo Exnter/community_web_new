@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchGlobalRank, type RespGlobalRankItem } from '../network/api'
 import { useI18n } from '../i18n'
 import { Link, useRouter } from '../context/RouterContext'
 import { useAuth } from '../context/AuthContext'
 import { avatarUidUrl } from '../utils/formatters'
 import { MODE_OPTIONS } from '../utils/clarityText'
+import { usePlayerBanners } from '../hooks/usePlayerBanners'
 import AvatarImage from '../components/AvatarImage'
 import LoadMoreButton from '../components/LoadMoreButton'
-import { TableSkeletonRows } from '../components/Skeletons'
+import ModeIcon from '../components/ModeIcon'
+import { RankBoardSkeletonRows } from '../components/Skeletons'
 
 type RankType = 'exp' | 'mm'
 
@@ -87,6 +89,23 @@ export function PlayerRankPage() {
     loadRank(true, rankType, mode)
   }, [loadRank, mode, rankType])
 
+  const top3Uids = useMemo(
+    () =>
+      rows
+        .filter((row, idx) => (row.rank ?? idx + 1) <= 3)
+        .slice(0, 3)
+        .map((row) => row.uid),
+    [rows]
+  )
+
+  const {
+    getRowBannerState,
+    handleRowPointerEnter,
+    handleRowPointerLeave,
+    markBannerLoaded,
+    markBannerFailed,
+  } = usePlayerBanners(top3Uids, 220)
+
   return (
     <>
       <section className="page-head">
@@ -95,9 +114,6 @@ export function PlayerRankPage() {
             <h1>{t('rank.title')}</h1>
             <p className="page-head-sub">{t('rank.desc')}</p>
           </div>
-          <span className="pill-tag num">
-            {error ? error : t('rank.table.showing', { count: rows.length })}
-          </span>
         </div>
 
         <div className="subtabs-line">
@@ -132,6 +148,7 @@ export function PlayerRankPage() {
               aria-pressed={mode === m.value}
               onClick={() => setMode(m.value)}
             >
+              <ModeIcon mode={m.value} size={14} />
               {t(m.key)}
             </button>
           ))}
@@ -142,78 +159,119 @@ export function PlayerRankPage() {
         {error && <div className="clarity-notice is-error">{error}</div>}
 
         <div className="table-scroll">
-          <table className="clarity-spaced-table">
-            <thead>
-              <tr>
-                <th style={{ inlineSize: 64 }}>#</th>
-                <th>{t('rank.table.player')}</th>
-                <th className="is-num" style={{ inlineSize: 130 }}>
-                  {rankType === 'mm' ? t('rank.table.score.mm') : t('rank.table.score.exp')}
-                </th>
-                <th className="is-num" style={{ inlineSize: 84 }}>{t('player.stat.level')}</th>
-                <th className="is-num" style={{ inlineSize: 96 }}>{t('player.stat.playcount')}</th>
-                <th className="is-num" style={{ inlineSize: 96 }}>{t('player.stat.acc')}</th>
-                <th className="is-num" style={{ inlineSize: 96 }}>{t('player.stat.combo')}</th>
-              </tr>
-            </thead>
-            <tbody className={!loading ? 'stagger-rows' : undefined}>
+          <div className="rank-board rank-board-global" role="table" aria-label={t('rank.title')}>
+            <div className="rank-board-head" role="row">
+              <div className="rank-head-col" role="columnheader">#</div>
+              <div className="rank-head-col" role="columnheader">{t('rank.table.player')}</div>
+              <div className="rank-head-col is-num" role="columnheader">
+                {rankType === 'mm' ? t('rank.table.score.mm') : t('rank.table.score.exp')}
+              </div>
+              <div className="rank-head-col is-num" role="columnheader">{t('player.stat.level')}</div>
+              <div className="rank-head-col is-num" role="columnheader">{t('player.stat.playcount')}</div>
+              <div className="rank-head-col is-num" role="columnheader">{t('player.stat.acc')}</div>
+              <div className="rank-head-col is-num" role="columnheader">{t('player.stat.combo')}</div>
+            </div>
+
+            <div className={`rank-board-body${!loading ? ' stagger-rows' : ''}`} role="rowgroup">
               {loading ? (
-                <TableSkeletonRows rows={10} cols={7} />
+                <RankBoardSkeletonRows rows={10} cols={7} />
               ) : rows.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: 28, borderRadius: 16 }}>
-                    {t('rank.table.empty')}
-                  </td>
-                </tr>
+                <div className="rank-board-empty">{t('rank.table.empty')}</div>
               ) : (
-                rows.map((row) => {
+                rows.map((row, idx) => {
+                  const rankNo = row.rank ?? idx + 1
+                  const isTop3 = rankNo <= 3
                   const isMe = Boolean(sessionUid && row.uid === sessionUid)
+                  const banner = getRowBannerState(row.uid, isTop3)
                   const accText =
                     row.acc !== undefined && Number.isFinite(row.acc)
                       ? `${row.acc.toFixed(2)}%`
                       : '—'
                   return (
-                    <tr
+                    <div
                       key={`${row.rank}-${row.uid}`}
-                      className={`${isMe ? 'is-me ' : ''}stagger-item`}
+                      role="row"
+                      data-rank={rankNo}
+                      data-uid={row.uid}
+                      className={[
+                        'rank-row',
+                        isTop3 ? 'is-top3' : '',
+                        isMe ? 'is-me' : '',
+                        banner.visible ? 'has-banner' : '',
+                        'stagger-item',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      onPointerEnter={(ev) => handleRowPointerEnter(row.uid, isTop3, ev.pointerType)}
+                      onPointerLeave={() => handleRowPointerLeave(row.uid)}
                     >
-                      <td>
-                        <span className={`rank-circle${row.rank === 1 ? ' is-top' : ''}`}>
-                          {row.rank}
+                      {banner.url && (
+                        <div
+                          className={`rank-row-banner${banner.visible ? ' is-visible' : ''}`}
+                          aria-hidden="true"
+                        >
+                          <img
+                            src={banner.url}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            onLoad={() => markBannerLoaded(banner.url!)}
+                            onError={() => markBannerFailed(banner.url!)}
+                          />
+                        </div>
+                      )}
+
+                      <div className="rank-cell-col" role="cell">
+                        <span
+                          className={`rank-circle${rankNo === 1 ? ' is-top' : ''}${isTop3 ? ' is-podium' : ''}`}
+                        >
+                          {rankNo}
                         </span>
-                      </td>
-                      <td>
+                      </div>
+
+                      <div className="rank-cell-col" role="cell">
                         <div className="table-player-cell">
                           <AvatarImage
                             src={avatarUidUrl(row.uid)}
                             seed={row.uid}
                             alt={row.username}
-                            className="avatar-img avatar-sm"
-                            width={28}
-                            height={28}
+                            className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
+                            width={isTop3 ? 52 : 28}
+                            height={isTop3 ? 52 : 28}
                           />
-                          <Link href={`/player/${row.uid}`}>
+                          <Link
+                            href={`/player/${row.uid}`}
+                            className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}
+                          >
                             {row.username || `${t('rank.table.player')} ${row.uid}`}
                           </Link>
                         </div>
-                      </td>
-                      <td className="is-num table-score-val">
-                        {row.value.toLocaleString()}
-                      </td>
-                      <td className="is-num">{row.level ?? '—'}</td>
-                      <td className="is-num">
-                        {row.playcount !== undefined ? row.playcount.toLocaleString() : '—'}
-                      </td>
-                      <td className="is-num">{accText}</td>
-                      <td className="is-num">
-                        {row.combo !== undefined ? row.combo.toLocaleString() : '—'}
-                      </td>
-                    </tr>
+                      </div>
+
+                      <div className="rank-cell-col is-num table-score-val" role="cell">
+                        {Number.isFinite(row.value) ? row.value.toLocaleString() : '—'}
+                      </div>
+                      <div className="rank-cell-col is-num" role="cell">
+                        {row.level ?? '—'}
+                      </div>
+                      <div className="rank-cell-col is-num" role="cell">
+                        {typeof row.playcount === 'number' && Number.isFinite(row.playcount)
+                          ? row.playcount.toLocaleString()
+                          : '—'}
+                      </div>
+                      <div className="rank-cell-col is-num" role="cell">
+                        {accText}
+                      </div>
+                      <div className="rank-cell-col is-num" role="cell">
+                        {typeof row.combo === 'number' && Number.isFinite(row.combo)
+                          ? row.combo.toLocaleString()
+                          : '—'}
+                      </div>
+                    </div>
                   )
                 })
               )}
-            </tbody>
-          </table>
+            </div>
+          </div>
         </div>
 
         {hasMore && !loading && (

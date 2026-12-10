@@ -12,31 +12,32 @@ import {
 import { useI18n } from '../i18n'
 import { Link, useRouter } from '../context/RouterContext'
 import { useAuth } from '../context/AuthContext'
+import { useDialog } from '../context/DialogContext'
 import { useToast } from '../context/ToastContext'
 import { coverUrl, modeLabelsFromMask } from '../utils/formatters'
+import { parsePositiveIntId, sanitizeExternalUrl } from '../utils/security'
 import { ct } from '../utils/clarityText'
 import CommentThread from '../components/CommentThread'
 import WikiViewer from '../components/WikiViewer'
 import ClarityDialog from '../components/ClarityDialog'
+import ModeIcon from '../components/ModeIcon'
 
 const SKIN_COMMENT_OFFSET = 4000000
 
 const parseSkinId = (pathname: string, search: string): number | undefined => {
   const m1 = pathname.match(/\/store\/skin\/detail\/(\d+)/)
-  if (m1) return Number(m1[1])
+  if (m1) return parsePositiveIntId(m1[1])
   const m2 = pathname.match(/\/skin\/(\d+)/)
-  if (m2) return Number(m2[1])
+  if (m2) return parsePositiveIntId(m2[1])
   const params = new URLSearchParams(search)
-  const raw = params.get('sid') ?? params.get('id')
-  if (!raw) return undefined
-  const num = Number(raw)
-  return Number.isFinite(num) ? num : undefined
+  return parsePositiveIntId(params.get('sid') ?? params.get('id'))
 }
 
 export function SkinDetailPage() {
   const { lang, t } = useI18n()
   const { location } = useRouter()
   const { openAuth } = useAuth()
+  const { confirm } = useDialog()
   const { toast } = useToast()
 
   const skinId = useMemo(
@@ -105,6 +106,18 @@ export function SkinDetailPage() {
       return
     }
 
+    if (!isFree && !skin?.buy) {
+      const ok = await confirm({
+        title: ct(lang, 'confirm.buySkin.title'),
+        message: ct(lang, 'confirm.buySkin.msg')
+          .replace('{{price}}', priceText)
+          .replace('{{name}}', skin?.name ?? `#${skinId}`),
+        confirmLabel: t('skinDetail.purchase.buy'),
+        cancelLabel: ct(lang, 'common.cancel'),
+      })
+      if (!ok) return
+    }
+
     setBuying(true)
     try {
       const resp = await buySkin({ sid: skinId })
@@ -164,7 +177,7 @@ export function SkinDetailPage() {
           </Link>
           {skinId && (
             <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-              /skin/{skinId}
+              {t('skinDetail.meta.id', { id: skinId })}
             </span>
           )}
         </div>
@@ -176,13 +189,16 @@ export function SkinDetailPage() {
             <div className="detail-banner-strip">
               <img
                 src={coverUrl(skin?.cover)}
-                alt={skin?.name ?? 'Skin'}
+                alt={skin?.name ?? t('skinDetail.eyebrow')}
                 referrerPolicy="no-referrer"
               />
               <div className="detail-banner-scrim">
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {modeLabels.map((m) => (
-                    <span key={m} className="pill-tag">{m}</span>
+                    <span key={m} className="pill-tag">
+                      <ModeIcon mode={m} size={12} />
+                      {m}
+                    </span>
                   ))}
                   {skin?.buy && (
                     <span className="pill-tag is-ink">{t('skins.badge.owned')}</span>
@@ -208,7 +224,7 @@ export function SkinDetailPage() {
                       {skin?.creator
                         ? t('skins.creator', { name: skin.creator })
                         : t('skins.creator.unknown')}
-                      {skin?.hot !== undefined ? ` · ${skin.hot} sales` : ''}
+                      {skin?.hot !== undefined ? ` · ${t('skinDetail.sales', { value: skin.hot })}` : ''}
                       {skin?.time ? ` · ${new Date(skin.time * 1000).toLocaleDateString()}` : ''}
                     </p>
                   </>
@@ -223,23 +239,28 @@ export function SkinDetailPage() {
                     disabled={buying || loading}
                     onClick={handleBuy}
                   >
+                    {buying && <span className="loading-spinner" aria-hidden="true" />}
                     {buying
                       ? t('skinDetail.purchase.loading')
                       : skin?.buy
                         ? t('skinDetail.purchase.download')
                         : t('skinDetail.purchase.buy')}
                   </button>
-                  {purchaseData?.url && (
-                    <a
-                      href={purchaseData.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      download={purchaseData.name}
-                      className="btn-white"
-                    >
-                      ↓ {t('skinDetail.purchase.openLink')}
-                    </a>
-                  )}
+                  {(() => {
+                    const safeDownloadUrl = sanitizeExternalUrl(purchaseData?.url)
+                    if (!safeDownloadUrl) return null
+                    return (
+                      <a
+                        href={safeDownloadUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        download={purchaseData?.name}
+                        className="btn-white"
+                      >
+                        ↓ {t('skinDetail.purchase.openLink')}
+                      </a>
+                    )
+                  })()}
                 </div>
                 <span style={{ fontSize: 12, color: 'var(--ink-400)' }}>
                   {isFree ? t('skinDetail.purchase.freeDesc') : t('skinDetail.purchase.desc')}
@@ -272,7 +293,12 @@ export function SkinDetailPage() {
                 className="skin-gallery-item"
                 onClick={() => openLightbox(src)}
               >
-                <img src={src} alt={`Preview ${idx + 1}`} loading="lazy" referrerPolicy="no-referrer" />
+                <img
+                  src={src}
+                  alt={t('skinDetail.preview.alt', { index: idx + 1 })}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                />
               </button>
             ))}
           </div>
@@ -321,7 +347,7 @@ export function SkinDetailPage() {
         {renderedLightboxSrc && (
           <>
             <div className="dlg-head">
-              <h2>{skin?.name ?? 'Preview'}</h2>
+              <h2>{skin?.name ?? t('skinDetail.preview.title')}</h2>
               <button
                 type="button"
                 className="circle-pill"
@@ -335,7 +361,7 @@ export function SkinDetailPage() {
             <div className="dlg-body">
               <img
                 src={renderedLightboxSrc}
-                alt="Skin preview"
+                alt={t('skinDetail.preview.title')}
                 style={{ inlineSize: '100%', borderRadius: 16 }}
                 referrerPolicy="no-referrer"
               />

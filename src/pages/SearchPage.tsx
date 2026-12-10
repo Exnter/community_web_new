@@ -201,8 +201,9 @@ export function SearchPage() {
               onChange={(e) => setKeyword(e.target.value)}
             />
           </label>
-          <button type="submit" className="btn-ink" disabled={loading}>
-            {t('search.submit')}
+          <button type="submit" className="btn-ink chart-search-submit" disabled={loading}>
+            {loading && <span className="loading-spinner" aria-hidden="true" />}
+            {loading ? t('search.loading') : t('search.submit')}
           </button>
         </form>
 

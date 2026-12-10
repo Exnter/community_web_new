@@ -1,6 +1,8 @@
 import { lazy, Suspense } from 'react'
 import { useRouter } from './context/RouterContext'
+import { useI18n } from './i18n'
 import PageShell from './components/PageShell'
+import OverlayScrollbar from './components/OverlayScrollbar'
 import HomePage from './pages/HomePage'
 
 const PlayerRankPage = lazy(() => import('./pages/PlayerRankPage'))
@@ -104,9 +106,10 @@ function resolvePage(path: string, search: string) {
 }
 
 function PageFallback() {
+  const { t } = useI18n()
   return (
     <div style={{ display: 'flex', justifyContent: 'center', paddingBlock: 72 }}>
-      <progress className="loading-spinner" aria-label="Loading" />
+      <span className="loading-spinner is-lg" role="status" aria-label={t('charts.loading')} />
     </div>
   )
 }
@@ -114,11 +117,14 @@ function PageFallback() {
 export function App() {
   const { location } = useRouter()
   return (
-    <PageShell>
-      <Suspense fallback={<PageFallback />}>
-        {resolvePage(location.pathname, location.search)}
-      </Suspense>
-    </PageShell>
+    <>
+      <PageShell>
+        <Suspense fallback={<PageFallback />}>
+          {resolvePage(location.pathname, location.search)}
+        </Suspense>
+      </PageShell>
+      <OverlayScrollbar />
+    </>
   )
 }
 

@@ -23,8 +23,9 @@ export function LoadMoreButton({
         className="btn-white btn-sm"
         onClick={onClick}
         disabled={disabled || loading}
+        aria-busy={loading}
       >
-        {loading && <progress className="loading-spinner" aria-label={loadingLabel} />}
+        {loading && <span className="loading-spinner" aria-hidden="true" />}
         <span>{loading ? loadingLabel : label}</span>
       </button>
     </div>

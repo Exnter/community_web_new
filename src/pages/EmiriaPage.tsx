@@ -5,46 +5,22 @@ import {
   revokePlayerLabels,
   revokePlayerRings,
 } from '../network/api'
+import { useI18n } from '../i18n'
 import { useAuth } from '../context/AuthContext'
 import { useDialog } from '../context/DialogContext'
 import { useToast } from '../context/ToastContext'
 import { isOrgMember } from '../utils/auth'
+import { ct } from '../utils/clarityText'
 
 type GrantType = 'label' | 'ring'
 
-const GRANT_CONFIG: Record<
-  GrantType,
-  {
-    title: string
-    itemMin: number
-    itemMax: number
-    placeholder: string
-    itemLabel: string
-    submitLabel: string
-    successName: string
-  }
-> = {
-  label: {
-    title: '奖状管理',
-    itemMin: 1000,
-    itemMax: 3000,
-    placeholder: '1000',
-    itemLabel: '奖状 ID（item）',
-    submitLabel: '发放奖状',
-    successName: '奖状',
-  },
-  ring: {
-    title: '头像框管理',
-    itemMin: 0,
-    itemMax: 1000,
-    placeholder: '0',
-    itemLabel: '头像框 ID（item）',
-    submitLabel: '发放头像框',
-    successName: '头像框',
-  },
+const GRANT_BOUNDS: Record<GrantType, { itemMin: number; itemMax: number; placeholder: string }> = {
+  label: { itemMin: 1000, itemMax: 3000, placeholder: '1000' },
+  ring: { itemMin: 0, itemMax: 1000, placeholder: '0' },
 }
 
 export function EmiriaPage() {
+  const { lang } = useI18n()
   const { groups } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
@@ -58,7 +34,11 @@ export function EmiriaPage() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
-  const cfg = GRANT_CONFIG[grantType]
+  const bounds = GRANT_BOUNDS[grantType]
+  const titleText = ct(lang, `emiria.${grantType}.title`)
+  const itemLabelText = ct(lang, `emiria.${grantType}.itemLabel`)
+  const submitLabelText = ct(lang, `emiria.${grantType}.submit`)
+  const itemNameText = ct(lang, `emiria.${grantType}.name`)
   const showNotFound = !canManage || serverDenied
 
   if (showNotFound) {
@@ -82,10 +62,10 @@ export function EmiriaPage() {
       !cleanUids ||
       cleanItem === '' ||
       !Number.isFinite(itemId) ||
-      itemId < cfg.itemMin ||
-      itemId > cfg.itemMax
+      itemId < bounds.itemMin ||
+      itemId > bounds.itemMax
     ) {
-      setError('参数错误或发放失败')
+      setError(ct(lang, 'emiria.errParam'))
       return
     }
 
@@ -106,16 +86,21 @@ export function EmiriaPage() {
         return
       }
       if (resp.code === -2) {
-        setError('存在无效 uid（目标玩家不存在）')
+        setError(ct(lang, 'emiria.errUid'))
         return
       }
       if (resp.code !== 0) {
-        setError('参数错误或发放失败')
+        setError(ct(lang, 'emiria.errParam'))
         return
       }
-      const actionLabel = action === 'grant' ? '发放成功' : '撤销成功'
-      const countText = resp.count ? `，共 ${resp.count} 个玩家` : ''
-      const msg = `${cfg.successName}${actionLabel}${countText}`
+      const base = ct(lang, action === 'grant' ? 'emiria.okGrant' : 'emiria.okRevoke').replace(
+        '{{name}}',
+        itemNameText
+      )
+      const countText = resp.count
+        ? ct(lang, 'emiria.okCount').replace('{{count}}', String(resp.count))
+        : ''
+      const msg = `${base}${countText}`
       setMessage(msg)
       toast(msg, 'success')
     } catch (err) {
@@ -123,7 +108,7 @@ export function EmiriaPage() {
       if (err instanceof Error && err.message.includes('404')) {
         setServerDenied(true)
       } else {
-        setError('请求失败，请稍后再试')
+        setError(ct(lang, 'emiria.errNetwork'))
       }
     } finally {
       setSubmitting(false)
@@ -137,10 +122,10 @@ export function EmiriaPage() {
 
   const handleRevoke = async () => {
     const ok = await confirm({
-      title: '确认撤销',
-      message: '确认撤销这些发放记录吗？',
-      confirmLabel: '确认撤销',
-      cancelLabel: '取消',
+      title: ct(lang, 'emiria.revokeTitle'),
+      message: ct(lang, 'emiria.revokeMsg'),
+      confirmLabel: ct(lang, 'emiria.revokeConfirm'),
+      cancelLabel: ct(lang, 'common.cancel'),
       danger: true,
     })
     if (!ok) return
@@ -152,9 +137,11 @@ export function EmiriaPage() {
       <section className="page-head">
         <div className="page-head-row">
           <div>
-            <h1>{cfg.title}</h1>
+            <h1>{titleText}</h1>
             <p className="page-head-sub">
-              ID 范围：{cfg.itemMin} – {cfg.itemMax}
+              {ct(lang, 'emiria.range')
+                .replace('{{min}}', String(bounds.itemMin))
+                .replace('{{max}}', String(bounds.itemMax))}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -169,7 +156,7 @@ export function EmiriaPage() {
                 setError('')
               }}
             >
-              奖状管理
+              {ct(lang, 'emiria.label.title')}
             </button>
             <button
               type="button"
@@ -182,7 +169,7 @@ export function EmiriaPage() {
                 setError('')
               }}
             >
-              头像框管理
+              {ct(lang, 'emiria.ring.title')}
             </button>
           </div>
         </div>
@@ -191,11 +178,11 @@ export function EmiriaPage() {
       <section className="section-block" style={{ maxInlineSize: 640 }}>
         <form className="surface-sheet form-stack" onSubmit={handleGrant}>
           <label className="form-field">
-            <span className="form-label">目标玩家 UID 列表</span>
+            <span className="form-label">{ct(lang, 'emiria.uidsLabel')}</span>
             <textarea
               className="clarity-textarea mono"
               value={uids}
-              placeholder="多个 UID 用逗号或换行分隔…"
+              placeholder={ct(lang, 'emiria.uidsPlaceholder')}
               disabled={submitting}
               onChange={(e) => setUids(e.target.value)}
               rows={4}
@@ -203,13 +190,13 @@ export function EmiriaPage() {
           </label>
 
           <label className="form-field">
-            <span className="form-label">{cfg.itemLabel}</span>
+            <span className="form-label">{itemLabelText}</span>
             <input
-              className="dlg-input mono"
+              className="clarity-field-control mono"
               type="number"
-              min={cfg.itemMin}
-              max={cfg.itemMax}
-              placeholder={cfg.placeholder}
+              min={bounds.itemMin}
+              max={bounds.itemMax}
+              placeholder={bounds.placeholder}
               value={item}
               disabled={submitting}
               onChange={(e) => setItem(e.target.value)}
@@ -226,10 +213,11 @@ export function EmiriaPage() {
               disabled={submitting}
               onClick={handleRevoke}
             >
-              撤销发放
+              {ct(lang, 'emiria.revoke')}
             </button>
             <button type="submit" className="btn-ink" disabled={submitting}>
-              {cfg.submitLabel}
+              {submitting && <span className="loading-spinner" aria-hidden="true" />}
+              {submitLabelText}
             </button>
           </div>
         </form>

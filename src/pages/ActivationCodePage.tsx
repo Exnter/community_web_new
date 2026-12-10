@@ -87,7 +87,7 @@ export function ActivationCodePage() {
           <label className="form-field">
             <span className="form-label">{t('code.field.label')}</span>
             <input
-              className="dlg-input mono"
+              className="clarity-field-control mono"
               type="text"
               value={code}
               placeholder={t('code.field.placeholder')}
@@ -106,8 +106,10 @@ export function ActivationCodePage() {
             </p>
           )}
 
-          <div className="form-actions">
+          <div className="player-edit-footer" style={{ marginBlockStart: 0 }}>
+            <span className="form-hint">{t('code.hint')}</span>
             <button type="submit" className="btn-ink" disabled={loading}>
+              {loading && <span className="loading-spinner" aria-hidden="true" />}
               {loading ? t('code.action.loading') : t('code.action.submit')}
             </button>
           </div>

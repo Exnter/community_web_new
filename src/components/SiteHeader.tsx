@@ -14,9 +14,12 @@ import { useToast } from '../context/ToastContext'
 import { fetchPlayerActivity, fetchStoreEvents } from '../network/api'
 import { avatarUidUrl } from '../utils/formatters'
 import { isEditor, isOrgMember } from '../utils/auth'
+import { sanitizeHref } from '../utils/security'
 import { ct, MODE_OPTIONS } from '../utils/clarityText'
 import AvatarImage from './AvatarImage'
 import ClarityDialog from './ClarityDialog'
+import ModeIcon from './ModeIcon'
+import OverlayScrollbar from './OverlayScrollbar'
 
 type NavId = 'home' | 'charts' | 'rankings' | 'events' | 'skins' | 'wiki'
 type QuickSearchTarget = 'wiki' | 'player' | 'charts'
@@ -115,12 +118,15 @@ export function SiteHeader() {
   const hoverPillRef = useRef<HTMLSpanElement>(null)
   const flyoutStageRef = useRef<HTMLDivElement>(null)
   const accountWrapRef = useRef<HTMLDivElement>(null)
+  const accountDropRef = useRef<HTMLDivElement>(null)
   const notifyWrapRef = useRef<HTMLDivElement>(null)
+  const notifyDropRef = useRef<HTMLDivElement>(null)
+  const notifyListRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const openTimerRef = useRef<number | null>(null)
   const closeTimerRef = useRef<number | null>(null)
-  const suppressHoverRef = useRef(false)
+  const suppressedNavRef = useRef<NavId | null>(null)
 
   const navItems: Array<{ id: NavId; label: string; href: string }> = useMemo(
     () => [
@@ -133,6 +139,28 @@ export function SiteHeader() {
     ],
     [lang, t]
   )
+
+  // Keep notification & account popovers centered under their trigger as closely as viewport margins allow
+  useLayoutEffect(() => {
+    if (!notifyOpen && !accountOpen) return
+    const alignPopover = (wrap: HTMLDivElement | null, drop: HTMLDivElement | null) => {
+      if (!wrap || !drop) return
+      const anchor = wrap.getBoundingClientRect()
+      const dropWidth = drop.offsetWidth
+      const viewportW = document.documentElement.clientWidth
+      const margin = 12
+      const idealLeft = anchor.left + anchor.width / 2 - dropWidth / 2
+      const clampedLeft = Math.max(margin, Math.min(idealLeft, viewportW - margin - dropWidth))
+      drop.style.setProperty('--pop-left', `${Math.round(clampedLeft - anchor.left)}px`)
+    }
+    const sync = () => {
+      if (notifyOpen) alignPopover(notifyWrapRef.current, notifyDropRef.current)
+      if (accountOpen) alignPopover(accountWrapRef.current, accountDropRef.current)
+    }
+    sync()
+    window.addEventListener('resize', sync, { passive: true })
+    return () => window.removeEventListener('resize', sync)
+  }, [notifyOpen, accountOpen])
 
   useEffect(() => {
     if (!isLoggedIn || !uid) {
@@ -166,11 +194,12 @@ export function SiteHeader() {
             const text = act.msg || act.text
             if (!text) return
             const timeStr = act.time ? new Date(act.time * 1000).toLocaleDateString() : ''
+            const safeLink = sanitizeHref(act.link, { allowExternal: true, allowHash: false })
             entries.push({
               id: `act-${act.time ?? idx}-${text.slice(0, 16)}`,
               title: text,
               meta: `${ct(lang, 'notify.activityTag')}${timeStr ? ` · ${timeStr}` : ''}`,
-              href: act.link || `/player/${uid}`,
+              href: safeLink?.href ?? `/player/${uid}`,
             })
           })
         }
@@ -255,9 +284,9 @@ export function SiteHeader() {
   }, [])
 
   const closeFlyout = useCallback(
-    (suppressUntilLeave = false) => {
+    (suppressItem: NavId | null = null) => {
       clearFlyoutTimers()
-      if (suppressUntilLeave) suppressHoverRef.current = true
+      suppressedNavRef.current = suppressItem
       setActiveFlyout(null)
       setFlyoutHeight(0)
       syncHoverPill(null)
@@ -267,12 +296,14 @@ export function SiteHeader() {
 
   const openFlyout = useCallback(
     (id: NavId) => {
-      if (window.innerWidth <= 860 || suppressHoverRef.current) return
+      if (window.innerWidth <= 860 || suppressedNavRef.current === id) return
+      suppressedNavRef.current = null
       clearFlyoutTimers()
       setAccountOpen(false)
       setNotifyOpen(false)
       if (headerTrackRef.current) {
-        setHeaderHeight(Math.round(headerTrackRef.current.getBoundingClientRect().height))
+        const nextHeight = Math.round(headerTrackRef.current.getBoundingClientRect().height)
+        setHeaderHeight((prev) => (prev === nextHeight ? prev : nextHeight))
       }
       setActiveFlyout(id)
       const btn = navRef.current?.querySelector<HTMLElement>(`[data-flyout="${id}"]`) ?? null
@@ -282,8 +313,11 @@ export function SiteHeader() {
   )
 
   useEffect(() => {
-    closeFlyout(true)
-  }, [closeFlyout, location.pathname, location.search])
+    clearFlyoutTimers()
+    setActiveFlyout(null)
+    setFlyoutHeight(0)
+    syncHoverPill(null)
+  }, [location.pathname, location.search, syncHoverPill])
 
   useLayoutEffect(() => {
     syncGlider(true)
@@ -377,7 +411,7 @@ export function SiteHeader() {
   }, [])
 
   const goTo = (href: string) => {
-    closeFlyout(true)
+    closeFlyout(activeFlyout)
     setAccountOpen(false)
     setNotifyOpen(false)
     navigate(href)
@@ -423,7 +457,7 @@ export function SiteHeader() {
         }}
         onPointerLeave={(ev) => {
           if (ev.pointerType === 'touch') return
-          suppressHoverRef.current = false
+          suppressedNavRef.current = null
           clearFlyoutTimers()
           closeTimerRef.current = window.setTimeout(() => closeFlyout(), 145)
         }}
@@ -433,14 +467,14 @@ export function SiteHeader() {
             href="/"
             className="brand-pill"
             aria-label="Malody V"
-            onClick={() => closeFlyout(true)}
+            onClick={() => closeFlyout()}
           >
             <span className="brand-dot" aria-hidden="true" />
             <span className="brand-mark" aria-hidden="true">M</span>
             <span className="brand-word">Malody</span>
           </Link>
 
-          <nav className="portal-nav" aria-label="Main navigation" ref={navRef}>
+          <nav className="portal-nav" aria-label={ct(lang, 'nav.ariaMain')} ref={navRef}>
             <span className="nav-hover-pill" ref={hoverPillRef} aria-hidden="true" />
             <span className="nav-glider" ref={gliderRef} aria-hidden="true" />
             <div className="portal-nav-items">
@@ -451,9 +485,11 @@ export function SiteHeader() {
                   data-flyout={item.id}
                   aria-current={activeNav === item.id ? 'page' : undefined}
                   aria-expanded={activeFlyout === item.id}
-                  onClick={() => closeFlyout(true)}
+                  onClick={() => closeFlyout(item.id)}
                   onPointerEnter={(ev) => {
-                    if (ev.pointerType === 'touch' || window.innerWidth <= 860 || suppressHoverRef.current) return
+                    if (ev.pointerType === 'touch' || window.innerWidth <= 860) return
+                    if (suppressedNavRef.current === item.id) return
+                    suppressedNavRef.current = null
                     clearFlyoutTimers()
                     if (activeFlyout) {
                       openFlyout(item.id)
@@ -514,7 +550,12 @@ export function SiteHeader() {
                   </button>
 
                   {notifyOpen && (
-                    <div className="clarity-dropdown is-notify" role="dialog" aria-label={ct(lang, 'notify.title')}>
+                    <div
+                      ref={notifyDropRef}
+                      className="clarity-dropdown is-notify"
+                      role="dialog"
+                      aria-label={ct(lang, 'notify.title')}
+                    >
                       <div className="notify-pop-head">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <strong style={{ fontSize: 14 }}>{ct(lang, 'notify.title')}</strong>
@@ -534,36 +575,39 @@ export function SiteHeader() {
                         </button>
                       </div>
 
-                      <div className="notify-pop-list">
-                        {notifications.length === 0 ? (
-                          <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--ink-400)', padding: '18px 8px' }}>
-                            {ct(lang, 'notify.empty')}
-                          </p>
-                        ) : (
-                          notifications.map((item) => {
-                            const isUnread = !readIds.has(item.id)
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                className={`notify-item${isUnread ? ' is-unread' : ''}`}
-                                onClick={() => {
-                                  markRead(item.id)
-                                  setNotifyOpen(false)
-                                  navigate(item.href)
-                                }}
-                              >
-                                <div style={{ minInlineSize: 0 }}>
-                                  <div className="notify-item-text">
-                                    <strong>{item.title}</strong>
+                      <div className="notify-pop-list-wrap">
+                        <div ref={notifyListRef} className="notify-pop-list">
+                          {notifications.length === 0 ? (
+                            <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--ink-400)', padding: '18px 8px' }}>
+                              {ct(lang, 'notify.empty')}
+                            </p>
+                          ) : (
+                            notifications.map((item) => {
+                              const isUnread = !readIds.has(item.id)
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className={`notify-item${isUnread ? ' is-unread' : ''}`}
+                                  onClick={() => {
+                                    markRead(item.id)
+                                    setNotifyOpen(false)
+                                    navigate(item.href)
+                                  }}
+                                >
+                                  <div style={{ minInlineSize: 0 }}>
+                                    <div className="notify-item-text">
+                                      <strong>{item.title}</strong>
+                                    </div>
+                                    <div className="notify-item-meta">{item.meta}</div>
                                   </div>
-                                  <div className="notify-item-meta">{item.meta}</div>
-                                </div>
-                                {isUnread && <span className="notify-unread-pip" aria-hidden="true" />}
-                              </button>
-                            )
-                          })
-                        )}
+                                  {isUnread && <span className="notify-unread-pip" aria-hidden="true" />}
+                                </button>
+                              )
+                            })
+                          )}
+                        </div>
+                        <OverlayScrollbar targetRef={notifyListRef} />
                       </div>
 
                       <div className="notify-pop-foot">
@@ -599,7 +643,7 @@ export function SiteHeader() {
                   </button>
 
                   {accountOpen && (
-                    <div className="clarity-dropdown" role="menu">
+                    <div ref={accountDropRef} className="clarity-dropdown" role="menu">
                       <div className="account-menu-head">
                         <AvatarImage
                           src={avatarUidUrl(uid)}
@@ -795,6 +839,7 @@ export function SiteHeader() {
                           className="flyout-mode-item"
                           onClick={() => goTo(`/all_chart?mode=${m.value}`)}
                         >
+                          <ModeIcon mode={m.value} size={15} />
                           {t(m.key)}
                         </button>
                       ))}
@@ -841,6 +886,7 @@ export function SiteHeader() {
                           className="flyout-mode-item"
                           onClick={() => goTo(`/page/all/player?mode=${m.value}`)}
                         >
+                          <ModeIcon mode={m.value} size={15} />
                           {t(m.key)}
                         </button>
                       ))}
@@ -919,6 +965,7 @@ export function SiteHeader() {
                           className="flyout-mode-item"
                           onClick={() => goTo(`/store/skin?mode=${m.value}`)}
                         >
+                          <ModeIcon mode={m.value} size={15} />
                           {t(m.key)}
                         </button>
                       ))}

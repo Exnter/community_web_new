@@ -8,17 +8,18 @@ import {
 import { useI18n } from '../i18n'
 import { Link, useRouter } from '../context/RouterContext'
 import { useToast } from '../context/ToastContext'
-import { chartTypeBadge, coverUrl, modeLabel } from '../utils/formatters'
+import { avatarUidUrl, avatarUrl, chartTypeBadge, coverUrl, modeLabel } from '../utils/formatters'
+import { parsePositiveIntId } from '../utils/security'
+import { ct } from '../utils/clarityText'
+import AvatarImage from '../components/AvatarImage'
 import WikiViewer from '../components/WikiViewer'
+import ModeIcon from '../components/ModeIcon'
 import { BeatmapSkeletonGrid, TableSkeletonRows } from '../components/Skeletons'
 
 const parseSongId = (pathname: string, search: string): number | undefined => {
   const match = pathname.match(/\/song\/(\d+)/)
-  if (match) return Number(match[1])
-  const sid = new URLSearchParams(search).get('sid')
-  if (!sid) return undefined
-  const num = Number(sid)
-  return Number.isFinite(num) ? num : undefined
+  if (match) return parsePositiveIntId(match[1])
+  return parsePositiveIntId(new URLSearchParams(search).get('sid'))
 }
 
 const formatDuration = (sec?: number) => {
@@ -43,7 +44,7 @@ const readViewPref = (): 'grid' | 'list' => {
 }
 
 export function SongPage() {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const { location } = useRouter()
   const { toast } = useToast()
 
@@ -181,7 +182,7 @@ export function SongPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {songId && (
               <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-                /song/{songId}
+                {t('song.meta.id', { id: songId })}
               </span>
             )}
             {songId && (
@@ -209,7 +210,7 @@ export function SongPage() {
                       type="button"
                       className="pill-tag is-ink is-clickable mono"
                       onClick={handleCopyId}
-                      title="Copy Song ID"
+                      title={ct(lang, 'song.copyId')}
                     >
                       s{songId}
                     </button>
@@ -275,6 +276,7 @@ export function SongPage() {
                     aria-pressed={modeFilter === String(m)}
                     onClick={() => setModeFilter(String(m))}
                   >
+                    <ModeIcon mode={m} size={14} />
                     {modeLabel(m)}
                   </button>
                 ))}
@@ -315,25 +317,26 @@ export function SongPage() {
             <div className="beatmap-grid stagger-list">
               {filteredCharts.map((c) => {
                 const badge = chartTypeBadge(c.type)
+                const creatorAvatar = c.avatar
+                  ? avatarUrl(c.avatar, c.uid || c.creator)
+                  : c.uid
+                    ? avatarUidUrl(c.uid)
+                    : undefined
                 return (
                   <Link
                     key={c.cid}
                     href={`/chart/${c.cid}`}
-                    className="surface-sheet stagger-item"
-                    style={{
-                      padding: '18px 20px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                      transition: 'transform 360ms var(--ease-apple), box-shadow 360ms var(--ease-apple)',
-                    }}
+                    className="song-chart-card stagger-item"
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                      <strong style={{ fontFamily: 'var(--font-display)', fontSize: 15.5, color: 'var(--ink-900)' }}>
+                    <div className="song-chart-head">
+                      <strong className="song-chart-title">
                         {c.version || t('song.charts.untitled')}
                       </strong>
                       <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
-                        <span className="pill-tag">{modeLabel(c.mode)}</span>
+                        <span className="pill-tag">
+                          <ModeIcon mode={c.mode} size={12} />
+                          {modeLabel(c.mode)}
+                        </span>
                         {badge && (
                           <span className={`pill-tag${c.type === 2 ? ' is-ink' : ''}`}>
                             {badge.label}
@@ -341,13 +344,24 @@ export function SongPage() {
                         )}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--ink-400)' }}>
-                      <span>
-                        {c.creator
-                          ? t('song.charts.creator', { name: c.creator })
-                          : t('song.charts.creatorUnknown')}
+                    <div className="song-chart-foot">
+                      <span className="song-creator-inline">
+                        <AvatarImage
+                          src={creatorAvatar}
+                          seed={c.uid || c.creator}
+                          alt={c.creator || ''}
+                          className="avatar-img avatar-xs"
+                          width={24}
+                          height={24}
+                          loading="lazy"
+                        />
+                        <span className="song-creator-name">
+                          {c.creator
+                            ? t('song.charts.creator', { name: c.creator })
+                            : t('song.charts.creatorUnknown')}
+                        </span>
                       </span>
-                      <span className="num">{formatDate(c.time)}</span>
+                      <span className="num" style={{ flex: 'none' }}>{formatDate(c.time)}</span>
                     </div>
                   </Link>
                 )
@@ -363,7 +377,7 @@ export function SongPage() {
                   <th>{t('song.charts.table.title')}</th>
                   <th style={{ inlineSize: 100 }}>{t('song.charts.table.type')}</th>
                   <th className="is-num" style={{ inlineSize: 84 }}>{t('song.charts.table.hot')}</th>
-                  <th style={{ inlineSize: 160 }}>{t('song.charts.table.creator')}</th>
+                  <th style={{ inlineSize: 204 }}>{t('song.charts.table.creator')}</th>
                   <th className="is-num" style={{ inlineSize: 120 }}>{t('song.charts.table.updated')}</th>
                 </tr>
               </thead>
@@ -379,10 +393,18 @@ export function SongPage() {
                 ) : (
                   filteredCharts.map((c) => {
                     const badge = chartTypeBadge(c.type)
+                    const creatorAvatar = c.avatar
+                      ? avatarUrl(c.avatar, c.uid || c.creator)
+                      : c.uid
+                        ? avatarUidUrl(c.uid)
+                        : undefined
                     return (
                       <tr key={c.cid}>
                         <td>
-                          <span className="pill-tag">{modeLabel(c.mode)}</span>
+                          <span className="pill-tag">
+                            <ModeIcon mode={c.mode} size={12} />
+                            {modeLabel(c.mode)}
+                          </span>
                         </td>
                         <td>
                           <Link
@@ -394,18 +416,29 @@ export function SongPage() {
                         </td>
                         <td>
                           <span className={`pill-tag${c.type === 2 ? ' is-ink' : ''}`}>
-                            {badge ? badge.label : `Type ${c.type ?? '-'}`}
+                            {badge ? badge.label : t('song.charts.type.unknown', { value: c.type ?? '-' })}
                           </span>
                         </td>
                         <td className="is-num num">{c.hot ?? '—'}</td>
                         <td>
-                          {c.uid ? (
-                            <Link href={`/player/${c.uid}`} style={{ color: 'var(--ink-700)' }}>
-                              {c.creator || `UID ${c.uid}`}
-                            </Link>
-                          ) : (
-                            <span>{c.creator || t('song.charts.creatorUnknown')}</span>
-                          )}
+                          <div className="table-player-cell">
+                            <AvatarImage
+                              src={creatorAvatar}
+                              seed={c.uid || c.creator}
+                              alt={c.creator || ''}
+                              className="avatar-img avatar-xs"
+                              width={24}
+                              height={24}
+                              loading="lazy"
+                            />
+                            {c.uid ? (
+                              <Link href={`/player/${c.uid}`} style={{ color: 'var(--ink-700)', fontWeight: 500 }}>
+                                {c.creator || `UID ${c.uid}`}
+                              </Link>
+                            ) : (
+                              <span>{c.creator || t('song.charts.creatorUnknown')}</span>
+                            )}
+                          </div>
                         </td>
                         <td className="is-num table-time-cell num">{formatDate(c.time)}</td>
                       </tr>

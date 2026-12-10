@@ -9,6 +9,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
+import { sanitizeHref } from '../utils/security'
 
 export type RouteLocation = {
   pathname: string
@@ -54,12 +55,21 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   const navigate = useCallback((to: string, options?: NavigateOptions) => {
     if (!to) return
-    if (/^https?:\/\//i.test(to) || to.startsWith('//')) {
-      window.open(to, '_blank', 'noopener,noreferrer')
+    const safe = sanitizeHref(to, { allowExternal: true, allowHash: true, allowMailto: false })
+    if (!safe) return
+
+    if (safe.isExternal) {
+      window.open(safe.href, '_blank', 'noopener,noreferrer')
       return
     }
 
-    const url = new URL(to, window.location.origin)
+    let url: URL
+    try {
+      url = new URL(safe.href, window.location.origin)
+      if (url.origin !== window.location.origin) return
+    } catch {
+      return
+    }
     const targetFull = `${url.pathname}${url.search}${url.hash}`
     const currentFull = `${window.location.pathname}${window.location.search}${window.location.hash}`
 
@@ -119,22 +129,40 @@ type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   replace?: boolean
 }
 
-export function Link({ href, replace, onClick, target, ...rest }: LinkProps) {
+export function Link({ href, replace, onClick, target, rel, ...rest }: LinkProps) {
   const { navigate } = useRouter()
+  const safe = sanitizeHref(href, { allowExternal: true, allowHash: true, allowMailto: true })
+  const safeHref = safe?.href ?? '#'
+  const resolvedTarget = safe?.isExternal ? (target ?? '_blank') : target
+  const resolvedRel = safe?.isExternal || resolvedTarget === '_blank'
+    ? (rel ?? 'noopener noreferrer')
+    : rel
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event)
     if (event.defaultPrevented) return
-    if (target && target !== '_self') return
+    if (!safe) {
+      event.preventDefault()
+      return
+    }
+    if (resolvedTarget && resolvedTarget !== '_self') return
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return
     }
-    if (/^https?:\/\//i.test(href) || href.startsWith('//') || href.startsWith('mailto:')) {
+    if (safe.isExternal) {
       return
     }
     event.preventDefault()
-    navigate(href, { replace })
+    navigate(safe.href, { replace })
   }
 
-  return <a href={href} target={target} onClick={handleClick} {...rest} />
+  return (
+    <a
+      href={safeHref}
+      target={resolvedTarget}
+      rel={resolvedRel}
+      onClick={handleClick}
+      {...rest}
+    />
+  )
 }

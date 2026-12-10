@@ -15,6 +15,7 @@ export type MapItem = {
   title: string
   artist: string
   mode: string
+  modes?: string[]
   cover: string
   link: string
   highlight?: string

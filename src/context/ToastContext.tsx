@@ -2,10 +2,13 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
+import { useI18n } from '../i18n'
+import { ct } from '../utils/clarityText'
 
 export type ToastTone = 'default' | 'success' | 'error' | 'warning'
 
@@ -22,10 +25,25 @@ type ToastContextValue = {
 const ToastContext = createContext<ToastContextValue | undefined>(undefined)
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { lang } = useI18n()
   const [items, setItems] = useState<ToastItem[]>([])
   const counterRef = useRef(0)
+  const timersRef = useRef<Map<number, number>>(new Map())
+
+  useEffect(() => {
+    const timers = timersRef.current
+    return () => {
+      timers.forEach((handle) => window.clearTimeout(handle))
+      timers.clear()
+    }
+  }, [])
 
   const dismiss = useCallback((id: number) => {
+    const handle = timersRef.current.get(id)
+    if (handle !== undefined) {
+      window.clearTimeout(handle)
+      timersRef.current.delete(id)
+    }
     setItems((prev) => prev.filter((item) => item.id !== id))
   }, [])
 
@@ -33,9 +51,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (message: string, tone: ToastTone = 'default') => {
       const id = ++counterRef.current
       setItems((prev) => [...prev.slice(-3), { id, message, tone }])
-      window.setTimeout(() => {
+      const handle = window.setTimeout(() => {
+        timersRef.current.delete(id)
         dismiss(id)
       }, 3200)
+      timersRef.current.set(id, handle)
     },
     [dismiss]
   )
@@ -43,7 +63,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ toast }}>
       {children}
-      <div className="toast-region" role="region" aria-label="Notifications" aria-live="polite">
+      <div
+        className="toast-region"
+        role="region"
+        aria-label={ct(lang, 'notify.title')}
+        aria-live="polite"
+      >
         {items.map((item) => (
           <div
             key={item.id}
@@ -56,7 +81,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               className="toast-x"
               onClick={() => dismiss(item.id)}
-              aria-label="Close"
+              aria-label={ct(lang, 'common.close')}
             >
               ✕
             </button>

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useI18n } from '../i18n'
+import { ct } from '../utils/clarityText'
 
 type RangeSliderProps = {
   label: string
@@ -25,8 +27,10 @@ export function RangeSlider({
   minPlaceholder,
   maxPlaceholder,
 }: RangeSliderProps) {
+  const { lang } = useI18n()
   const trackRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<'min' | 'max' | null>(null)
+  const span = Math.max(1, max - min)
 
   const parseValue = useCallback(
     (raw: string, fallback: number) => {
@@ -38,13 +42,27 @@ export function RangeSlider({
     [max, min]
   )
 
-  const currentMin = parseValue(minValue, min)
-  const currentMax = parseValue(maxValue, max)
+  const rawMin = parseValue(minValue, min)
+  const rawMax = parseValue(maxValue, max)
+  const currentMin = Math.min(rawMin, rawMax)
+  const currentMax = Math.max(rawMin, rawMax)
 
-  const minPercent = ((currentMin - min) / (max - min)) * 100
-  const maxPercent = ((currentMax - min) / (max - min)) * 100
+  const minPercent = ((currentMin - min) / span) * 100
+  const maxPercent = ((currentMax - min) / span) * 100
   const fillLeft = Math.min(minPercent, maxPercent)
   const fillWidth = Math.max(0, maxPercent - minPercent)
+
+  const minAria = ct(lang, 'range.ariaMin').replace('{{label}}', label)
+  const maxAria = ct(lang, 'range.ariaMax').replace('{{label}}', label)
+
+  const normalizePairOnBlur = () => {
+    const a = minValue.trim() === '' ? undefined : Number(minValue)
+    const b = maxValue.trim() === '' ? undefined : Number(maxValue)
+    if (a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b) && a > b) {
+      onMinChange(String(Math.min(max, Math.max(min, b))))
+      onMaxChange(String(Math.min(max, Math.max(min, a))))
+    }
+  }
 
   const valueFromClientX = useCallback(
     (clientX: number) => {
@@ -99,10 +117,14 @@ export function RangeSlider({
     }
   }
 
+  const isFiltered = minValue.trim() !== '' || maxValue.trim() !== ''
+
   return (
-    <div className="clarity-range">
+    <div
+      className={`clarity-range${isFiltered ? ' is-filtered' : ''}${dragging ? ' is-dragging' : ''}`}
+    >
       <div className="clarity-range-head">
-        <span>{label}</span>
+        <span className="clarity-range-label">{label}</span>
         <div className="clarity-range-inputs">
           <input
             type="number"
@@ -112,9 +134,10 @@ export function RangeSlider({
             value={minValue}
             placeholder={minPlaceholder ?? String(min)}
             onChange={(e) => onMinChange(e.target.value)}
-            aria-label={`${label} min`}
+            onBlur={normalizePairOnBlur}
+            aria-label={minAria}
           />
-          <span style={{ color: 'var(--ink-300)' }}>–</span>
+          <span className="clarity-range-dash" aria-hidden="true">–</span>
           <input
             type="number"
             min={min}
@@ -123,7 +146,8 @@ export function RangeSlider({
             value={maxValue}
             placeholder={maxPlaceholder ?? String(max)}
             onChange={(e) => onMaxChange(e.target.value)}
-            aria-label={`${label} max`}
+            onBlur={normalizePairOnBlur}
+            aria-label={maxAria}
           />
         </div>
       </div>
@@ -141,9 +165,16 @@ export function RangeSlider({
             inlineSize: `${fillWidth}%`,
           }}
         />
-        <div
-          className="clarity-range-thumb"
+        <button
+          type="button"
+          role="slider"
+          aria-label={minAria}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={currentMin}
+          className={`clarity-range-thumb${dragging === 'min' ? ' is-active' : ''}`}
           style={{ insetInlineStart: `${minPercent}%` }}
+          onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => {
             e.stopPropagation()
             setDragging('min')
@@ -151,11 +182,27 @@ export function RangeSlider({
           onTouchStart={(e) => {
             e.stopPropagation()
             setDragging('min')
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              onMinChange(String(Math.max(min, currentMin - step)))
+            } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              onMinChange(String(Math.min(currentMax, currentMin + step)))
+            }
           }}
         />
-        <div
-          className="clarity-range-thumb"
+        <button
+          type="button"
+          role="slider"
+          aria-label={maxAria}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={currentMax}
+          className={`clarity-range-thumb${dragging === 'max' ? ' is-active' : ''}`}
           style={{ insetInlineStart: `${maxPercent}%` }}
+          onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => {
             e.stopPropagation()
             setDragging('max')
@@ -163,6 +210,15 @@ export function RangeSlider({
           onTouchStart={(e) => {
             e.stopPropagation()
             setDragging('max')
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+              e.preventDefault()
+              onMaxChange(String(Math.max(currentMin, currentMax - step)))
+            } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              onMaxChange(String(Math.min(max, currentMax + step)))
+            }
           }}
         />
       </div>

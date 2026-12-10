@@ -5,6 +5,7 @@ import { Link, useRouter } from '../context/RouterContext'
 import { coverUrl, modeLabelsFromMask } from '../utils/formatters'
 import { MODE_OPTIONS } from '../utils/clarityText'
 import LoadMoreButton from '../components/LoadMoreButton'
+import ModeIcon from '../components/ModeIcon'
 import { CardSkeletonGrid3 } from '../components/Skeletons'
 
 type SkinFilters = {
@@ -125,8 +126,9 @@ export function SkinListPage() {
               onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
             />
           </label>
-          <button type="submit" className="btn-ink" disabled={loading}>
-            {t('skins.filter.apply')}
+          <button type="submit" className="btn-ink chart-search-submit" disabled={loading}>
+            {loading && <span className="loading-spinner" aria-hidden="true" />}
+            {loading ? t('skins.loading') : t('skins.filter.apply')}
           </button>
           <button type="button" className="btn-white" onClick={handleReset}>
             {t('skins.filter.reset')}
@@ -150,6 +152,7 @@ export function SkinListPage() {
               aria-pressed={filters.mode === m.value}
               onClick={() => handleModeClick(m.value)}
             >
+              <ModeIcon mode={m.value} size={14} />
               {t(m.key)}
             </button>
           ))}
@@ -204,7 +207,10 @@ export function SkinListPage() {
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBlockStart: 8, flexWrap: 'wrap' }}>
                       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                         {modes.map((m) => (
-                          <span key={m} className="pill-tag">{m}</span>
+                          <span key={m} className="pill-tag">
+                            <ModeIcon mode={m} size={12} />
+                            {m}
+                          </span>
                         ))}
                       </div>
                       <span className="num" style={{ fontSize: 11.5, color: 'var(--ink-400)' }}>

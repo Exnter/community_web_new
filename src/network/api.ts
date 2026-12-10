@@ -1,3 +1,10 @@
+import {
+  isSafeHistoryMid,
+  safeStorageGet,
+  safeStorageRemove,
+  safeStorageSet,
+} from '../utils/security'
+
 const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api.mugzone.net/api').replace(/\/$/, '')
 const resolveApiOrigin = () => {
   if (typeof window === 'undefined') return undefined
@@ -11,11 +18,23 @@ const resolveApiOrigin = () => {
 const apiOrigin = resolveApiOrigin()
 const canSendCustomHeaders = typeof window === 'undefined' || apiOrigin === window.location.origin
 
+export type RequestPriority = 'high' | 'normal' | 'low'
+
+export type RequestControls = {
+  priority?: RequestPriority
+  signal?: AbortSignal
+}
+
+export const isAbortError = (err: unknown) =>
+  Boolean(err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError')
+
 type FetchOptions = {
   params?: Record<string, string | number | undefined>
   /** Defaults to true for non-/wt endpoints */
   auth?: boolean
   headers?: Record<string, string>
+  priority?: RequestPriority
+  signal?: AbortSignal
 }
 
 export type PackBase = {
@@ -46,9 +65,235 @@ const STORAGE_UID = 'auth_uid'
 const STORAGE_STORE_KEY = 'auth_store_key'
 const STORAGE_USERNAME = 'auth_username'
 const STORAGE_GROUPS = 'auth_groups'
+const STORAGE_RATE_TS = 'malody_api_rate_ts'
+
+// Remote API limit: 20 req / 10s. Keep client strictly <= 16 req / 10.5s across reloads/tabs.
+const RATE_WINDOW_MS = 10_500
+const RATE_MAX_REQUESTS = 16
+const LOW_PRIORITY_MAX_IN_WINDOW = 11
+const MAX_CONCURRENT_REQUESTS = 3
+const MIN_DISPATCH_GAP_MS = 85
+
+const GET_CACHE_TTL_MS = 180_000
+const GET_CACHE_MAX_ENTRIES = 300
+const NON_CACHEABLE_GET_PREFIXES = [
+  '/web/auth/',
+  '/player/image',
+  '/event/image',
+  '/community/song/cover',
+]
 
 let cachedSession: AuthSession | undefined
 let sessionPromise: Promise<AuthSession> | undefined
+
+type CacheEntry = {
+  expiresAt: number
+  data: unknown
+}
+
+type QueuedTask = {
+  priority: RequestPriority
+  run: () => void
+  cancel: () => void
+  isAborted: () => boolean
+}
+
+type InFlightEntry = {
+  promise: Promise<unknown>
+  subscribers: number
+  dispatched: boolean
+  abortTask?: () => void
+}
+
+const PRIORITY_RANK: Record<RequestPriority, number> = {
+  high: 0,
+  normal: 1,
+  low: 2,
+}
+
+const getCache = new Map<string, CacheEntry>()
+const inFlightGet = new Map<string, InFlightEntry>()
+const requestQueue: QueuedTask[] = []
+let activeRequestCount = 0
+let lastDispatchAt = 0
+let memoryRateTimestamps: number[] = []
+let drainTimer: ReturnType<typeof setTimeout> | undefined
+
+export const clearApiCache = () => {
+  getCache.clear()
+}
+
+const createAbortError = () => {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('Request aborted', 'AbortError')
+  }
+  const err = new Error('Request aborted')
+  err.name = 'AbortError'
+  return err
+}
+
+const readRateTimestamps = (now: number): number[] => {
+  const cutoff = now - RATE_WINDOW_MS
+  const upperBound = now + 1000
+  let list = memoryRateTimestamps
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(STORAGE_RATE_TS)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) {
+          const merged = new Set<number>()
+          for (const ts of parsed) {
+            if (typeof ts === 'number' && Number.isFinite(ts) && ts > cutoff && ts <= upperBound) {
+              merged.add(ts)
+            }
+          }
+          for (const ts of memoryRateTimestamps) {
+            if (ts > cutoff && ts <= upperBound) merged.add(ts)
+          }
+          list = Array.from(merged).sort((a, b) => a - b)
+        }
+      }
+    } catch {
+      // Ignore storage errors (private mode / quota)
+    }
+  }
+  const pruned = list.filter((ts) => ts > cutoff && ts <= upperBound)
+  memoryRateTimestamps = pruned
+  return pruned
+}
+
+const recordRateTimestamp = (now: number) => {
+  const pruned = readRateTimestamps(now)
+  pruned.push(now)
+  memoryRateTimestamps = pruned
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_RATE_TS, JSON.stringify(pruned))
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+const isCacheableGetPath = (path: string) =>
+  !NON_CACHEABLE_GET_PREFIXES.some((prefix) => path.startsWith(prefix))
+
+const pruneGetCache = () => {
+  if (getCache.size <= GET_CACHE_MAX_ENTRIES) return
+  const now = Date.now()
+  for (const [key, entry] of getCache) {
+    if (entry.expiresAt <= now) getCache.delete(key)
+  }
+  while (getCache.size > GET_CACHE_MAX_ENTRIES) {
+    const oldestKey = getCache.keys().next().value
+    if (!oldestKey) break
+    getCache.delete(oldestKey)
+  }
+}
+
+const scheduleDrain = (delayMs: number) => {
+  if (drainTimer !== undefined) return
+  drainTimer = setTimeout(() => {
+    drainTimer = undefined
+    pumpRequestQueue()
+  }, Math.max(15, delayMs))
+}
+
+const dropAbortedTasks = () => {
+  for (let i = requestQueue.length - 1; i >= 0; i -= 1) {
+    if (requestQueue[i].isAborted()) {
+      const [removed] = requestQueue.splice(i, 1)
+      removed.cancel()
+    }
+  }
+  if (requestQueue.length === 0 && drainTimer !== undefined) {
+    clearTimeout(drainTimer)
+    drainTimer = undefined
+  }
+}
+
+const pumpRequestQueue = () => {
+  dropAbortedTasks()
+  if (requestQueue.length === 0) return
+
+  while (activeRequestCount < MAX_CONCURRENT_REQUESTS && requestQueue.length > 0) {
+    dropAbortedTasks()
+    if (requestQueue.length === 0) return
+
+    const now = Date.now()
+    const recent = readRateTimestamps(now)
+
+    // Pick the highest-priority task eligible under the current sliding-window budget
+    let chosenIdx = -1
+    let minWaitMs = Infinity
+
+    for (let i = 0; i < requestQueue.length; i += 1) {
+      const task = requestQueue[i]
+      const limit = task.priority === 'low' ? LOW_PRIORITY_MAX_IN_WINDOW : RATE_MAX_REQUESTS
+      if (recent.length < limit) {
+        if (
+          chosenIdx === -1 ||
+          PRIORITY_RANK[task.priority] < PRIORITY_RANK[requestQueue[chosenIdx].priority]
+        ) {
+          chosenIdx = i
+        }
+      } else {
+        const overflowIdx = recent.length - limit
+        const expireAt = recent[overflowIdx] + RATE_WINDOW_MS
+        minWaitMs = Math.min(minWaitMs, Math.max(25, expireAt - now + 25))
+      }
+    }
+
+    if (chosenIdx === -1) {
+      scheduleDrain(Number.isFinite(minWaitMs) ? minWaitMs : 250)
+      return
+    }
+
+    const gapWait = lastDispatchAt + MIN_DISPATCH_GAP_MS - now
+    if (gapWait > 0) {
+      scheduleDrain(gapWait)
+      return
+    }
+
+    const [task] = requestQueue.splice(chosenIdx, 1)
+    if (task.isAborted()) {
+      task.cancel()
+      continue
+    }
+
+    activeRequestCount += 1
+    lastDispatchAt = Date.now()
+    recordRateTimestamp(lastDispatchAt)
+    task.run()
+  }
+}
+
+const enqueueRequest = <T>(
+  runner: () => Promise<T>,
+  priority: RequestPriority = 'normal',
+  isAborted: () => boolean = () => false
+): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    if (isAborted()) {
+      reject(createAbortError())
+      return
+    }
+    requestQueue.push({
+      priority,
+      isAborted,
+      cancel: () => reject(createAbortError()),
+      run: () => {
+        runner()
+          .then(resolve, reject)
+          .finally(() => {
+            activeRequestCount = Math.max(0, activeRequestCount - 1)
+            pumpRequestQueue()
+          })
+      },
+    })
+    pumpRequestQueue()
+  })
 
 const buildUrl = (path: string, params?: Record<string, string | number | undefined>) => {
   const cleanBase = API_BASE.endsWith('/') ? API_BASE.slice(0, -1) : API_BASE
@@ -56,58 +301,97 @@ const buildUrl = (path: string, params?: Record<string, string | number | undefi
   const search = new URLSearchParams()
 
   if (params) {
-    Object.entries(params).forEach(([key, value]) => {
-      if (value === undefined) return
-      search.set(key, String(value))
-    })
+    Object.entries(params)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .forEach(([key, value]) => {
+        if (value === undefined) return
+        search.set(key, String(value))
+      })
   }
 
   const query = search.toString()
   return `${cleanBase}${cleanPath}${query ? `?${query}` : ''}`
 }
 
+const AUTH_STORAGE_KEYS = new Set([
+  STORAGE_KEY,
+  STORAGE_UID,
+  STORAGE_STORE_KEY,
+  STORAGE_USERNAME,
+  STORAGE_GROUPS,
+])
+
+const getLocalStorageSafe = (): Storage | null => {
+  if (typeof window === 'undefined') return null
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}
+
 const loadStoredSession = (): AuthSession | undefined => {
   if (cachedSession) return cachedSession
-  const key = localStorage.getItem(STORAGE_KEY)
-  const uid = localStorage.getItem(STORAGE_UID)
-  const storeKey = localStorage.getItem(STORAGE_STORE_KEY) ?? undefined
-  const username = localStorage.getItem(STORAGE_USERNAME) ?? undefined
-  const groupsRaw = localStorage.getItem(STORAGE_GROUPS)
+  const store = getLocalStorageSafe()
+  const key = safeStorageGet(store, STORAGE_KEY)
+  const uid = safeStorageGet(store, STORAGE_UID)
+  const storeKey = safeStorageGet(store, STORAGE_STORE_KEY) ?? undefined
+  const username = safeStorageGet(store, STORAGE_USERNAME) ?? undefined
+  const groupsRaw = safeStorageGet(store, STORAGE_GROUPS)
   if (!key || !uid) return undefined
   const parsedUid = Number(uid)
-  if (!Number.isFinite(parsedUid)) return undefined
-  const groups = groupsRaw ? groupsRaw.split(',').map((g) => Number(g)).filter((n) => Number.isFinite(n)) : undefined
+  if (!Number.isSafeInteger(parsedUid) || parsedUid <= 0) return undefined
+  const groups = groupsRaw
+    ? groupsRaw
+        .split(',')
+        .map((g) => Number(g))
+        .filter((n) => Number.isSafeInteger(n) && n > 0)
+    : undefined
   cachedSession = { uid: parsedUid, key, storeKey: storeKey || undefined, username: username || undefined, groups }
   return cachedSession
 }
 
 export const setSession = (session?: AuthSession) => {
   cachedSession = session
+  clearApiCache()
+  const store = getLocalStorageSafe()
   if (!session) {
-    localStorage.removeItem(STORAGE_KEY)
-    localStorage.removeItem(STORAGE_UID)
-    localStorage.removeItem(STORAGE_STORE_KEY)
-    localStorage.removeItem(STORAGE_USERNAME)
-    localStorage.removeItem(STORAGE_GROUPS)
+    safeStorageRemove(store, STORAGE_KEY)
+    safeStorageRemove(store, STORAGE_UID)
+    safeStorageRemove(store, STORAGE_STORE_KEY)
+    safeStorageRemove(store, STORAGE_USERNAME)
+    safeStorageRemove(store, STORAGE_GROUPS)
     return
   }
-  localStorage.setItem(STORAGE_KEY, session.key)
-  localStorage.setItem(STORAGE_UID, String(session.uid))
+  safeStorageSet(store, STORAGE_KEY, session.key)
+  safeStorageSet(store, STORAGE_UID, String(session.uid))
   if (session.storeKey) {
-    localStorage.setItem(STORAGE_STORE_KEY, session.storeKey)
+    safeStorageSet(store, STORAGE_STORE_KEY, session.storeKey)
   } else {
-    localStorage.removeItem(STORAGE_STORE_KEY)
+    safeStorageRemove(store, STORAGE_STORE_KEY)
   }
   if (session.username) {
-    localStorage.setItem(STORAGE_USERNAME, session.username)
+    safeStorageSet(store, STORAGE_USERNAME, session.username)
   } else {
-    localStorage.removeItem(STORAGE_USERNAME)
+    safeStorageRemove(store, STORAGE_USERNAME)
   }
   if (session.groups?.length) {
-    localStorage.setItem(STORAGE_GROUPS, session.groups.join(','))
+    safeStorageSet(store, STORAGE_GROUPS, session.groups.join(','))
   } else {
-    localStorage.removeItem(STORAGE_GROUPS)
+    safeStorageRemove(store, STORAGE_GROUPS)
   }
+}
+
+export const subscribeSessionSync = (listener: (session?: AuthSession) => void): (() => void) => {
+  if (typeof window === 'undefined') return () => {}
+  const onStorage = (ev: StorageEvent) => {
+    if (ev.key !== null && !AUTH_STORAGE_KEYS.has(ev.key)) return
+    cachedSession = undefined
+    clearApiCache()
+    listener(loadStoredSession())
+  }
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
 }
 
 export const getSession = (): AuthSession | undefined => {
@@ -116,7 +400,10 @@ export const getSession = (): AuthSession | undefined => {
 
 const fetchGuestSession = async (): Promise<AuthSession> => {
   const url = buildUrl('/web/auth/guest/wt')
-  const res = await fetch(url, { credentials: 'include' })
+  const res = await enqueueRequest(
+    () => fetch(url, { credentials: 'include' }),
+    'high'
+  )
   if (!res.ok) {
     throw new Error(`Guest token request failed: ${res.status}`)
   }
@@ -165,7 +452,7 @@ const postForm = async <T>(path: string, options?: PostOptions): Promise<T> => {
     const session = await ensureSession()
     const isStorePath = path.includes('/store/') || path.includes('/skin/')
     const keyToUse = isStorePath ? session.storeKey ?? session.key : session.key
-    params.key ??= keyToUse
+    params.key = keyToUse
     params.uid ??= session.uid
   }
 
@@ -180,53 +467,161 @@ const postForm = async <T>(path: string, options?: PostOptions): Promise<T> => {
     'Content-Type': 'application/x-www-form-urlencoded',
     ...(options?.headers ?? {}),
   }
-  const res = await fetch(url, {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    body: form.toString(),
-  })
+  const res = await enqueueRequest(
+    () =>
+      fetch(url, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: form.toString(),
+      }),
+    options?.priority ?? 'high'
+  )
 
   if (!res.ok) {
     throw new Error(`Request failed: ${res.status}`)
   }
+  clearApiCache()
   return (await res.json()) as T
 }
 
 const getJson = async <T>(path: string, options?: FetchOptions): Promise<T> => {
+  const signal = options?.signal
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
+
   const requiresAuth = options?.auth ?? true
   const params = { ...(options?.params ?? {}) }
 
   if (requiresAuth) {
     const session = await ensureSession()
+    if (signal?.aborted) {
+      throw createAbortError()
+    }
     const isStorePath = path.includes('/store/') || path.includes('/skin/')
     const keyToUse = isStorePath ? session.storeKey ?? session.key : session.key
-    params.key ??= keyToUse
+    params.key = keyToUse
     params.uid ??= session.uid
   }
 
   const url = buildUrl(path, params)
-  const res = await fetch(url, { headers: options?.headers })
-  if (!res.ok) {
-    throw new Error(`Request failed: ${res.status}`)
+  const cacheable = isCacheableGetPath(path)
+
+  if (cacheable) {
+    const cached = getCache.get(url)
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T
+    }
+    if (cached) getCache.delete(url)
   }
-  return (await res.json()) as T
+
+  let entry = inFlightGet.get(url)
+  if (entry) {
+    entry.subscribers += 1
+  } else {
+    const created: InFlightEntry = {
+      promise: Promise.resolve(),
+      subscribers: 1,
+      dispatched: false,
+    }
+    const taskPromise = enqueueRequest<T>(
+      async () => {
+        created.dispatched = true
+        const res = await fetch(url, { headers: options?.headers })
+        if (!res.ok) {
+          throw new Error(`Request failed: ${res.status}`)
+        }
+        const data = (await res.json()) as T
+        if (cacheable && data !== null && typeof data === 'object') {
+          const code = (data as { code?: unknown }).code
+          if (code === undefined || code === 0) {
+            getCache.set(url, { expiresAt: Date.now() + GET_CACHE_TTL_MS, data })
+            pruneGetCache()
+          }
+        }
+        return data
+      },
+      options?.priority ?? 'normal',
+      () => created.subscribers <= 0
+    ).finally(() => {
+      if (inFlightGet.get(url) === created) {
+        inFlightGet.delete(url)
+      }
+    })
+    // Prevent unhandled rejection if every subscriber aborts while still queued
+    taskPromise.catch(() => {})
+    created.promise = taskPromise
+    inFlightGet.set(url, created)
+    entry = created
+  }
+
+  if (!signal) {
+    return entry.promise as Promise<T>
+  }
+
+  const activeEntry = entry
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1)
+      if (activeEntry.subscribers <= 0 && !activeEntry.dispatched) {
+        if (inFlightGet.get(url) === activeEntry) {
+          inFlightGet.delete(url)
+        }
+        dropAbortedTasks()
+      }
+      reject(createAbortError())
+    }
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    ;(activeEntry.promise as Promise<T>).then(
+      (val) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        resolve(val)
+      },
+      (err) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      }
+    )
+  })
 }
 
 const getText = async (path: string, options?: FetchOptions): Promise<string> => {
+  const signal = options?.signal
+  if (signal?.aborted) {
+    throw createAbortError()
+  }
   const requiresAuth = options?.auth ?? true
   const params = { ...(options?.params ?? {}) }
 
   if (requiresAuth) {
     const session = await ensureSession()
+    if (signal?.aborted) {
+      throw createAbortError()
+    }
     const isStorePath = path.includes('/store/') || path.includes('/skin/')
     const keyToUse = isStorePath ? session.storeKey ?? session.key : session.key
-    params.key ??= keyToUse
+    params.key = keyToUse
     params.uid ??= session.uid
   }
 
   const url = buildUrl(path, params)
-  const res = await fetch(url, { credentials: 'include', headers: options?.headers })
+  const res = await enqueueRequest(
+    () => fetch(url, { credentials: 'include', headers: options?.headers }),
+    options?.priority ?? 'high',
+    () => Boolean(signal?.aborted)
+  )
   if (!res.ok) {
     throw new Error(`Request failed: ${res.status}`)
   }
@@ -336,6 +731,9 @@ export type RespPlayerAllRankItem = {
   mode?: number
   rank?: number
   gradeRank?: number
+  grade?: number
+  exp?: number
+  pc?: number
   value?: number
   acc?: number
   combo?: number
@@ -345,6 +743,40 @@ export type RespPlayerAllRankItem = {
 export type RespPlayerAllRank = {
   code: number
   data?: RespPlayerAllRankItem[]
+}
+
+export type RespPlayerRecentScoreItem = {
+  chart_id?: number
+  score?: number
+  acc?: number
+  combo?: number
+  judge?: number
+  judge_str?: string
+  mod?: number
+  mod_str?: string
+  mode?: number
+  time?: number
+  time_from_now?: string
+  chart?: {
+    id?: number
+    version?: string
+    display_version?: string
+    song?: {
+      title?: string
+      cover?: string
+      cover_url?: string
+    }
+  }
+}
+
+export type RespPlayerRecentScores = {
+  code: number
+  data?:
+    | RespPlayerRecentScoreItem[]
+    | {
+        data?: RespPlayerRecentScoreItem[]
+        list?: RespPlayerRecentScoreItem[]
+      }
 }
 
 export type RespPlayerLabelItem = {
@@ -554,6 +986,7 @@ export type RespSongChartsItem = {
   cid: number
   uid?: number
   creator?: string
+  avatar?: string
   version?: string
   length?: number
   level?: number
@@ -725,7 +1158,8 @@ export type RespPlayerSearch = {
   hasMore?: boolean
 }
 
-export const fetchBasicInfo = () => getJson<RespBasicInfo>('/push/info/wt', { auth: false })
+export const fetchBasicInfo = (reqOpts?: RequestControls) =>
+  getJson<RespBasicInfo>('/push/info/wt', { auth: false, priority: 'high', ...reqOpts })
 
 export const fetchStoreList = (
   params?: {
@@ -739,11 +1173,13 @@ export const fetchStoreList = (
     __v__?: string
     mcver?: number
   },
-  options?: { clientVersion?: string },
+  options?: { clientVersion?: string } & RequestControls,
 ) =>
   getJson<RespStoreList>('/store/list', {
     params: { __v__: MALODY_VERSION, mcver: CLIENT_VER, ...params },
     headers: buildVersionHeader(options?.clientVersion),
+    priority: options?.priority ?? 'high',
+    signal: options?.signal,
   })
 
 /** V2版本的store list接口，支持更丰富的筛选条件 */
@@ -767,31 +1203,46 @@ export const fetchStoreListV2 = (
     from?: number       // 分页起点(offset)
     limit?: number      // 每页数量
   },
-  options?: { clientVersion?: string },
+  options?: { clientVersion?: string } & RequestControls,
 ) =>
   getJson<RespStoreList>('/store/list2', {
     params: { mcver: CLIENT_VER, ...params },
     headers: buildVersionHeader(options?.clientVersion),
+    priority: options?.priority ?? 'high',
+    signal: options?.signal,
   })
 
 export const fetchStorePromote = (
   params?: { mode?: number; from?: number; free?: number; __v__?: string },
-  options?: { clientVersion?: string },
+  options?: { clientVersion?: string } & RequestControls,
 ) =>
   getJson<RespStoreList>('/store/promote', {
     params: { __v__: MALODY_VERSION, mcver: CLIENT_VER, ...params },
     headers: buildVersionHeader(options?.clientVersion),
+    priority: options?.priority ?? 'high',
+    signal: options?.signal,
   })
 
-export const fetchPlayerInfo = (params: { uid: number; ver?: number; bver?: number }) =>
+export const fetchPlayerInfo = (
+  params: { uid: number; ver?: number; bver?: number },
+  reqOpts?: RequestControls,
+) =>
   getJson<RespPlayerInfo>('/player/info', {
     params: { touid: params.uid, ver: params.ver, bver: params.bver },
+    priority: reqOpts?.priority ?? 'high',
+    signal: reqOpts?.signal,
   })
 
-export const fetchPlayerActivity = (params: { uid: number }) =>
-  getJson<RespPlayerActivity>('/player/activity', { params: { touid: params.uid } })
+export const fetchPlayerActivity = (params: { uid: number }, reqOpts?: RequestControls) =>
+  getJson<RespPlayerActivity>('/player/activity', {
+    params: { touid: params.uid },
+    ...reqOpts,
+  })
 
-export const fetchPlayerCharts = (params: { uid: number; from?: number; order?: number; mode?: number }) =>
+export const fetchPlayerCharts = (
+  params: { uid: number; from?: number; order?: number; mode?: number },
+  reqOpts?: RequestControls,
+) =>
   getJson<RespPlayerChartList>('/community/player/chart', {
     params: {
       touid: params.uid,
@@ -799,17 +1250,35 @@ export const fetchPlayerCharts = (params: { uid: number; from?: number; order?: 
       order: params.order,
       mode: params.mode,
     },
+    ...reqOpts,
   })
 
-export const fetchPlayerAllRank = (params: { uid: number }) =>
-  getJson<RespPlayerAllRank>('/ranking/player/all', { params: { touid: params.uid } })
+export const fetchPlayerAllRank = (params: { uid: number }, reqOpts?: RequestControls) =>
+  getJson<RespPlayerAllRank>('/ranking/player/all', {
+    params: { touid: params.uid },
+    priority: reqOpts?.priority ?? 'high',
+    signal: reqOpts?.signal,
+  })
 
-export const fetchPlayerLabels = (params: { uid: number }) =>
-  getJson<RespPlayerLabel>('/player/label', { params: { touid: params.uid } })
+export const fetchPlayerRecentScores = (params: { uid: number }, reqOpts?: RequestControls) =>
+  getJson<RespPlayerRecentScores>('/score/player/recent', {
+    params: { touid: params.uid },
+    ...reqOpts,
+  })
 
-export const fetchPlayerAchievements = (params: { uid: number; page?: number }) =>
+export const fetchPlayerLabels = (params: { uid: number }, reqOpts?: RequestControls) =>
+  getJson<RespPlayerLabel>('/player/label', {
+    params: { touid: params.uid },
+    ...reqOpts,
+  })
+
+export const fetchPlayerAchievements = (
+  params: { uid: number; page?: number },
+  reqOpts?: RequestControls,
+) =>
   getJson<RespPlayerAchieveList>('/account/achieve/list', {
     params: { touid: params.uid, page: params.page },
+    ...reqOpts,
   })
 
 export const deletePlayerBanner = () =>
@@ -871,16 +1340,30 @@ export const revokePlayerRings = (payload: { uids: string; item: number }) =>
 export const finishImageUpload = (payload: { path: string }) =>
   postForm<PackBase>('/upload/finish', { body: { path: payload.path } })
 
-export const fetchGlobalRank = (params: { mm?: number; mode?: number; from?: number; ver?: number; bver?: number }) =>
-  getJson<RespGlobalRank>('/ranking/global', { params })
+export const fetchGlobalRank = (
+  params: { mm?: number; mode?: number; from?: number; ver?: number; bver?: number },
+  reqOpts?: RequestControls,
+) =>
+  getJson<RespGlobalRank>('/ranking/global', {
+    params,
+    priority: reqOpts?.priority ?? 'high',
+    signal: reqOpts?.signal,
+  })
 
-export const fetchStoreEvents = (params?: { active?: number; from?: number }) =>
-  getJson<RespStoreEvent>('/store/events', { params })
+export const fetchStoreEvents = (
+  params?: { active?: number; from?: number },
+  reqOpts?: RequestControls,
+) =>
+  getJson<RespStoreEvent>('/store/events', {
+    params,
+    priority: reqOpts?.priority ?? 'high',
+    signal: reqOpts?.signal,
+  })
 
 export const fetchEventCharts = async (params: { eid: number; org?: number; from?: number }) => {
   try {
     return await getJson<RespEventChart>('/event/event', { params })
-  } catch (err) {
+  } catch {
     return getJson<RespEventChart>('/events/event', { params })
   }
 }
@@ -1008,8 +1491,11 @@ export const likeChart = (payload: { cid: number; state: number; hash?: string; 
     },
   })
 
-export const fetchRankingList = (params: { cid: number; pro?: number; order?: number; hash?: string; ver?: number; bver?: number }) =>
-  getJson<RespRanking>('/ranking/list', { params })
+export const fetchRankingList = (
+  params: { cid: number; pro?: number; order?: number; hash?: string; ver?: number; bver?: number },
+  reqOpts?: RequestControls,
+) =>
+  getJson<RespRanking>('/ranking/list', { params, ...reqOpts })
 
 export type RespRankingFirst5Item = {
   uid: number
@@ -1043,16 +1529,19 @@ export const fetchChartDonateList = (params: { cid: number }) => getJson<RespCha
 export const donateChart = (payload: { cid: number; gold: number }) =>
   postForm<PackBase>('/community/chart/donate', { body: { cid: payload.cid, gold: payload.gold } })
 
-export const fetchWiki = (params: {
-  lang?: number
-  touid?: number
-  sid?: number
-  cid?: number
-  pid?: number
-  prefix?: string
-  raw?: number
-}) =>
-  getJson<RespWiki>('/community/wiki', { params })
+export const fetchWiki = (
+  params: {
+    lang?: number
+    touid?: number
+    sid?: number
+    cid?: number
+    pid?: number
+    prefix?: string
+    raw?: number
+  },
+  reqOpts?: RequestControls,
+) =>
+  getJson<RespWiki>('/community/wiki', { params, ...reqOpts })
 
 export const searchWiki = (params: { keyword: string; from?: number; limit?: number }) =>
   getJson<RespWikiSearch>('/community/wiki/search', { params })
@@ -1080,8 +1569,19 @@ export const saveWiki = (payload: {
     },
   })
 
-export const fetchWikiTemplate = (params: { name: string } & Record<string, string | number | undefined>) =>
-  getJson<RespWikiTemplate>('/web/wiki/template', { params })
+export const fetchWikiTemplate = (
+  params: { name: string } & Record<string, string | number | undefined>,
+  reqOpts?: RequestControls,
+) => {
+  const safeParams: Record<string, string | number | undefined> = {}
+  Object.entries(params).forEach(([k, v]) => {
+    if (k === 'key' || k === 'uid' || k === '__proto__' || k === 'constructor' || k === 'prototype') {
+      return
+    }
+    safeParams[k] = v
+  })
+  return getJson<RespWikiTemplate>('/web/wiki/template', { params: safeParams, ...reqOpts })
+}
 
 export const createWikiPage = (payload: { uid: number; title: string; type?: number }) =>
   postForm<RespCreateWiki>('/community/wiki/create', {
@@ -1148,5 +1648,10 @@ export const register = (payload: {
     },
   })
 
-export const fetchRoomHistoryLog = (params: { mid: string | number }) =>
-  getText(`/history/${params.mid}`)
+export const fetchRoomHistoryLog = (params: { mid: string | number }) => {
+  const cleanMid = String(params.mid ?? '').trim()
+  if (!isSafeHistoryMid(cleanMid)) {
+    return Promise.reject(new Error('Invalid history mid'))
+  }
+  return getText(`/history/${encodeURIComponent(cleanMid)}`)
+}

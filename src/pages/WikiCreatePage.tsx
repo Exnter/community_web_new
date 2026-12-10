@@ -106,7 +106,7 @@ export function WikiCreatePage() {
           <label className="form-field">
             <span className="form-label">{t('wiki.create.field.title')}</span>
             <input
-              className="dlg-input"
+              className="clarity-field-control"
               type="text"
               value={title}
               placeholder={t('wiki.create.placeholder')}
@@ -124,6 +124,7 @@ export function WikiCreatePage() {
 
           <div className="form-actions">
             <button type="submit" className="btn-ink" disabled={submitting}>
+              {submitting && <span className="loading-spinner" aria-hidden="true" />}
               {submitting ? t('wiki.create.submitting') : t('wiki.create.submit')}
             </button>
           </div>

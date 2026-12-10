@@ -4,6 +4,7 @@ import {
   fetchWiki,
   fetchWikiTemplate,
   getSession,
+  isAbortError,
   lockWikiPage,
   saveWiki,
   toggleWikiNews,
@@ -16,6 +17,8 @@ import { useDialog } from '../context/DialogContext'
 import { useToast } from '../context/ToastContext'
 import { bindHiddenToggles, renderWiki, type WikiTemplate } from '../utils/wiki'
 import { applyTemplateHtml, renderTemplateHtml } from '../utils/wikiTemplates'
+import { avatarFallbackUrl } from '../utils/formatters'
+import { parsePositiveIntId, sanitizeHref, sanitizeHtml } from '../utils/security'
 import { getOrgParam } from '../utils/locale'
 import { isOrgMember } from '../utils/auth'
 import { ct } from '../utils/clarityText'
@@ -66,21 +69,17 @@ type WikiParams = {
 
 const parseWikiParams = (pathname: string, search: string): WikiParams => {
   const sp = new URLSearchParams(search)
-  const readNum = (key: string) => {
-    const raw = sp.get(key)
-    if (raw === null || raw.trim() === '') return undefined
-    const n = Number(raw)
-    return Number.isFinite(n) ? n : undefined
-  }
   const pathMatch = pathname.match(/\/wiki\/(\d+)/)
-  const pid = pathMatch ? Number(pathMatch[1]) : readNum('pid')
+  const pid = pathMatch ? parsePositiveIntId(pathMatch[1]) : parsePositiveIntId(sp.get('pid'))
+  const rawPrefix = sp.get('prefix')?.trim()
+  const prefix = rawPrefix && /^[A-Za-z0-9_-]{1,64}$/.test(rawPrefix) ? rawPrefix : undefined
 
   return {
     pid,
-    sid: readNum('sid'),
-    cid: readNum('cid'),
-    touid: readNum('touid'),
-    prefix: sp.get('prefix') ?? undefined,
+    sid: parsePositiveIntId(sp.get('sid')),
+    cid: parsePositiveIntId(sp.get('cid')),
+    touid: parsePositiveIntId(sp.get('touid')),
+    prefix,
     lang: parseDbLang(sp.get('lang')),
   }
 }
@@ -181,20 +180,24 @@ export function WikiPage() {
     }
 
     let cancelled = false
+    const controller = new AbortController()
     setLoading(true)
     setError('')
     setManageError('')
     setManageSuccess('')
 
-    fetchWiki({
-      pid: params.pid,
-      sid: params.sid,
-      cid: params.cid,
-      touid: params.touid,
-      prefix: params.prefix,
-      lang: DB_LANG_TO_API[langValue] ?? 0,
-      raw: 1,
-    })
+    fetchWiki(
+      {
+        pid: params.pid,
+        sid: params.sid,
+        cid: params.cid,
+        touid: params.touid,
+        prefix: params.prefix,
+        lang: DB_LANG_TO_API[langValue] ?? 0,
+        raw: 1,
+      },
+      { priority: 'high', signal: controller.signal }
+    )
       .then((resp) => {
         if (cancelled) return
         setTitle(resp.title || fallbackTitle)
@@ -218,19 +221,22 @@ export function WikiPage() {
         }
         setDraft(resp.wiki)
         if (resp.raw === false) {
-          setBaseHtml(resp.wiki)
+          const clean = sanitizeHtml(resp.wiki)
+          setBaseHtml(clean)
           setTemplates([])
-          setWikiHtml(resp.wiki)
+          setWikiHtml(clean)
           return
         }
         const rendered = renderWiki(resp.wiki, renderOptions)
-        setBaseHtml(rendered.html)
+        const cleanHtml = sanitizeHtml(rendered.html)
+        setBaseHtml(cleanHtml)
         setTemplates(rendered.templates)
-        if (!rendered.templates.length) setWikiHtml(rendered.html)
+        if (!rendered.templates.length) setWikiHtml(cleanHtml)
       })
       .catch((err) => {
+        if (cancelled || isAbortError(err)) return
         console.error(err)
-        if (!cancelled) setError(t('wiki.error.load'))
+        setError(t('wiki.error.load'))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -238,6 +244,7 @@ export function WikiPage() {
 
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [fallbackTitle, hasTarget, langValue, params, renderOptions, t])
 
@@ -252,12 +259,19 @@ export function WikiPage() {
     }
 
     let cancelled = false
+    const controller = new AbortController()
     const hydrate = async () => {
       const blocks = await Promise.all(
         templates.map(async (tmpl) => {
-          const tplParams: Record<string, string | number | undefined> = {
-            ...tmpl.params,
-          }
+          const tplParams: Record<string, string | number | undefined> = {}
+          Object.entries(tmpl.params).forEach(([k, v]) => {
+            if (k === 'key' || k === '__proto__' || k === 'constructor' || k === 'prototype') return
+            if (k === 'uid') {
+              if (tmpl.name === '_eventsum') tplParams._uid = v
+              return
+            }
+            tplParams[k] = v
+          })
           if (
             tmpl.name === '_chart' ||
             tmpl.name === '_activity' ||
@@ -265,14 +279,14 @@ export function WikiPage() {
           ) {
             tplParams.org = getOrgParam(lang)
           }
-          if (tmpl.name === '_eventsum' && tplParams.uid) {
-            tplParams._uid = tplParams.uid
-            delete tplParams.uid
-          }
           try {
-            const resp = await fetchWikiTemplate({ name: tmpl.name, ...tplParams })
+            const resp = await fetchWikiTemplate(
+              { name: tmpl.name, ...tplParams },
+              { priority: 'low', signal: controller.signal }
+            )
             return renderTemplateHtml(t, tmpl, resp)
-          } catch {
+          } catch (err) {
+            if (cancelled || isAbortError(err)) return ''
             return `<div class="wiki-template-placeholder wiki-template-warning">${t(
               'wiki.template.error'
             )}</div>`
@@ -280,13 +294,14 @@ export function WikiPage() {
         })
       )
       if (!cancelled) {
-        setWikiHtml(applyTemplateHtml(baseHtml, blocks))
+        setWikiHtml(sanitizeHtml(applyTemplateHtml(baseHtml, blocks)))
       }
     }
 
     hydrate()
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [baseHtml, editMode, lang, t, templates])
 
@@ -298,22 +313,35 @@ export function WikiPage() {
       const anchor = (ev.target as HTMLElement | null)?.closest('a')
       if (!anchor) return
       const href = anchor.getAttribute('href')
-      if (!href || !href.startsWith('/')) return
+      if (!href) return
+      const safe = sanitizeHref(href, { allowExternal: false, allowHash: false })
+      if (!safe) return
       if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) return
       ev.preventDefault()
-      navigate(href)
+      navigate(safe.href)
+    }
+    const onImgError = (ev: Event) => {
+      const img = ev.target as HTMLImageElement | null
+      if (!img || img.tagName !== 'IMG' || img.dataset.fallbackApplied) return
+      const fallbackUid = img.dataset.fallbackUid
+      if (!fallbackUid) return
+      img.dataset.fallbackApplied = '1'
+      img.src = avatarFallbackUrl(Number(fallbackUid) || fallbackUid)
     }
     el.addEventListener('click', onLinkClick)
+    el.addEventListener('error', onImgError, true)
     return () => {
       unbind()
       el.removeEventListener('click', onLinkClick)
+      el.removeEventListener('error', onImgError, true)
     }
   }, [wikiHtml, navigate])
 
-  const previewRendered = useMemo(
-    () => (editMode ? renderWiki(draft, renderOptions) : null),
-    [draft, editMode, renderOptions]
-  )
+  const previewRendered = useMemo(() => {
+    if (!editMode) return null
+    const rendered = renderWiki(draft, renderOptions)
+    return { ...rendered, html: sanitizeHtml(rendered.html) }
+  }, [draft, editMode, renderOptions])
 
   const performSaveRef = useRef<() => Promise<void>>(async () => {})
 
@@ -353,7 +381,7 @@ export function WikiPage() {
       }
       const rendered = renderWiki(draft, renderOptions)
       setError('')
-      setBaseHtml(rendered.html)
+      setBaseHtml(sanitizeHtml(rendered.html))
       setTemplates(rendered.templates)
       setSaveSuccess(t('wiki.save.success'))
       setEditMode(false)
@@ -589,6 +617,7 @@ export function WikiPage() {
                   disabled={saving}
                   onClick={performSave}
                 >
+                  {saving && <span className="loading-spinner" aria-hidden="true" />}
                   {saving ? t('wiki.save.saving') : t('wiki.save')}
                 </button>
               </>

@@ -11,29 +11,37 @@ import { Link, useRouter } from '../context/RouterContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { isAssistant, isOrgMember, isPublisher } from '../utils/auth'
+import { parsePositiveIntId } from '../utils/security'
 import { MODE_OPTIONS } from '../utils/clarityText'
+import { ClaritySegmented, ClaritySelect } from '../components/ClarityFormControls'
 
 const parseChartId = (pathname: string, search: string): number | undefined => {
   const match = pathname.match(/\/chart\/(\d+)/)
-  if (match) return Number(match[1])
-  const cid = new URLSearchParams(search).get('cid')
-  if (!cid) return undefined
-  const num = Number(cid)
-  return Number.isFinite(num) ? num : undefined
+  if (match) return parsePositiveIntId(match[1])
+  return parsePositiveIntId(new URLSearchParams(search).get('cid'))
 }
 
 const parseLengthInput = (raw: string): number | undefined => {
   const trimmed = raw.trim()
   if (!trimmed) return undefined
   if (trimmed.includes(':')) {
-    const [mRaw, sRaw] = trimmed.split(':')
-    const mins = Number(mRaw)
-    const secs = Number(sRaw)
-    if (!Number.isFinite(mins) || !Number.isFinite(secs)) return undefined
+    const parts = trimmed.split(':')
+    if (parts.length !== 2) return undefined
+    const mins = Number(parts[0])
+    const secs = Number(parts[1])
+    if (
+      !Number.isInteger(mins) ||
+      !Number.isFinite(secs) ||
+      mins < 0 ||
+      secs < 0 ||
+      secs >= 60
+    ) {
+      return undefined
+    }
     return mins * 60 + secs
   }
   const num = Number(trimmed)
-  return Number.isFinite(num) ? num : undefined
+  return Number.isFinite(num) && num > 0 ? num : undefined
 }
 
 export function ChartEditPage() {
@@ -235,7 +243,7 @@ export function ChartEditPage() {
           </Link>
           {chartId && (
             <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-              /chart/{chartId}/edit
+              CID {chartId}
             </span>
           )}
         </div>
@@ -265,7 +273,7 @@ export function ChartEditPage() {
             <label className="form-field">
               <span className="form-label">{t('chart.edit.field.version')}</span>
               <input
-                className="dlg-input"
+                className="clarity-field-control"
                 type="text"
                 value={version}
                 disabled={metaLocked}
@@ -279,7 +287,7 @@ export function ChartEditPage() {
             <label className="form-field">
               <span className="form-label">{t('chart.edit.field.level')}</span>
               <input
-                className="dlg-input mono"
+                className="clarity-field-control mono"
                 type="text"
                 placeholder="10"
                 value={level}
@@ -294,7 +302,7 @@ export function ChartEditPage() {
             <label className="form-field">
               <span className="form-label">{t('chart.edit.field.length')}</span>
               <input
-                className="dlg-input mono"
+                className="clarity-field-control mono"
                 type="text"
                 placeholder="210"
                 value={lengthStr}
@@ -306,46 +314,46 @@ export function ChartEditPage() {
               />
             </label>
 
-            <label className="form-field">
+            <div className="form-field">
               <span className="form-label">{t('chart.edit.field.mode')}</span>
-              <select
-                className="dlg-select"
+              <ClaritySelect
+                searchable={false}
+                ariaLabel={t('chart.edit.field.mode')}
+                placeholder={t('chart.placeholder.mode')}
                 value={mode}
                 disabled={metaLocked}
-                onChange={(e) => {
+                options={MODE_OPTIONS.map((m) => ({
+                  value: String(m.value),
+                  label: t(m.key),
+                }))}
+                onChange={(val) => {
                   clearFeedback()
-                  setMode(e.target.value)
+                  setMode(val)
                 }}
-              >
-                <option value="">—</option>
-                {MODE_OPTIONS.map((m) => (
-                  <option key={m.value} value={String(m.value)}>
-                    {t(m.key)}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
 
-            <label className="form-field">
+            <div className="form-field">
               <span className="form-label">{t('chart.edit.field.free')}</span>
-              <select
-                className="dlg-select"
+              <ClaritySegmented
+                ariaLabel={t('chart.edit.field.free')}
                 value={free}
                 disabled={metaLocked}
-                onChange={(e) => {
+                options={[
+                  { value: '0', label: t('chart.edit.free.none') },
+                  { value: '1', label: t('chart.edit.free.rm') },
+                ]}
+                onChange={(val) => {
                   clearFeedback()
-                  setFree(e.target.value)
+                  setFree(val)
                 }}
-              >
-                <option value="0">{t('chart.edit.free.none')}</option>
-                <option value="1">{t('chart.edit.free.rm')}</option>
-              </select>
-            </label>
+              />
+            </div>
 
             <label className="form-field">
               <span className="form-label">{t('chart.edit.field.offset')}</span>
               <input
-                className="dlg-input mono"
+                className="clarity-field-control mono"
                 type="text"
                 placeholder="0"
                 value={offset}
@@ -358,46 +366,48 @@ export function ChartEditPage() {
             </label>
 
             {canEditType && (
-              <label className="form-field">
+              <div className="form-field">
                 <span className="form-label">{t('chart.edit.field.type')}</span>
-                <select
-                  className="dlg-select"
+                <ClaritySegmented
+                  ariaLabel={t('chart.edit.field.type')}
                   value={type}
-                  onChange={(e) => {
+                  options={[
+                    { value: '0', label: 'Alpha' },
+                    { value: '1', label: 'Beta' },
+                    ...(hasPubRole ? [{ value: '2', label: 'Stable' }] : []),
+                  ]}
+                  onChange={(val) => {
                     clearFeedback()
-                    setType(e.target.value)
+                    setType(val)
                   }}
-                >
-                  <option value="0">Alpha</option>
-                  <option value="1">Beta</option>
-                  {hasPubRole && <option value="2">Stable</option>}
-                </select>
-              </label>
+                />
+              </div>
             )}
 
             {canEditHide && (
-              <label className="form-field">
+              <div className="form-field">
                 <span className="form-label">{t('chart.edit.field.hide')}</span>
-                <select
-                  className="dlg-select"
+                <ClaritySegmented
+                  ariaLabel={t('chart.edit.field.hide')}
                   value={hide}
                   disabled={metaLocked}
-                  onChange={(e) => {
+                  options={[
+                    { value: 'false', label: t('chart.edit.hide.no') },
+                    { value: 'true', label: t('chart.edit.hide.yes') },
+                  ]}
+                  onChange={(val) => {
                     clearFeedback()
-                    setHide(e.target.value as 'true' | 'false')
+                    setHide(val as 'true' | 'false')
                   }}
-                >
-                  <option value="false">{t('chart.edit.hide.no')}</option>
-                  <option value="true">{t('chart.edit.hide.yes')}</option>
-                </select>
-              </label>
+                />
+              </div>
             )}
 
             {canEditCreator && (
               <label className="form-field">
                 <span className="form-label">{t('chart.edit.field.creator')}</span>
                 <input
-                  className="dlg-input mono"
+                  className="clarity-field-control mono"
                   type="text"
                   placeholder="12345"
                   value={creator}
@@ -413,7 +423,7 @@ export function ChartEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('chart.edit.field.checksum')}</span>
                 <input
-                  className="dlg-input mono"
+                  className="clarity-field-control mono"
                   type="text"
                   value={info.checksum}
                   disabled
@@ -453,6 +463,7 @@ export function ChartEditPage() {
 
           <div className="form-actions">
             <button type="submit" className="btn-ink" disabled={saving}>
+              {saving && <span className="loading-spinner" aria-hidden="true" />}
               {saving ? t('chart.edit.saving') : t('chart.edit.save')}
             </button>
           </div>

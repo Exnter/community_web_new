@@ -56,3 +56,34 @@ export function TableSkeletonRows({ rows = 8, cols = 6 }: { rows?: number; cols?
     </>
   )
 }
+
+export function RankBoardSkeletonRows({ rows = 10, cols = 7 }: { rows?: number; cols?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }).map((_, rIdx) => {
+        const isTop3 = rIdx < 3
+        return (
+          <div
+            key={rIdx}
+            className={`rank-row${isTop3 ? ' is-top3' : ''}`}
+            aria-hidden="true"
+          >
+            {Array.from({ length: cols }).map((__, cIdx) => (
+              <div key={cIdx} className={`rank-cell-col${cIdx >= 2 ? ' is-num' : ''}`}>
+                <div
+                  className="skel-block"
+                  style={{
+                    inlineSize: cIdx === 0 ? (isTop3 ? 30 : 26) : cIdx === 1 ? (isTop3 ? 168 : 136) : 64,
+                    blockSize: cIdx === 0 ? (isTop3 ? 30 : 26) : isTop3 ? 16 : 14,
+                    borderRadius: cIdx === 0 ? '50%' : undefined,
+                    marginInlineStart: cIdx >= 2 ? 'auto' : undefined,
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )
+      })}
+    </>
+  )
+}

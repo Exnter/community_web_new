@@ -13,38 +13,40 @@ import { Link, useRouter } from '../context/RouterContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { coverUrl } from '../utils/formatters'
+import {
+  decodeUploadSaveKey,
+  isSafeUploadUrl,
+  parsePositiveIntId,
+} from '../utils/security'
+import { ClarityCoverUploader } from '../components/ClarityFormControls'
 
 const parseSongId = (pathname: string, search: string): number | undefined => {
   const match = pathname.match(/\/song\/(\d+)\/edit/)
-  if (match) return Number(match[1])
-  const sid = new URLSearchParams(search).get('sid')
-  if (!sid) return undefined
-  const num = Number(sid)
-  return Number.isFinite(num) ? num : undefined
+  if (match) return parsePositiveIntId(match[1])
+  return parsePositiveIntId(new URLSearchParams(search).get('sid'))
 }
 
 const parseLengthInput = (raw: string): number | undefined => {
   const trimmed = raw.trim()
   if (!trimmed) return undefined
   if (trimmed.includes(':')) {
-    const [mRaw, sRaw] = trimmed.split(':')
-    const mins = Number(mRaw)
-    const secs = Number(sRaw)
-    if (!Number.isFinite(mins) || !Number.isFinite(secs)) return undefined
+    const parts = trimmed.split(':')
+    if (parts.length !== 2) return undefined
+    const mins = Number(parts[0])
+    const secs = Number(parts[1])
+    if (
+      !Number.isInteger(mins) ||
+      !Number.isFinite(secs) ||
+      mins < 0 ||
+      secs < 0 ||
+      secs >= 60
+    ) {
+      return undefined
+    }
     return mins * 60 + secs
   }
   const num = Number(trimmed)
-  return Number.isFinite(num) ? num : undefined
-}
-
-const decodeSaveKey = (policy?: string): string | undefined => {
-  if (!policy) return undefined
-  try {
-    const parsed = JSON.parse(atob(policy)) as Record<string, unknown>
-    return typeof parsed['save-key'] === 'string' ? parsed['save-key'] : undefined
-  } catch {
-    return undefined
-  }
+  return Number.isFinite(num) && num > 0 ? num : undefined
 }
 
 export function SongEditPage() {
@@ -227,7 +229,7 @@ export function SongEditPage() {
     setCoverUploading(true)
     try {
       const sign = await fetchSongCoverUpload({ sid: songId })
-      if (sign.code !== 0 || !sign.url || !sign.meta) {
+      if (sign.code !== 0 || !sign.url || !sign.meta || !isSafeUploadUrl(sign.url)) {
         const mod = Math.abs(sign.code) % 1000
         setCoverError(
           mod === 5 ? t('song.edit.error.permission') : t('song.edit.cover.error')
@@ -245,7 +247,7 @@ export function SongEditPage() {
         return
       }
 
-      const saveKey = decodeSaveKey(sign.meta.policy)
+      const saveKey = decodeUploadSaveKey(sign.meta.policy)
       if (!saveKey) {
         setCoverError(t('song.edit.cover.error'))
         return
@@ -286,7 +288,7 @@ export function SongEditPage() {
           </Link>
           {songId && (
             <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-              /song/{songId}/edit
+              {t('song.meta.id', { id: songId })}
             </span>
           )}
         </div>
@@ -313,7 +315,7 @@ export function SongEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('song.edit.field.title')}</span>
                 <input
-                  className="dlg-input"
+                  className="clarity-field-control"
                   type="text"
                   value={title}
                   onChange={(e) => {
@@ -326,7 +328,7 @@ export function SongEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('song.edit.field.artist')}</span>
                 <input
-                  className="dlg-input"
+                  className="clarity-field-control"
                   type="text"
                   value={artist}
                   onChange={(e) => {
@@ -339,7 +341,7 @@ export function SongEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('song.edit.field.titleOrg')}</span>
                 <input
-                  className="dlg-input"
+                  className="clarity-field-control"
                   type="text"
                   value={titleOrg}
                   onChange={(e) => {
@@ -352,7 +354,7 @@ export function SongEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('song.edit.field.artistOrg')}</span>
                 <input
-                  className="dlg-input"
+                  className="clarity-field-control"
                   type="text"
                   value={artistOrg}
                   onChange={(e) => {
@@ -365,7 +367,7 @@ export function SongEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('song.edit.field.length')}</span>
                 <input
-                  className="dlg-input mono"
+                  className="clarity-field-control mono"
                   type="text"
                   value={lengthStr}
                   placeholder="180 / 3:00"
@@ -379,7 +381,7 @@ export function SongEditPage() {
               <label className="form-field">
                 <span className="form-label">{t('song.edit.field.bpm')}</span>
                 <input
-                  className="dlg-input mono"
+                  className="clarity-field-control mono"
                   type="text"
                   value={bpmStr}
                   placeholder="160"
@@ -415,47 +417,34 @@ export function SongEditPage() {
 
             <div className="form-actions">
               <button type="submit" className="btn-ink" disabled={saving}>
+                {saving && <span className="loading-spinner" aria-hidden="true" />}
                 {saving ? t('song.edit.saving') : t('song.edit.save')}
               </button>
             </div>
           </form>
 
-          <div className="surface-sheet form-stack">
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 17 }}>
-              {t('song.edit.cover.title')}
-            </h2>
-            <div className="cover-upload-preview">
-              <img
-                src={coverUrl(info?.cover)}
-                alt={info?.title ?? 'Cover'}
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            <input
-              type="file"
-              accept="image/png,image/jpeg"
-              className="file-drop-input"
-              onChange={(e) => {
-                setCoverError('')
-                setCoverSuccess('')
-                setCoverFile(e.target.files?.[0] ?? null)
-              }}
-            />
-            {coverError && <p className="dlg-err">{coverError}</p>}
-            {coverSuccess && <p className="dlg-ok">{coverSuccess}</p>}
-            <div className="form-actions">
-              <button
-                type="button"
-                className="btn-ink btn-sm"
-                disabled={coverUploading}
-                onClick={handleCoverUpload}
-              >
-                {coverUploading
-                  ? t('song.edit.cover.uploading')
-                  : t('song.edit.cover.upload')}
-              </button>
-            </div>
-          </div>
+          <ClarityCoverUploader
+            title={t('song.edit.cover.title')}
+            currentSrc={coverUrl(info?.cover)}
+            alt={info?.title ?? t('song.edit.cover.title')}
+            file={coverFile}
+            onFileChange={(f) => {
+              setCoverError('')
+              setCoverSuccess('')
+              setCoverFile(f)
+            }}
+            onInvalidFile={(msg) => {
+              setCoverSuccess('')
+              setCoverError(msg)
+            }}
+            onUpload={handleCoverUpload}
+            uploading={coverUploading}
+            uploadLabel={t('song.edit.cover.upload')}
+            uploadingLabel={t('song.edit.cover.uploading')}
+            hint={t('song.edit.cover.hint')}
+            error={coverError}
+            success={coverSuccess}
+          />
         </section>
       )}
     </>

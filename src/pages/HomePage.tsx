@@ -9,8 +9,10 @@ import { useI18n } from '../i18n'
 import { Link } from '../context/RouterContext'
 import { coverUrl, modeLabel, modeLabelsFromMask } from '../utils/formatters'
 import { buildEventStatus, parseEventDate } from '../utils/events'
+import { sanitizeHref } from '../utils/security'
 import { ct } from '../utils/clarityText'
 import type { MapItem, NewsItem } from '../types/content'
+import ModeIcon from '../components/ModeIcon'
 import { BeatmapSkeletonGrid, CardSkeletonGrid3 } from '../components/Skeletons'
 
 type VisualNewsCard = {
@@ -60,7 +62,7 @@ export function HomePage() {
     () => ({
       title: t('wiki.testEntry.title'),
       link: '/wiki/2147',
-      tag: 'Wiki',
+      tag: t('tag.wiki'),
       desc: t('wiki.testEntry.desc'),
     }),
     [t]
@@ -79,13 +81,16 @@ export function HomePage() {
         if (cancelled) return
 
         if (basicRes?.code === 0) {
-          const mapped: NewsItem[] = (basicRes.news ?? []).map((item) => ({
-            title: item.title ?? 'Untitled',
-            link: item.link ?? '#',
-            tag: 'News',
-            desc: item.desc,
-            time: item.time,
-          }))
+          const mapped: NewsItem[] = (basicRes.news ?? []).map((item) => {
+            const safeLink = sanitizeHref(item.link, { allowExternal: true, allowHash: true })
+            return {
+              title: item.title ?? '',
+              link: safeLink?.href ?? '#',
+              tag: 'news',
+              desc: item.desc,
+              time: item.time,
+            }
+          })
           setRawNews(mapped)
           const firstBanner = basicRes.banner?.find((b) => Boolean(b?.trim()))
           setBannerUrl(firstBanner?.trim())
@@ -119,6 +124,7 @@ export function HomePage() {
               title: item.title,
               artist: item.artist,
               mode: modeText,
+              modes: labels.length ? labels.slice(0, 3) : [modeLabel(item.mode)],
               cover: coverUrl(item.cover),
               link: `/song/${item.sid}`,
               tags: item.tags,
@@ -232,10 +238,10 @@ export function HomePage() {
           : ''
         gridVisuals.push({
           key: `news-vis-${idx}-${item.link}`,
-          title: item.title,
+          title: item.title || ct(lang, 'home.news.untitled'),
           link: item.link,
           image: img,
-          pill: dateStr || (matchedEv ? t(`events.status.${buildEventStatus(matchedEv.start, matchedEv.end)}`) : 'News'),
+          pill: dateStr || (matchedEv ? t(`events.status.${buildEventStatus(matchedEv.start, matchedEv.end)}`) : t('tag.news')),
           meta: matchedEv ? `${ct(lang, 'home.news.event')} · ${evRange}` : t('home.section.news'),
         })
         usedLinks.add(item.link)
@@ -371,7 +377,12 @@ export function HomePage() {
                   <div className="bm-title">{item.title}</div>
                   <div className="bm-sub">{item.artist}</div>
                   <div className="bm-meta">
-                    <span className="pill-tag">{item.mode}</span>
+                    {(item.modes && item.modes.length > 0 ? item.modes : [item.mode]).map((m) => (
+                      <span key={m} className="pill-tag">
+                        <ModeIcon mode={m} size={12} />
+                        {m}
+                      </span>
+                    ))}
                   </div>
                 </div>
               </Link>
@@ -386,13 +397,17 @@ export function HomePage() {
           <h2>{t('home.section.news')}</h2>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             {leadSlides.length > 1 && (
-              <div className="news-dot-row" role="tablist" aria-label="Featured event slides">
+              <div
+                className="news-dot-row"
+                role="tablist"
+                aria-label={ct(lang, 'home.news.slidesAria')}
+              >
                 {leadSlides.map((slide, idx) => (
                   <button
                     key={slide.key}
                     type="button"
                     className={`news-dot${idx === activeLeadIdx ? ' is-active' : ''}`}
-                    aria-label={`Slide ${idx + 1}`}
+                    aria-label={ct(lang, 'home.news.slideN').replace('{{index}}', String(idx + 1))}
                     aria-selected={idx === activeLeadIdx}
                     onClick={() => setActiveLeadIdx(idx)}
                   />
@@ -477,13 +492,19 @@ export function HomePage() {
                       className="news-row-card"
                     >
                       <div style={{ minInlineSize: 0 }}>
-                        <div className="news-row-title">{item.title}</div>
+                        <div className="news-row-title">
+                          {item.title || ct(lang, 'home.news.untitled')}
+                        </div>
                         {item.desc && !item.desc.trim().startsWith('http') && (
                           <div className="news-row-desc">{item.desc}</div>
                         )}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
-                        {item.tag && <span className="pill-tag">{item.tag}</span>}
+                        {item.tag && (
+                          <span className="pill-tag">
+                            {item.tag === 'news' ? t('tag.news') : item.tag}
+                          </span>
+                        )}
                         {dateText && (
                           <span className="num" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
                             {dateText}

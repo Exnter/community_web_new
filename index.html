@@ -6,29 +6,20 @@
     <title>Malody V · Community</title>
     <meta
       name="description"
-      content="Malody V 社区门户 — 极简 Clarity 视觉架构，完整覆盖谱面、榜单、赛事、皮肤商店与多语言 Wiki。"
+      content="Malody V 社区门户 — 涵盖谱面、榜单、赛事、皮肤商店与多语言 Wiki。"
     />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <link rel="icon" href="/favicon.ico" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
-      rel="stylesheet"
-    />
     <script>
       ;(() => {
+        const root = document.documentElement
+        root.dataset.theme = 'light'
+        root.dataset.themePref = 'light'
+        root.style.colorScheme = 'light'
         try {
-          const pref = localStorage.getItem('malody-theme') || 'light'
-          const systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-          const resolved = pref === 'system' ? (systemDark ? 'dark' : 'light') : pref
-          const root = document.documentElement
-          root.dataset.theme = resolved
-          root.dataset.themePref = pref
-          root.style.colorScheme = resolved
+          localStorage.setItem('malody-theme', 'light')
         } catch {
-          document.documentElement.dataset.theme = 'light'
-          document.documentElement.dataset.themePref = 'light'
-          document.documentElement.style.colorScheme = 'light'
+          // ignore storage errors
         }
       })()
     </script>
