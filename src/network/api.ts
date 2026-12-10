@@ -1287,6 +1287,30 @@ export const saveWiki = (payload: {
 export const fetchWikiTemplate = (params: { name: string } & Record<string, string | number | undefined>) =>
   getJson<RespWikiTemplate>('/web/wiki/template', { params })
 
+export type WikiTemplateQuery = { name: string } & Record<string, string | number | undefined>
+
+export type RespWikiTemplateBatch = {
+  code: number
+  message?: string
+  items: RespWikiTemplate[]
+}
+
+/**
+ * 一次拿整页多个动态模板的数据，items 与入参同序。
+ * 后端按 []map[string]string 解析，所以值统一转成字符串并去掉 undefined/空值。
+ * 用 GET + JSON 放在 query 里，避免 application/json 触发跨域预检。
+ */
+export const fetchWikiTemplateBatch = (templates: WikiTemplateQuery[]) =>
+  getJson<RespWikiTemplateBatch>('/web/wiki/template/batch', {
+    params: {
+      templates: JSON.stringify(templates.map((t) => Object.fromEntries(
+        Object.entries(t)
+          .filter(([, value]) => value !== undefined && value !== '')
+          .map(([key, value]) => [key, String(value)]),
+      ))),
+    },
+  })
+
 export const createWikiPage = (payload: { uid: number; title: string; type?: number }) =>
   postForm<RespCreateWiki>('/community/wiki/create', {
     params: { uid: payload.uid },

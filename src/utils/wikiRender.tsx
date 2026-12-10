@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchWikiTemplate, type RespWikiTemplate } from '../network/api'
+import { type RespWikiTemplate } from '../network/api'
+import { loadWikiTemplate } from './wikiTemplateCache'
 import { fetchWikiLang } from '../network/pageWeb'
 import { showNotify } from '../lib/notify'
 import { t as i18nT } from '../i18n'
@@ -90,7 +91,7 @@ export function useWikiHtml(raw: string, options: Partial<WikiRenderOptions> = {
         const n = tmpl.name.replace(/^_/, '')
         if (n === 'action') return renderTemplateHtml(tr, tmpl, emptyResp)
         try {
-          const resp = await fetchWikiTemplate({ name: n, ...templateQuery(tmpl.params) })
+          const resp = await loadWikiTemplate({ name: n, ...templateQuery(tmpl.params) })
           return renderTemplateHtml(tr, tmpl, resp)
         } catch {
           return renderTemplateHtml(tr, tmpl, emptyResp)
@@ -149,16 +150,20 @@ const browserWikiLang = (): { lang: WikiLang; explicit: boolean } => {
   }
 }
 
+/**
+ * 只负责选出该语言的正文，不再内部调用 useWikiHtml。
+ * 页面用 langRaw 驱动唯一的渲染器；以前英文正文与译文各挂一个渲染器，
+ * 最终却只显示一份，另一半模板请求的结果被直接丢弃。
+ */
 export function useWikiLang(key: string): {
   lang: string
-  langHtml: string | null
+  langRaw: string | null
   changeLang: (code: string) => Promise<void>
 } {
   const [selection, setSelection] = useState<LangSelection>({ key, lang: 'en', raw: null })
   const current: LangSelection = selection.key === key ? selection : { key, lang: 'en', raw: null }
   const reqRef = useRef(0)
   const userChosenRef = useRef(false)
-  const rendered = useWikiHtml(current.raw ?? '')
 
   // 首屏按浏览器语言选一个「有值」的正文：对齐老站 page_wiki 的
   // get_wiki(key_<request.LANG>)，该语言没有正文就继续显示英文 + English 标签；
@@ -210,7 +215,7 @@ export function useWikiLang(key: string): {
     }
   }, [key])
 
-  return { lang: current.lang, langHtml: current.raw === null ? null : rendered, changeLang }
+  return { lang: current.lang, langRaw: current.raw, changeLang }
 }
 
 export function useWikiOrLegacyHtml(raw: string, options: Partial<WikiRenderOptions> = {}): string {

@@ -259,11 +259,11 @@ export default function ChartPage() {
     [] as ScoreRow[],
   )
 
-  const wikiHtml = useWikiHtml(data.wikiRaw)
-  const { lang, langHtml, changeLang } = useWikiLang(key)
+  const { lang, langRaw, changeLang } = useWikiLang(key)
+  const finalHtml = useWikiHtml(langRaw !== null ? langRaw : data.wikiRaw)
   const bodyRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => bindHiddenToggles(bodyRef.current), [wikiHtml, langHtml])
+  useEffect(() => bindHiddenToggles(bodyRef.current), [finalHtml])
 
   const onEdit = (): void => {
     window.location.href = `/wiki/edit?key=${encodeURIComponent(key)}&lang=${lang}&from=${encodeURIComponent(window.location.pathname + window.location.search)}`
@@ -319,7 +319,7 @@ export default function ChartPage() {
   const chartType = num(chart.type, 0)
   const author: Record<string, any> = chart.author ?? {}
   const publisher: Record<string, any> = chart.publisher ?? {}
-  const finalHtml = langHtml !== null ? langHtml : wikiHtml
+  // finalHtml 来自上方唯一的 wiki 渲染器：译文优先，否则英文正文。
   const gWikiInner = finalHtml || (loading ? '' : '<div class="g_wiki_new btn" data-type="edit">Add description to the chart</div>')
 
   return (

@@ -263,9 +263,8 @@ export default function WikiPage() {
 
   const uid = getSession()?.uid ?? 1
   const baseRaw = String(page.wiki ?? page.content ?? '')
-  const wikiHtml = useWikiHtml(baseRaw)
-
-  const { lang, langHtml, changeLang } = useWikiLang(key)
+  const { lang, langRaw, changeLang } = useWikiLang(key)
+  const finalHtml = useWikiHtml(langRaw !== null ? langRaw : baseRaw)
   const [titleOverride, setTitleOverride] = useState<string>('')
   const [lockedOverride, setLockedOverride] = useState<boolean | null>(null)
   const [newsBusy, setNewsBusy] = useState(false)
@@ -277,7 +276,7 @@ export default function WikiPage() {
   const locked = lockedOverride ?? (page.limit !== undefined ? limit >= 16 : Boolean(page.locked))
   const isorg = page.isorg === true
 
-  useEffect(() => bindHiddenToggles(bodyRef.current), [wikiHtml, langHtml])
+  useEffect(() => bindHiddenToggles(bodyRef.current), [finalHtml])
 
   useEffect(() => {
     const root = bodyRef.current
@@ -360,7 +359,7 @@ export default function WikiPage() {
     }
   }
 
-  const finalHtml = langHtml !== null ? langHtml : wikiHtml
+  // finalHtml 来自上方唯一的 wiki 渲染器：译文优先，否则英文正文。
   const gWikiInner = finalHtml || (loading ? '' : `<div class="g_wiki_new btn" data-type="edit">${i18nT('Click to create')}</div>`)
 
   return (
