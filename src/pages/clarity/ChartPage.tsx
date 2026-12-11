@@ -52,7 +52,8 @@ import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import OverlayScrollbar from '../../components/OverlayScrollbar'
 import { RankBoardSkeletonRows } from '../../components/Skeletons'
 import { SubtabsBar } from '../../components/SubtabsBar'
-import { usePlayerBanners } from '../../hooks/usePlayerBanners'
+import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
+import { FEATURES } from '../../config/features'
 
 type ChartTab = 'ranking' | 'comment' | 'donate' | 'wiki'
 type RankSort = 'score' | 'combo' | 'acc'
@@ -271,6 +272,7 @@ export function ChartPage() {
         setRanking(undefined)
         return
       }
+      seedPlayerBanners(resp.data)
       setRanking(resp)
       if (rankSort === 'score' && rankMod === 'all') {
         if (pro === 0) setBaseRankingRows(resp.data ?? [])
@@ -465,39 +467,14 @@ export function ChartPage() {
 
   const rows: RespRankingItem[] = useMemo(() => ranking?.data ?? [], [ranking?.data])
 
-  const estimatedNotes = useMemo(() => {
-    const pool = baseRankingRows.length > 0 ? baseRankingRows : rows
-    const counts = new Map<number, number>()
-    for (const item of pool) {
-      if (
-        typeof item.best !== 'number' ||
-        typeof item.cool !== 'number' ||
-        typeof item.good !== 'number' ||
-        typeof item.miss !== 'number'
-      ) {
-        continue
-      }
-      const sum = item.best + item.cool + item.good + item.miss
-      if (!Number.isFinite(sum) || sum <= 0) continue
-      const weight = (item.mod === 0 ? 2 : 1) + (item.fc ? 1 : 0)
-      counts.set(sum, (counts.get(sum) ?? 0) + weight)
-    }
-    let bestSum: number | undefined
-    let bestWeight = 0
-    for (const [sum, weight] of counts.entries()) {
-      if (weight > bestWeight || (weight === bestWeight && (bestSum === undefined || sum > bestSum))) {
-        bestSum = sum
-        bestWeight = weight
-      }
-    }
-    return bestSum
-  }, [baseRankingRows, rows])
-  // Automatically prefers native `info.noteCount` once upstream adds it to `/community/chart/info`.
+  // 上游暂无可信物件数，推算值不再展示；FEATURES.noteCount 打开后只认后端原生字段。
   const nativeNoteCount =
-    typeof info?.noteCount === 'number' && Number.isFinite(info.noteCount) && info.noteCount > 0
+    FEATURES.noteCount &&
+    typeof info?.noteCount === 'number' &&
+    Number.isFinite(info.noteCount) &&
+    info.noteCount > 0
       ? Math.round(info.noteCount)
       : undefined
-  const displayNotes = nativeNoteCount ?? estimatedNotes
 
   const top3ChartUids = useMemo(
     () =>
@@ -979,25 +956,20 @@ export function ChartPage() {
                     </strong>
                   </div>
 
-                  <div
-                    className="chart-spec-cell"
-                    title={
-                      nativeNoteCount === undefined && estimatedNotes !== undefined
-                        ? vt(lang, 'chart.spec.notesHint')
-                        : undefined
-                    }
-                  >
-                    <span className="chart-spec-label">{vt(lang, 'chart.spec.notes')}</span>
-                    <strong className="chart-spec-val num">
-                      {loadingRanking && displayNotes === undefined ? (
-                        <span className="skel-block chart-spec-skel" aria-hidden="true" />
-                      ) : displayNotes !== undefined ? (
-                        displayNotes.toLocaleString()
-                      ) : (
-                        '—'
-                      )}
-                    </strong>
-                  </div>
+                  {FEATURES.noteCount && (
+                    <div className="chart-spec-cell" title={vt(lang, 'chart.spec.notesHint')}>
+                      <span className="chart-spec-label">{vt(lang, 'chart.spec.notes')}</span>
+                      <strong className="chart-spec-val num">
+                        {loadingInfo && nativeNoteCount === undefined ? (
+                          <span className="skel-block chart-spec-skel" aria-hidden="true" />
+                        ) : nativeNoteCount !== undefined ? (
+                          nativeNoteCount.toLocaleString()
+                        ) : (
+                          '—'
+                        )}
+                      </strong>
+                    </div>
+                  )}
                 </div>
 
                 <div className="chart-community-row">

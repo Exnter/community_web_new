@@ -756,6 +756,9 @@ export type RespLogin = {
 }
 
 export type RespPlayerInfoData = {
+  // 上游 Phase 2 内联：奖状与成就数，个人主页无需额外两次点查
+  labels?: Array<{ item: number; count: number }>
+  achievementCount?: number
   uid?: number
   username?: string
   name?: string
@@ -948,6 +951,17 @@ export type RespBasicInfo = {
   banner?: string[]
 }
 
+export type RespStoreListChartItem = {
+  cid: number
+  mode: number
+  version: string
+  level: number
+  type: number
+  uid?: number
+  creator?: string
+  avatar?: string
+}
+
 export type RespStoreListItem = {
   sid: number
   title: string
@@ -958,6 +972,8 @@ export type RespStoreListItem = {
   mode: number
   tags?: string[]
   lastedit: number
+  // ?withCharts=1 时内联的轻量谱面列表（悬停预览免点查）
+  charts?: RespStoreListChartItem[]
 }
 
 export type RespStoreList = {
@@ -971,6 +987,7 @@ export type RespGlobalRankItem = {
   uid: number
   username: string
   avatar?: string
+  banner?: string
   value: number
   rank: number
   level?: number
@@ -1037,11 +1054,31 @@ export type RespRankingEventItem = {
   score?: number
   uid: number
   username?: string
+  avatar?: string
+  banner?: string
+}
+
+export type RespEventChartScore = {
+  cid: number
+  score: number
+  acc?: number
+  combo?: number
+  fc?: boolean
+  grade?: number
+  ranking?: number
+  judge?: number
+  mod?: number
+  best?: number
+  cool?: number
+  good?: number
+  miss?: number
 }
 
 export type RespRankingEvent = {
   code: number
   data?: RespRankingEventItem[]
+  // ?withCharts=1：uid -> cid -> 单图成绩快照，替代逐图 /ranking/list 反查
+  charts?: Record<string, Record<string, RespEventChartScore>>
 }
 
 export type RespEventCreate = {
@@ -1163,6 +1200,7 @@ export type RespRankingItem = {
   uid: number
   username: string
   avatar?: string
+  banner?: string
   score: number
   combo: number
   acc: number
@@ -1330,6 +1368,7 @@ export const fetchStoreListV2 = (
     order?: string
     from?: number
     limit?: number
+    withCharts?: number
   },
   options?: { clientVersion?: string } & RequestControls,
 ) =>
@@ -1777,6 +1816,18 @@ export type RespRankingFirst5Item = {
   uid: number
   username: string
   time: number
+  // 上游 Phase 2 首通成绩快照（与 /ranking/list 统一成绩 Schema 对齐）
+  score?: number
+  acc?: number
+  combo?: number
+  fc?: boolean
+  rank?: number
+  judge?: number
+  best?: number
+  cool?: number
+  good?: number
+  miss?: number
+  mod?: number
 }
 
 export type RespRankingFirst5 = {
@@ -1789,8 +1840,18 @@ export type RespRankingFirst5 = {
 export const fetchRankingFirst5 = (params: { cid: number }) =>
   getJson<RespRankingFirst5>('/ranking/first5', { params, allowBizError: true })
 
-export const fetchEventRanking = (params: { eid: number }) =>
+export const fetchEventRanking = (params: { eid: number; withCharts?: number }) =>
   getJson<RespRankingEvent>('/ranking/event', { params, allowBizError: true })
+
+// Phase 2 聚合接口：一次拿活动元信息 + 活动谱面，替代翻页找活动与逐图反查。
+export const fetchEventDetail = (params: { eid: number; org?: number }) =>
+  getJson<{ code: number; data?: { event?: RespStoreEventItem; charts?: RespEventChartItem[]; scoreId?: number }; message?: string }>(
+    '/event/detail', { params, allowBizError: true })
+
+// Phase 2 聚合接口：与 /player/info 同源的基础字段 + 可选 sections。
+export const fetchPlayerProfile = (params: { touid: number; sections?: string }) =>
+  getJson<{ code: number; data?: RespPlayerInfoData & { activity?: unknown[] } }>(
+    '/player/profile', { params, allowBizError: true })
 
 export const fetchComments = (params: { cid: number; from?: number; ver?: number; bver?: number }) =>
   getJson<RespCommentList>('/comment/list', { params, allowBizError: true })

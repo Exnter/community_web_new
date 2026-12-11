@@ -71,6 +71,31 @@ export function invalidatePlayerBanner(uid?: number) {
   }
 }
 
+/**
+ * Seed the banner cache from ranking / score responses carrying inline `banner`.
+ *
+ * Upstream Phase 1 returns `banner` on every row (empty string when unset), so
+ * both "has banner" and "no banner" can be cached without a /player/info
+ * round-trip. Rows from an older upstream (no `banner` key) are left alone so
+ * the existing podium/hover fetch path still works. Inline values come straight
+ * from the API on every load, so they only need the in-memory cache, not the
+ * sessionStorage persistence used by the per-uid lookup fallback.
+ */
+export function seedPlayerBanners(rows: unknown): void {
+  if (typeof window === 'undefined' || !Array.isArray(rows)) return
+  hydrateBannerCache()
+  for (const raw of rows) {
+    if (!raw || typeof raw !== 'object') continue
+    const row = raw as Record<string, unknown>
+    if (!('banner' in row)) continue
+    const user = row.user as Record<string, unknown> | undefined
+    const uid = Number(row.uid ?? row.user_id ?? user?.id)
+    if (!Number.isSafeInteger(uid) || uid <= 0) continue
+    const banner = typeof row.banner === 'string' ? row.banner : ''
+    bannerCache.set(uid, playerBannerUrl(banner) ?? null)
+  }
+}
+
 export function resolvePlayerBanner(uid: number, signal?: AbortSignal): Promise<string | null> {
   hydrateBannerCache()
   if (!uid || !Number.isFinite(uid)) return Promise.resolve(null)

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   fetchEventCharts,
+  fetchEventDetail,
+  type RespEventChartScore,
   fetchEventRanking,
   fetchRankingList,
   fetchStoreEvents,
@@ -13,6 +15,7 @@ import { Link, useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
 import { isOrgMember } from '../../utils/auth'
+import { seedPlayerBanners } from '../../hooks/usePlayerBanners'
 import { chartTypeBadge, coverUrl, modeLabel } from '../../utils/formatters'
 import { buildEventStatus, parseEventDate } from '../../utils/events'
 import { parsePositiveIntId } from '../../utils/security'
@@ -70,6 +73,10 @@ export function EventDetailPage() {
   const [playerChartScores, setPlayerChartScores] = useState<
     Record<number, Record<number, EventChartPlayerScore>>
   >({})
+  // 后端 ?withCharts=1 内联的单图成绩；非空时跳过逐图 /ranking/list 反查。
+  const [inlineChartScores, setInlineChartScores] = useState<
+    Record<string, Record<string, RespEventChartScore>> | null
+  >(null)
   const [availableChartIds, setAvailableChartIds] = useState<number[]>([])
 
   useEffect(() => {
@@ -79,6 +86,7 @@ export function EventDetailPage() {
       setCharts([])
       setRanking([])
       setPlayerChartScores({})
+      setInlineChartScores(null)
       setAvailableChartIds([])
       setInfoError(t('events.detail.error.missing'))
       setChartsError(t('events.detail.error.missing'))
@@ -99,8 +107,42 @@ export function EventDetailPage() {
     setChartsError('')
     setRankingError('')
 
+    const loadEventCharts = () => {
+      fetchEventCharts({ eid: eventId })
+        .then((resp) => {
+          if (cancelled) return
+          if (resp.code !== 0 || !resp.data) {
+            setChartsError(t('events.detail.charts.error'))
+            setCharts([])
+          } else {
+            setCharts(resp.data)
+          }
+        })
+        .catch((err) => {
+          console.error(err)
+          if (!cancelled) setChartsError(t('events.detail.charts.error'))
+        })
+        .finally(() => {
+          if (!cancelled) setChartsLoading(false)
+        })
+    }
+
     const scanEventInfo = async () => {
       try {
+        // Phase 2 聚合：一次拿活动元信息 + 活动谱面，替代最多 10 次翻页 + 单图请求。
+        try {
+          const detail = await fetchEventDetail({ eid: eventId })
+          if (cancelled) return
+          if (detail.code === 0 && detail.data?.event && Array.isArray(detail.data.charts)) {
+            setInfo(detail.data.event)
+            setCharts(detail.data.charts)
+            setChartsLoading(false)
+            return
+          }
+        } catch {
+          // 上游暂不支持 /event/detail 时静默回退到旧路径。
+        }
+
         let from: number | undefined = 0
         let found: RespStoreEventItem | undefined
         let hasError = false
@@ -126,6 +168,7 @@ export function EventDetailPage() {
             hasError ? t('events.error.fetch') : t('events.detail.error.notFound')
           )
         }
+        loadEventCharts()
       } catch (err) {
         console.error(err)
         if (!cancelled) setInfoError(t('events.error.network'))
@@ -138,24 +181,6 @@ export function EventDetailPage() {
     }
 
     scanEventInfo()
-
-    fetchEventCharts({ eid: eventId })
-      .then((resp) => {
-        if (cancelled) return
-        if (resp.code !== 0 || !resp.data) {
-          setChartsError(t('events.detail.charts.error'))
-          setCharts([])
-        } else {
-          setCharts(resp.data)
-        }
-      })
-      .catch((err) => {
-        console.error(err)
-        if (!cancelled) setChartsError(t('events.detail.charts.error'))
-      })
-      .finally(() => {
-        if (!cancelled) setChartsLoading(false)
-      })
 
     return () => {
       cancelled = true
@@ -170,19 +195,25 @@ export function EventDetailPage() {
     setRankingLoading(true)
     setRankingError('')
 
-    fetchEventRanking({ eid: rankingEventId })
+    fetchEventRanking({ eid: rankingEventId, withCharts: 1 })
       .then((resp) => {
         if (cancelled) return
         if (resp.code !== 0) {
           setRankingError(t('events.detail.ranking.error'))
           setRanking([])
+          setInlineChartScores(null)
         } else {
+          seedPlayerBanners(resp.data)
           setRanking(resp.data ?? [])
+          setInlineChartScores(resp.charts && Object.keys(resp.charts).length > 0 ? resp.charts : null)
         }
       })
       .catch((err) => {
         console.error(err)
-        if (!cancelled) setRankingError(t('events.detail.ranking.error'))
+        if (!cancelled) {
+          setRankingError(t('events.detail.ranking.error'))
+          setInlineChartScores(null)
+        }
       })
       .finally(() => {
         if (!cancelled) setRankingLoading(false)
@@ -219,6 +250,32 @@ export function EventDetailPage() {
     const nextScores: Record<number, Record<number, EventChartPlayerScore>> = {}
     const liveCids = new Set<number>()
     let matchedCount = 0
+
+    // Phase 2：后端一次返回 uid -> cid 成绩，直接消费，0 次逐图反查。
+    if (inlineChartScores && Object.keys(inlineChartScores).length > 0) {
+      for (const [uidText, byCid] of Object.entries(inlineChartScores)) {
+        const uid = Number(uidText)
+        if (!uidSet.has(uid)) continue
+        for (const [cidText, entry] of Object.entries(byCid)) {
+          const cid = Number(cidText)
+          if (!cid || !entry) continue
+          if (!nextScores[uid]) nextScores[uid] = {}
+          // 注意后端 grade 是 M 评级(0..5)，不是名次，不能塞进 EventChartPlayerScore.rank。
+          nextScores[uid][cid] = {
+            cid, score: entry.score, acc: entry.acc, combo: entry.combo,
+            fc: entry.fc, rank: entry.ranking, judge: entry.judge, mod: entry.mod,
+            best: entry.best, cool: entry.cool, good: entry.good, miss: entry.miss,
+          }
+          liveCids.add(cid)
+          matchedCount += 1
+        }
+      }
+      if (matchedCount > 0) {
+        setPlayerChartScores(nextScores)
+        setAvailableChartIds(breakdownTargets.filter((c) => liveCids.has(c.cid)).map((c) => c.cid))
+      }
+      return
+    }
 
     const queue = [...breakdownTargets]
     const worker = async () => {
@@ -280,7 +337,7 @@ export function EventDetailPage() {
       cancelled = true
       controller.abort()
     }
-  }, [targetCidsKey, rankedUidsKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [targetCidsKey, rankedUidsKey, inlineChartScores]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const breakdownCharts = useMemo<EventChartSummaryItem[]>(() => {
     if (availableChartIds.length === 0) return []

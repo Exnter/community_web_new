@@ -13,7 +13,7 @@ import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import AvatarImage from '../../components/AvatarImage'
 import ModeIcon from '../../components/ModeIcon'
 import { RankBoardSkeletonRows } from '../../components/Skeletons'
-import { usePlayerBanners } from '../../hooks/usePlayerBanners'
+import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
 import { useLoad } from '../../lib/useLoad'
 import { fetchScorePage, operateScore } from '../../network/pageContent'
 import { avatarUidUrl, avatarUrl, coverUrl, modeLabel } from '../../utils/formatters'
@@ -70,6 +70,8 @@ export default function ScorePage() {
           ? (res.data as Rec)
           : {}
       const list = asArray<Rec>(d.data ?? d.list ?? d.items ?? res.data ?? res.list ?? res)
+      // 上游 Phase 1 已内联 banner（未设为空串），预置后榜单不再逐条点查 /player/info
+      seedPlayerBanners(list)
       if (page === 1 && list.length > 0) {
         pageSizeRef.current = list.length
       }

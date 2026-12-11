@@ -29,7 +29,7 @@ import { vt } from '../../utils/v3Text'
 import { ct } from '../../utils/clarityText'
 import { FEATURES } from '../../config/features'
 import { formatGradePill, normalizeJudgeLevel, resolveMGrade } from '../../utils/scoreGrade'
-import { usePlayerBanners } from '../../hooks/usePlayerBanners'
+import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
 import AvatarImage from '../../components/AvatarImage'
 import { SubtabsBar } from '../../components/SubtabsBar'
 import ModeIcon from '../../components/ModeIcon'
@@ -404,6 +404,7 @@ export default function AllDaily() {
           return
         }
         const list = Array.isArray(resp.data) ? resp.data.slice(0, 15) : []
+        seedPlayerBanners(list)
         liveRankCache.set(selectedChartId, { items: list, fetchedAt: Date.now() })
         setLiveScores(list)
       })
@@ -1024,12 +1025,11 @@ export default function AllDaily() {
 
             {/*
               3. Full-Width Message Board (每日课题留言板)
-              [HIDDEN — upstream backend API not yet available]
-              Hidden by default via `FEATURES.dailyLounge` (`src/config/features.ts`) because
-              `/web/daily/lounge` (GET / POST / like / delete) is not implemented on the server yet
-              and the current fallback only stores posts in client `sessionStorage`.
-              To enable: set `FEATURES.dailyLounge` (or `VITE_ENABLE_DAILY_LOUNGE=1`) and wire
-              the local storage handlers above to `/web/daily/lounge*`.
+              [DISABLED — 产品决定不做]
+              `FEATURES.dailyLounge` 固定为 false（无环境变量覆盖），该 section 与
+              上面的 sessionStorage 原型 handler 均不可达。后端不实现
+              `/web/daily/lounge`，也不再作为 Phase 2 待办；保留代码只是隔离，
+              不代表存在待启用的功能。
             */}
             {FEATURES.dailyLounge && (
             <section className="section-block" aria-label={vt(lang, 'daily.lounge.title')}>

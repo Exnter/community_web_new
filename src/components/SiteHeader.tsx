@@ -11,7 +11,7 @@ import { Link, useRouter } from '../context/RouterContext'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
 import { useToast } from '../context/ToastContext'
-import { fetchTalkInbox, fetchTalkNotify, fetchUnreadMsg } from '../network/pageAccount'
+import { fetchTalkInbox, fetchTalkNotify, fetchUnreadMsg, markUserMsgRead } from '../network/pageAccount'
 import { formatTime, num } from '../utils/data'
 import { avatarUidUrl } from '../utils/formatters'
 import { isAdmin, isAssistant, isEditor, isOrgMember, isPublisher } from '../utils/auth'
@@ -30,6 +30,7 @@ type QuickSearchTarget = 'wiki' | 'player' | 'charts'
 
 type NotifyEntry = {
   id: string
+  serverId?: string
   title: string
   meta: string
   snippet?: string
@@ -332,6 +333,7 @@ export function SiteHeader() {
         if (cancelled) return
         const d = ((res as { data?: unknown } | null)?.data ?? res ?? {}) as {
           items?: Array<{
+            id?: string
             read?: boolean
             content?: string
             talk?: {
@@ -352,6 +354,7 @@ export function SiteHeader() {
             item.talk?.content ?? item.talk?.raw ?? item.talk?.msg ?? item.content ?? ''
           return {
             id: `v3-ntf-${topicKey || idx}-${item.talk?.user?.id ?? idx}`,
+            serverId: typeof item.id === 'string' ? item.id : undefined,
             title: vt(lang, 'bell.replied', { name: senderName }),
             meta: vt(lang, tagKey),
             snippet: stripMessageSnippet(rawSnippet),
@@ -387,6 +390,9 @@ export function SiteHeader() {
 
   const markRead = (id: string) => {
     if (!FEATURES.notifyMarkAllRead) return
+    // 服务端非破坏性已读（跨端同步）；本地 readIds 保留作即时反馈与失败兜底。
+    const serverId = notifications.find((n) => n.id === id)?.serverId
+    if (serverId) void markUserMsgRead({ id: serverId }).catch(() => {})
     setReadIds((prev) => {
       if (prev.has(id)) return prev
       const next = new Set(prev)
@@ -398,7 +404,7 @@ export function SiteHeader() {
 
   const markAllRead = () => {
     if (!FEATURES.notifyMarkAllRead) return
-    // TODO(upstream): call `POST /account/msg/read` ({ all: 1 }) once available on backend.
+    void markUserMsgRead({ all: 1 }).catch(() => {})
     setReadIds((prev) => {
       const next = new Set(prev)
       notifications.forEach((n) => next.add(n.id))
@@ -847,12 +853,9 @@ export function SiteHeader() {
                             </span>
                           </div>
                           {/*
-                            [HIDDEN — upstream backend API not yet available]
-                            Hidden via `FEATURES.notifyMarkAllRead` (`src/config/features.ts`) because
-                            upstream currently only has destructive `/account/msg/delete` (on `/talk/user/notify`)
-                            and no non-destructive `POST /account/msg/read` endpoint yet.
-                            To enable: set `FEATURES.notifyMarkAllRead` (or `VITE_ENABLE_NOTIFY_MARK_ALL_READ=1`)
-                            and wire `markAllRead` / `markRead` above to `POST /account/msg/read`.
+                            Enabled: `FEATURES.notifyMarkAllRead` now has upstream support via
+                            `POST /account/msg/read` ({ all: 1 } / { id }). It is non-destructive
+                            and keeps history, unlike `/account/msg/delete` on `/talk/user/notify`.
                           */}
                           {FEATURES.notifyMarkAllRead && (
                             <button

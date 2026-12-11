@@ -14,6 +14,9 @@ export const fetchUnreadMsg = () => get<WebResp>('/account/msg/unread')
 
 export const deleteUserMsg = () => post<WebResp>('/account/msg/delete')
 
+// 非破坏性标记已读：{ all: 1 } 或 { id: '<plugin_N|notify_N>' }，与 deleteUserMsg 的清空历史区分。
+export const markUserMsgRead = (payload: Params) => post<WebResp>('/account/msg/read', payload)
+
 export const fetchAchieveList = (userId: number | string) =>
   get<WebResp>('/account/achieve/list', { touid: userId })
 

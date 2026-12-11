@@ -5,7 +5,7 @@ import { Link, useRouter } from '../../context/RouterContext'
 import { useAuth } from '../../context/AuthContext'
 import { avatarUidUrl } from '../../utils/formatters'
 import { MODE_OPTIONS } from '../../utils/clarityText'
-import { usePlayerBanners } from '../../hooks/usePlayerBanners'
+import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
 import AvatarImage from '../../components/AvatarImage'
 import LoadMoreButton from '../../components/LoadMoreButton'
 import ModeIcon from '../../components/ModeIcon'
@@ -73,6 +73,7 @@ export function PlayerRankPage() {
           setNext(undefined)
           return
         }
+        seedPlayerBanners(resp.data)
         setRows((prev) => (reset ? resp.data! : [...prev, ...resp.data!]))
         setHasMore(Boolean(resp.hasMore))
         setNext(resp.next)

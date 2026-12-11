@@ -26,41 +26,44 @@ const readEnvFlag = (key: string): boolean => {
 
 export const FEATURES = {
   /**
-   * [HIDDEN — awaiting upstream backend API]
-   * Daily Challenge temporary message board (`/page/all/daily`).
+   * [DISABLED — 产品决定不做，永久隐藏]
+   * 每日课题临时留言板（`/page/all/daily`）。`/web/daily/lounge`
+   * (GET / POST / like / delete) 不实现，Phase 2 后端清单已移除该项。
    *
-   * - Upstream status: No `/web/daily/lounge` endpoints exist yet; current
-   *   frontend fallback persists posts only in client `sessionStorage`.
-   * - Required backend APIs:
-   *     - `GET  /web/daily/lounge`        (list today's posts + `resetAt`)
-   *     - `POST /web/daily/lounge`        (create post, <=150 chars, optional `chartId`)
-   *     - `POST /web/daily/lounge/like`   (toggle like)
-   *     - `POST /web/daily/lounge/delete` (delete own/admin post)
-   * - How to enable:
-   *     Set `VITE_ENABLE_DAILY_LOUNGE=1` or change default to `true` here,
-   *     and replace the `sessionStorage` helpers (`readSavedPosts`,
-   *     `submitDraftMessage`, `toggleLike`, `handleDeleteLocalPost`) in
-   *     `src/pages/wiki/AllDaily.tsx` with calls to `/web/daily/lounge*`.
+   * 保留 `false` 只是为了把 `AllDaily.tsx` 里那段本地 sessionStorage 原型
+   * 代码隔离在不可达分支中；不提供环境变量覆盖，避免误开后让用户以为
+   * 留言能跨玩家同步。若将来真要做，需先定存储与频控/禁言/课题池校验方案，
+   * 再用真实接口替换本地 handler，而不是只翻这个开关。
    */
-  dailyLounge: readEnvFlag('VITE_ENABLE_DAILY_LOUNGE'),
+  dailyLounge: false,
 
   /**
-   * [HIDDEN — awaiting upstream backend API]
+   * [ENABLED — upstream `POST /account/msg/read` now exists]
    * Non-destructive "Mark all as read" action in the topbar notification
    * popover (`src/components/SiteHeader.tsx`).
    *
-   * - Upstream status: Upstream currently only exposes destructive
-   *   `POST /account/msg/delete` (available on `/talk/user/notify`), with no
-   *   non-destructive read-state API. Enabling without backend support would
-   *   only mask unread badges in local `localStorage`.
-   * - Required backend API:
-   *     - `POST /account/msg/read` (`{ all: 1 }` or `{ id }`)
-   * - How to enable:
-   *     Set `VITE_ENABLE_NOTIFY_MARK_ALL_READ=1` or change default to `true`
-   *     here, and call `POST /account/msg/read` inside `markAllRead` /
-   *     `markRead` in `src/components/SiteHeader.tsx`.
+   * - Backend supports `{ all: 1 }` and `{ id: 'plugin_N' | 'notify_N' }`
+   *   (the stable namespaced ids returned by `/talk/notify`), and only flips
+   *   `read` for the caller's own rows, keeping history intact.
+   * - `SiteHeader.tsx` calls it from `markAllRead` / `markRead`; the local
+   *   `readIds` set stays as instant UI feedback / offline fallback.
+   * - `VITE_ENABLE_NOTIFY_MARK_ALL_READ=1` is no longer required; flip this
+   *   default back to `false` to hide the control again.
    */
-  notifyMarkAllRead: readEnvFlag('VITE_ENABLE_NOTIFY_MARK_ALL_READ'),
+  notifyMarkAllRead: true,
+
+  /**
+   * [HIDDEN — awaiting upstream backend data]
+   * 谱面详情「物件」规格格（`/chart/:cid` 顶栏规格）。
+   *
+   * - Upstream status: `/community/chart/info` 暂无可信的 `noteCount`，
+   *   `temp_data_chart` / `run_data_chart` 都没有物件数；前端原有的「榜单判定
+   *   众数推算」只是猜测值，不应展示给终端用户，因此该规格格默认整体隐藏。
+   * - How to enable: 后端落库真实物件数并在 `/community/chart/info` 返回
+   *   `noteCount` 后，把默认值改为 `true`（或注入 `VITE_ENABLE_NOTE_COUNT=1`）。
+   *   仅在原生字段有效时显示，不再回退到推算。
+   */
+  noteCount: readEnvFlag('VITE_ENABLE_NOTE_COUNT'),
 
   /**
    * [HIDDEN — temporarily disabled UI theme mode]
