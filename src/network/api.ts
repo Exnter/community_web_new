@@ -187,7 +187,12 @@ const parseBizPack = (text: string): PackBase | undefined => {
 const expireSessionIfNeeded = (requiresAuth: boolean) => {
   if (!requiresAuth || typeof window === 'undefined') return
   const current = loadStoredSession()
-  if (!current || current.uid <= 1) return
+  // 关键接口以 -1000 拒绝游客态时，也走 SessionProvider 的「Please login」通知，
+  // 避免页面退化成普通业务报错或空白结果。
+  if (!current || current.uid <= 1) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    return
+  }
   if (loadStoredSession() !== current) return
   setSession(undefined)
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
@@ -200,7 +205,7 @@ const handleBizCode = (text: string, opts: { requiresAuth: boolean; allowBizErro
   if (!opts.allowBizError) {
     throw new BizError(
       pack.code,
-      pack.code === CODE_NOT_LOGIN ? 'Session expired, please sign in again' : pack.message,
+      pack.code === CODE_NOT_LOGIN ? 'Please login' : pack.message,
     )
   }
 }

@@ -290,10 +290,12 @@ export default function AllChart() {
     setPage(p)
   }
 
+  // 筛选接口要求登录态；后端返回 -1000 时统一提示登录，而不是普通加载失败。
+  const needLogin = error === 'Please login'
   const resultLabel = loading
     ? i18nT('Loading')
     : error
-      ? i18nT('Failed to load charts')
+      ? (needLogin ? i18nT('Please login') : i18nT('Failed to load charts'))
       : i18nT('{{count}} charts', { count: data.total })
 
   return (
@@ -475,11 +477,13 @@ export default function AllChart() {
         </div>
         <div className="g_memo" style={{ display: !loading && items.length === 0 ? 'block' : 'none' }}>
           <span className="g_round">{i18nT('No charts found')}</span>
-          {error && (
+          {error && (needLogin ? (
+            <a href={URLS.login} className="g_btn chart_retry">{i18nT('Please login')}</a>
+          ) : (
             <a href="#" className="g_btn chart_retry" onClick={(e) => { e.preventDefault(); reload() }}>
               {i18nT('Retry')}
             </a>
-          )}
+          ))}
         </div>
       </div>
     </Shell>

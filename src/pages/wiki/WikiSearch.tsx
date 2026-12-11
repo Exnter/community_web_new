@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Shell, DefaultSidebar } from '../../components/Layout'
+import { useSession } from '../../components/SessionProvider'
 import { useLoad } from '../../lib/useLoad'
 import { asArray, num } from '../../utils/data'
 import { LoadingBlock, Pager, JustifyRow } from '../../components/fragments'
@@ -36,10 +37,12 @@ export default function WikiSearch() {
   const [keyword, setKeyword] = useState<string>(initialKeyword)
   const [draft, setDraft] = useState<string>(initialKeyword)
   const [page, setPage] = useState<number>(1)
+  const { isLogin } = useSession()
 
   const { data, loading } = useLoad<SearchState>(
     async () => {
-      if (!keyword) return EMPTY_SEARCH
+      // 搜索接口要求登录态：游客直接显示登录入口，不发请求也不触发报错。
+      if (!keyword || !isLogin) return EMPTY_SEARCH
       const [r, w, p] = await Promise.all([
         fetchWikiSearch(keyword).catch(() => ({})),
         searchWiki({ keyword, from: (page - 1) * 20, limit: 20 }).catch(() => ({})),
@@ -54,7 +57,7 @@ export default function WikiSearch() {
         total: num(d.total, 1),
       }
     },
-    [keyword, page],
+    [keyword, page, isLogin],
     EMPTY_SEARCH,
   )
 
@@ -92,7 +95,15 @@ export default function WikiSearch() {
       css={['akari.css']}
       sidebar={<DefaultSidebar />}
     >
-      {hasResults || !keyword ? (
+      {!isLogin && keyword ? (
+        <>
+          <div className="g_title">Search:&nbsp;{keyword}</div>
+          <div className="g_cont wiki_cate">
+            <p className="search">{i18nT('Please login')}</p>
+            <a className="g_btn" href={URLS.login}>{i18nT('Please login')}</a>
+          </div>
+        </>
+      ) : hasResults || !keyword ? (
         <>
           <div className="g_title">Search:&nbsp;{keyword}</div>
           <div className="g_cont wiki_cate">
