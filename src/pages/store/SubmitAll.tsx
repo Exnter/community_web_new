@@ -1,115 +1,199 @@
-import { useState } from 'react'
-import { Shell } from '../../components/Layout'
-import { asArray, num } from '../../utils/data'
-import { EmptyBlock, LoadingBlock, Pager } from '../../components/fragments'
+import { useEffect, useState } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { staticUrl, URLS } from '../../lib/urls'
 import { fetchSubmissionPage } from '../../network/pageContent'
-import { coverUrl } from '../../utils/formatters'
-import { t as i18nT } from '../../i18n'
+import { coverUrl, modeLabel } from '../../utils/formatters'
+import { asArray, num } from '../../utils/data'
 import { payloadOf } from '../../utils/response'
+import { MODE_OPTIONS } from '../../utils/clarityText'
+import { vt } from '../../utils/v3Text'
+import ModeIcon from '../../components/ModeIcon'
 
 type SubmissionRow = {
   chart?: Record<string, any>
   status?: number | string | Record<string, any>
 }
 
-type SubmissionData = { items: SubmissionRow[]; total: number; page: number }
+type SubmissionData = { items: SubmissionRow[]; total: number }
 
 export default function SubmitAll() {
+  const { lang, t } = useI18n()
   const [page, setPage] = useState(1)
   const [mode, setMode] = useState(-1)
   const [status, setStatus] = useState(0)
 
-  const { data, loading, error } = useLoad<SubmissionData>(
+  useEffect(() => {
+    document.title = `${vt(lang, 'submitAll.title')} · Malody V`
+  }, [lang])
+
+  const { data, loading } = useLoad<SubmissionData>(
     async () => {
       const d = payloadOf(await fetchSubmissionPage(page))
       return {
         items: asArray<SubmissionRow>(d.items ?? d.list ?? d),
         total: Math.max(1, num(d.total, 1)),
-        page: num(d.page, page - 1),
       }
     },
-    [page, mode, status],
-    { items: [] as SubmissionRow[], total: 1, page: 0 },
+    [page],
+    { items: [] as SubmissionRow[], total: 1 },
   )
 
   const visible = data.items.filter((row) => {
-    const m: any = row.chart ?? row
+    const m: Record<string, any> = row.chart ?? row
     if (mode >= 0 && num(m.mode, -1) !== mode) return false
     if (status === 1 && num(row.status, 0) !== 1) return false
     return true
   })
-  const blanks = visible.length % 6 === 0 ? 0 : 6 - (visible.length % 6)
-
-  const pickMode = (v: number) => {
-    setMode(v)
-    setPage(1)
-  }
-  const pickStatus = (v: number) => {
-    setStatus(v)
-    setPage(1)
-  }
 
   return (
-    <Shell variant="two-col" title="Submission" css={['chartlist.css']}>
-      <div className="g_title">Submission</div>
-      <div className="g_cont">
-        <div id="option">
+    <PageShell>
+      <section className="page-head">
+        <div className="page-head-row">
           <div>
-            <span className="g_round">{i18nT('Mode')}</span>
-            <div className="g_select sel_mode" data-key="mode">
-              <span className={mode === -1 ? 'curr' : ''} data-id="-1" onClick={() => pickMode(-1)}>{i18nT('All')}</span>
-              {[0, 3, 4, 5, 6].map((m) => (
-                <span key={m} className={mode === m ? 'curr' : ''} data-id={m} onClick={() => pickMode(m)}>
-                  <img src={staticUrl(`img/mode/mode-${m}.png`)} alt="" />
-                </span>
-              ))}
-            </div>
-          </div>
-          <div>
-            <span className="g_round">{i18nT('Status')}</span>
-            <div className="g_select" data-key="status">
-              <span className={status === 0 ? 'curr' : ''} data-id="0" onClick={() => pickStatus(0)}>{i18nT('All')}</span>
-              <span className={status === 1 ? 'curr' : ''} data-id="1" onClick={() => pickStatus(1)}>{i18nT('Submitted')}</span>
-            </div>
+            <h1>{vt(lang, 'submitAll.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'submitAll.sub')}</p>
           </div>
         </div>
-        {loading && <LoadingBlock />}
-        {!loading && error && visible.length === 0 && <EmptyBlock />}
-        {visible.length > 0 ? (
-          <div id="maps">
-            {visible.map((row, idx) => {
-              const m: any = row.chart ?? row
-              const cid = m.id ?? m.cid ?? idx
-              const cover = m.cover ?? m.song?.cover_url ?? m.song?.cover ?? ''
-              return (
-                <div className="g_map" key={cid}>
-                  <a className="link" href={URLS.chartPage(cid)} target="_blank" rel="noreferrer">
-                    {cover
-                      ? <div className="cover g_cover" style={{ backgroundImage: `url(${coverUrl(String(cover))})` }}></div>
-                      : <div className="cover"></div>}
-                    <img className="mode" src={staticUrl(`img/mode/mode-${num(m.mode, 0)}.png`)} alt="" />
-                    <div className="meta">
-                      <p className="title textfix">{String(m.title ?? m.song?.title ?? '')}</p>
-                      <p className="version textfix">{String(m.version ?? m.display_version ?? '')}</p>
-                    </div>
-                  </a>
-                </div>
-              )
-            })}
-            {Array.from({ length: blanks }, (_, i) => (
-              <div className="g_map justfyHold" key={`blank-${i}`}></div>
+
+        <div className="v3-toolbar">
+          <div className="v3-chip-row">
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={mode === -1}
+              onClick={() => {
+                setMode(-1)
+                setPage(1)
+              }}
+            >
+              {t('All')}
+            </button>
+            {MODE_OPTIONS.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                className="chip"
+                aria-pressed={mode === m.value}
+                onClick={() => {
+                  setMode(m.value)
+                  setPage(1)
+                }}
+              >
+                <ModeIcon mode={m.value} size={14} />
+                {t(m.key)}
+              </button>
             ))}
-            <span className="justfix"></span>
+          </div>
+
+          <div className="v3-chip-row">
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={status === 0}
+              onClick={() => {
+                setStatus(0)
+                setPage(1)
+              }}
+            >
+              {t('All')}
+            </button>
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={status === 1}
+              onClick={() => {
+                setStatus(1)
+                setPage(1)
+              }}
+            >
+              {t('Submitted')}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block">
+        {loading ? (
+          <div className="v3-daily-grid" aria-busy="true">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="v3-daily-card">
+                <div className="skel-block" style={{ inlineSize: 72, blockSize: 72, borderRadius: 12 }} />
+                <div className="v3-daily-body">
+                  <div className="skel-block" style={{ inlineSize: '65%', blockSize: 15 }} />
+                  <div className="skel-block" style={{ inlineSize: '42%', blockSize: 12 }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="empty-state">
+            <p>{vt(lang, 'submitAll.empty')}</p>
           </div>
         ) : (
-          <div className="g_memo" style={{ display: !loading && visible.length === 0 ? 'block' : 'none' }}>
-            <span className="g_round">{i18nT('No more charts')}</span>
+          <div className="v3-daily-grid">
+            {visible.map((row, idx) => {
+              const m: Record<string, any> = row.chart ?? row
+              const cid = num(m.id ?? m.cid, 0)
+              const modeId = num(m.mode, 0)
+              const cover = String(m.cover ?? m.song?.cover_url ?? m.song?.cover ?? '')
+              const title = String(m.title ?? m.song?.title ?? `Chart #${cid}`)
+              const version = String(m.version ?? m.display_version ?? '')
+
+              return (
+                <article className="v3-daily-card" key={`${cid}-${idx}`}>
+                  <Link href={cid > 0 ? `/chart/${cid}` : '#'}>
+                    <img
+                      className="v3-daily-cover"
+                      src={coverUrl(cover)}
+                      alt={title}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                  </Link>
+                  <div className="v3-daily-body">
+                    <Link href={cid > 0 ? `/chart/${cid}` : '#'} className="v3-daily-title">
+                      {title}
+                    </Link>
+                    <div className="v3-daily-meta">
+                      <span className="pill-tag">
+                        <ModeIcon mode={modeId} size={12} />
+                        {modeLabel(modeId)}
+                      </span>
+                      {version && <span>{version}</span>}
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
           </div>
         )}
-        <Pager page={page} total={data.total} onChange={(p) => { setPage(p) }} />
-      </div>
-    </Shell>
+
+        {data.total > 1 && !loading && (
+          <div className="v3-pager">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              {vt(lang, 'talk.inbox.prev')}
+            </button>
+            <span className="v3-pager-info num">
+              {page} / {data.total}
+            </span>
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page >= data.total}
+              onClick={() => setPage((p) => Math.min(data.total, p + 1))}
+            >
+              {vt(lang, 'talk.inbox.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

@@ -1,15 +1,31 @@
-import { Shell } from '../../components/Layout'
+import { useEffect } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import { useI18n } from '../../i18n'
+import { vt } from '../../utils/v3Text'
 
-export default function Error403({ reason = 0 }: { reason?: number }) {
-  const text = reason === 2
-    ? 'You are not the owner of the page'
-    : "You don't have permission for the page, ask admin for help"
+export default function Error403() {
+  const { lang } = useI18n()
+
+  useEffect(() => {
+    document.title = `403 · Malody V`
+  }, [])
 
   return (
-    <Shell variant="wide" css={['akari.css']}>
-      <div className="g_cont2 g_rblock" style={{ padding: 10 }}>
-        <p>{text}</p>
+    <PageShell>
+      <div className="v3-status-wrap">
+        <span className="v3-status-code">403</span>
+        <h1>{vt(lang, 'error.403.title')}</h1>
+        <p>{vt(lang, 'error.403.desc')}</p>
+        <div className="v3-status-actions">
+          <Link href="/accounts/login" className="btn-ink btn-sm">
+            {vt(lang, 'activate.goLogin')}
+          </Link>
+          <Link href="/" className="btn-white btn-sm">
+            {vt(lang, 'error.goHome')}
+          </Link>
+        </div>
       </div>
-    </Shell>
+    </PageShell>
   )
 }

@@ -1,22 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Shell, DefaultSidebar } from '../../components/Layout'
-import { LinkPager } from '../../components/LinkPager'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { asArray, num } from '../../utils/data'
-import { LoadingBlock, EmptyBlock, JustifyRow } from '../../components/fragments'
-import { URLS } from '../../lib/urls'
 import { fetchSpecialList } from '../../network/pageWeb'
-import { t as i18nT } from '../../i18n'
+import { asArray, num } from '../../utils/data'
+import { vt } from '../../utils/v3Text'
 
 type SpecialItem = { id: number | string; name?: string }
 type Model = { items: SpecialItem[]; total: number }
 const FALLBACK: Model = { items: [], total: 1 }
 
 export default function SpecialList() {
-  const { name = 'cate' } = useParams()
+  const { lang } = useI18n()
+  const { name: rawName = 'cate' } = useParams()
+  const name: 'cate' | 'tmpl' = rawName === 'tmpl' ? 'tmpl' : 'cate'
   const isTmpl = name === 'tmpl'
   const [page, setPage] = useState(1)
+
+  useEffect(() => {
+    document.title = `${vt(lang, isTmpl ? 'tmpl.title' : 'cate.title')} · Malody V`
+  }, [lang, isTmpl])
 
   const { data, loading } = useLoad<Model>(
     async () => {
@@ -24,7 +30,7 @@ export default function SpecialList() {
       const p: any = resp?.data ?? resp
       return {
         items: asArray<SpecialItem>(p?.items ?? p?.list ?? p),
-        total: num(p?.total, 1),
+        total: Math.max(1, num(p?.total, 1)),
       }
     },
     [name, page],
@@ -32,42 +38,71 @@ export default function SpecialList() {
   )
 
   const items = data.items ?? []
-  const total = data.total || 1
-
-  const goPage = (p: number) => {
-    if (p < 1 || p > total) return
-    setPage(p)
-  }
-
-  const base = isTmpl ? `/page/special/${name}` : URLS.allCate
+  const total = Math.max(1, data.total || 1)
 
   return (
-    <Shell
-      variant="two-col"
-      title={isTmpl ? 'Templates' : i18nT('Category')}
-      css={['akari.css']}
-      sidebar={<DefaultSidebar />}
-    >
-      <div className="g_title">{isTmpl ? i18nT('Template') : i18nT('Category')}</div>
-      <div className="g_cont">
-        <div className="wiki_cate">
-          <JustifyRow>
-            {items.map((it) => (
-              <a
-                key={it.id}
-                className="textfix"
-                href={isTmpl ? `/page/tmpl/${it.id}` : URLS.cate(it.id)}
-              >
-                {it.name}
-              </a>
-            ))}
-            <span className="justfix"></span>
-          </JustifyRow>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/wiki/2147" fallbackLabel="Wiki" />
         </div>
-        {loading && <LoadingBlock />}
-        {!loading && items.length === 0 && <EmptyBlock />}
-        <LinkPager base={base} page={page} total={total} onChange={goPage} />
-      </div>
-    </Shell>
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, isTmpl ? 'tmpl.title' : 'cate.title')}</h1>
+            <p className="page-head-sub">{vt(lang, isTmpl ? 'tmpl.sub' : 'cate.sub')}</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block">
+        {loading ? (
+          <div className="v3-cate-cloud" aria-busy="true">
+            {Array.from({ length: 14 }).map((_, i) => (
+              <div key={i} className="skel-block" style={{ inlineSize: 96, blockSize: 32, borderRadius: 999 }} />
+            ))}
+          </div>
+        ) : items.length === 0 ? (
+          <div className="empty-state">
+            <p>{vt(lang, 'cate.empty')}</p>
+          </div>
+        ) : (
+          <div className="v3-cate-cloud">
+            {items.map((it) => (
+              <Link
+                key={it.id}
+                href={isTmpl ? `/page/tmpl/${it.id}` : `/page/cate/${it.id}`}
+                className="v3-cate-pill"
+              >
+                {it.name || `#${it.id}`}
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {total > 1 && !loading && (
+          <div className="v3-pager">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              {vt(lang, 'talk.inbox.prev')}
+            </button>
+            <span className="v3-pager-info num">
+              {page} / {total}
+            </span>
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page >= total}
+              onClick={() => setPage((p) => Math.min(total, p + 1))}
+            >
+              {vt(lang, 'talk.inbox.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

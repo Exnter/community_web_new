@@ -1,17 +1,31 @@
-import { Fragment, useEffect, useState } from 'react'
-import { Shell } from '../../components/Layout'
+import { useEffect, useState, type FormEvent } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { useRouter } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
+import {
+  fetchSongInfo,
+  fetchChartInfo,
+  saveSongInfo,
+  saveChartInfo,
+  promoteChart,
+} from '../../network/api'
 import { asArray, num } from '../../utils/data'
-import { LoadingBlock } from '../../components/fragments'
-import { showNotify } from '../../lib/notify'
-import { fetchSongInfo, fetchChartInfo, saveSongInfo, saveChartInfo, promoteChart } from '../../network/api'
-import { t as i18nT } from '../../i18n'
-import { PROMOTE_FALLBACK_KEY, hasUnsavedPromoteMeta, promoteErrorKey, promotePrecheckKey } from './promoteMessages'
-
+import { vt } from '../../utils/v3Text'
+import {
+  PROMOTE_FALLBACK_KEY,
+  hasUnsavedPromoteMeta,
+  promoteErrorKey,
+  promotePrecheckKey,
+} from './promoteMessages'
 
 const query = (k: string): string => new URLSearchParams(window.location.search).get(k) ?? ''
-
-const isTrue = (v: unknown): boolean => v === true || v === 1 || String(v).toLowerCase() === 'true'
+const isTrue = (v: unknown): boolean =>
+  v === true || v === 1 || String(v).toLowerCase() === 'true'
 
 type TagOption = { id?: number | string; name?: string; type?: number }
 type MetaState = {
@@ -23,66 +37,91 @@ type MetaState = {
 const EMPTY_META: MetaState = { info: {}, tags: [], selected: [], pm: 12000 }
 
 const MODE_OPTIONS: { value: number; label: string }[] = [
-  { value: 0, label: 'Key' }, { value: 3, label: 'Catch' }, { value: 4, label: 'Pad' },
-  { value: 5, label: 'Taiko' }, { value: 6, label: 'Ring' }, { value: 7, label: 'Slide' },
-  { value: 8, label: 'Live' }, { value: 9, label: 'Cube' },
+  { value: 0, label: 'Key' },
+  { value: 3, label: 'Catch' },
+  { value: 4, label: 'Pad' },
+  { value: 5, label: 'Taiko' },
+  { value: 6, label: 'Ring' },
+  { value: 7, label: 'Slide' },
+  { value: 8, label: 'Live' },
+  { value: 9, label: 'Cube' },
 ]
 
 export default function WikiMeta() {
+  const { lang, t } = useI18n()
+  const { isLoggedIn } = useAuth()
+  const { navigate } = useRouter()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
+
   const key = query('key')
   const metaType = key.startsWith('chart') ? 'chart' : 'song'
-  const idMatch = key.match(/(\d+)/)
-  const id = idMatch ? Number(idMatch[1]) : 0
+  const idMatch = key.match(/^([a-z]+)_(\d+)$/i) ?? key.match(/^(\d+)$/)
+  const id = idMatch ? Number(idMatch[idMatch.length - 1]) : 0
+  const hasValidId = Number.isSafeInteger(id) && id > 0
+
+  useEffect(() => {
+    document.title = `${vt(lang, 'wikiMeta.title')} · Malody V`
+  }, [lang])
 
   const { data, loading } = useLoad<MetaState>(
     async () => {
-      const resp: any = metaType === 'song'
-        ? await fetchSongInfo({ sid: id, meta: 1 }).catch(() => ({}))
-        : await fetchChartInfo({ cid: id, meta: 1 }).catch(() => ({}))
+      if (!hasValidId) return EMPTY_META
+      const resp: any =
+        metaType === 'song'
+          ? await fetchSongInfo({ sid: id, meta: 1 }).catch(() => ({}))
+          : await fetchChartInfo({ cid: id, meta: 1 }).catch(() => ({}))
       const info: Record<string, any> = (resp ?? {}) as Record<string, any>
       const tags: TagOption[] = asArray<TagOption>(info.tagOptions ?? resp?.tagOptions)
-      const selected: (number | string)[] = asArray<any>(info.tags ?? []).map((t: any) => (
-        typeof t === 'object' && t !== null ? (t.id ?? t) : t
-      ))
+      const selected: (number | string)[] = asArray<any>(info.tags ?? []).map((item: any) =>
+        typeof item === 'object' && item !== null ? (item.id ?? item) : item,
+      )
       return { info, tags, selected, pm: num(resp?.pm, 12000) }
     },
-    [key, metaType],
+    [key, metaType, hasValidId],
     EMPTY_META,
   )
 
   const [form, setForm] = useState<Record<string, string>>({})
   const [currTags, setCurrTags] = useState<(number | string)[]>([])
+  const [saving, setSaving] = useState(false)
 
-  const isAss = Boolean(data.info.isAss)
-  const isPub = Boolean(data.info.isPub)
-  const isSelf = Boolean(data.info.isSelf)
-  const canHide = Boolean(data.info.canHide)
+  const isAss = isLoggedIn && Boolean(data.info.isAss)
+  const isPub = isLoggedIn && Boolean(data.info.isPub)
+  const isSelf = isLoggedIn && Boolean(data.info.isSelf)
+  const canHide = isLoggedIn && Boolean(data.info.canHide)
   const chartType = num(form.type, 0)
 
   useEffect(() => {
     const f: Record<string, string> = {}
-    Object.entries(data.info).forEach(([k, v]) => { f[k] = v === undefined || v === null ? '' : String(v) })
+    Object.entries(data.info).forEach(([k, v]) => {
+      f[k] = v === undefined || v === null ? '' : String(v)
+    })
     f.free = String(num(data.info.free ?? data.info.freeStyle, 0))
     f.hide = isTrue(data.info.hide) ? 'True' : 'False'
     setForm(f)
   }, [data.info])
+
   useEffect(() => setCurrTags(data.selected), [data.selected])
 
-  const setField = (k: string, v: string): void => setForm((prev) => ({ ...prev, [k]: v }))
-  const toggleTag = (tid: number | string): void => {
+  const setField = (k: string, v: string) => setForm((prev) => ({ ...prev, [k]: v }))
+  const toggleTag = (tid: number | string) => {
     setCurrTags((prev) => (prev.includes(tid) ? prev.filter((x) => x !== tid) : [...prev, tid]))
   }
 
-  const onSave = async (): Promise<void> => {
-    const must: string[] = metaType === 'song'
-      ? ['title', 'artist', 'length', 'bpm']
-      : ['version']
+  const backHref = metaType === 'song' ? `/song/${id}` : `/chart/${id}`
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault()
+    if (saving) return
+    const must = metaType === 'song' ? ['title', 'artist', 'length', 'bpm'] : ['version']
     for (const m of must) {
-      if (!form[m] || !form[m].trim()) {
-        showNotify(`${m} is empty`, 'err')
+      if (!form[m]?.trim()) {
+        toast(`${m} is required`, 'error')
         return
       }
     }
+    setSaving(true)
     try {
       if (metaType === 'song') {
         await saveSongInfo({
@@ -93,7 +132,10 @@ export default function WikiMeta() {
           bpm: num(form.bpm, 0),
           titleOrg: form.titleOrg,
           artistOrg: form.artistOrg,
-          tags: data.tags.length > 0 ? currTags.map((t) => Number(t)).filter((n) => Number.isFinite(n)) : undefined,
+          tags:
+            data.tags.length > 0
+              ? currTags.map((x) => Number(x)).filter((n) => Number.isFinite(n))
+              : undefined,
         })
       } else {
         const payload: Parameters<typeof saveChartInfo>[0] = {
@@ -104,7 +146,10 @@ export default function WikiMeta() {
           mode: num(form.mode, 0),
           free: num(form.free, 0),
           offset: num(form.offset, 0),
-          tags: data.tags.length > 0 ? currTags.map((t) => Number(t)).filter((n) => Number.isFinite(n)) : undefined,
+          tags:
+            data.tags.length > 0
+              ? currTags.map((x) => Number(x)).filter((n) => Number.isFinite(n))
+              : undefined,
         }
         if (canHide) {
           payload.creator = num(form.uid, 0)
@@ -113,20 +158,17 @@ export default function WikiMeta() {
         if (isAss) payload.type = num(form.type, 0)
         await saveChartInfo(payload)
       }
-      window.history.back()
+      toast(vt(lang, 'talk.thread.saved'), 'success')
+      navigate(backHref)
     } catch {
-      showNotify(i18nT('Failed to save, please try again later.'), 'err')
+      toast(t('Failed to save, please try again later.'), 'error')
+    } finally {
+      setSaving(false)
     }
   }
 
-  const onCancel = (): void => {
-    window.history.back()
-  }
-
-  const onPromote = async (): Promise<void> => {
+  const handlePromote = async () => {
     const price = num(form.mode, 0) === 0 ? 12000 : 6000
-    // 推广只读数据库、不读表单：本页改动过的时长/等级/版本名必须先保存。
-    // 接口数据未就绪时跳过本地预检，由服务端兜底。
     if (num(data.info.cid, 0) > 0) {
       const precheck = promotePrecheckKey({
         length: num(form.length, 0),
@@ -135,119 +177,186 @@ export default function WikiMeta() {
         hasUnsavedMeta: hasUnsavedPromoteMeta(form, data.info),
       })
       if (precheck) {
-        showNotify(i18nT(precheck), 'err')
+        toast(t(precheck), 'error')
         return
       }
     }
-    if (!window.confirm(`Pay ${price} gold for the promotion?`)) return
+    const ok = await confirm({
+      title: vt(lang, 'chart.action.promoteConfirmTitle'),
+      message: `Pay ${price.toLocaleString()} Gold to promote this chart?`,
+      confirmLabel: t('Confirm'),
+    })
+    if (!ok) return
     try {
       const resp = await promoteChart({ cid: id })
-      const key = promoteErrorKey(resp?.code)
-      if (key) {
-        showNotify(i18nT(key, key === 'Not enough gold for promotion' ? { price } : undefined), 'err')
+      const errKey = promoteErrorKey(resp?.code)
+      if (errKey) {
+        toast(t(errKey, errKey === 'Not enough gold for promotion' ? { price } : undefined), 'error')
         return
       }
-      showNotify('Success', 'succ')
+      toast(vt(lang, 'chart.action.promoteOk'), 'success')
     } catch {
-      showNotify(i18nT(PROMOTE_FALLBACK_KEY), 'err')
+      toast(t(PROMOTE_FALLBACK_KEY), 'error')
     }
   }
 
-  const tagArea = (
-    <h2 className="tagh2">
-      <label>Tags</label>
-      <div className="tag_area g_select">
-        {data.tags.map((t, i) => {
-          const prevType = i > 0 ? data.tags[i - 1].type : undefined
-          const sep = t.type !== undefined && prevType !== undefined && t.type !== prevType
-          return (
-            <Fragment key={i}>
-              {sep && <em></em>}
-              <span
-                data-id={t.id ?? 0}
-                className={currTags.includes(t.id ?? 0) ? 'curr' : ''}
-                onClick={() => toggleTag(t.id ?? 0)}
-              >{t.name ?? ''}</span>
-            </Fragment>
-          )
-        })}
-      </div>
-    </h2>
-  )
-
-  const songTemp = (
-    <div className="temp" data-type="song" data-id={id}>
-      <h2><label>{i18nT('Title')}</label><input type="text" className="must" name="title" data-limit={255} placeholder="romanized title" style={{ width: 400 }} value={form.title ?? ''} onChange={(e) => setField('title', e.target.value)} /></h2>
-      <h2><label>{i18nT('Original Title')}</label><input type="text" name="titleOrg" data-limit={255} placeholder="title in original language" style={{ width: 400 }} value={form.titleOrg ?? ''} onChange={(e) => setField('titleOrg', e.target.value)} /></h2>
-      <h2><label>{i18nT('Artist')}</label><input type="text" className="must" name="artist" data-limit={255} placeholder="romanized artist name" style={{ width: 400 }} value={form.artist ?? ''} onChange={(e) => setField('artist', e.target.value)} /></h2>
-      <h2><label>{i18nT('Original Artist')}</label><input type="text" name="artistOrg" data-limit={255} placeholder="artist name in original language" style={{ width: 400 }} value={form.artistOrg ?? ''} onChange={(e) => setField('artistOrg', e.target.value)} /></h2>
-      <h2><label>{i18nT('Length')}</label><input type="text" className="number must" name="length" placeholder="in second" value={form.length ?? ''} onChange={(e) => setField('length', e.target.value)} /></h2>
-      <h2><label>{i18nT('BPM')}</label><input type="text" className="number must" name="bpm" value={form.bpm ?? ''} onChange={(e) => setField('bpm', e.target.value)} /></h2>
-      {tagArea}
-    </div>
-  )
-
-  const chartTemp = (
-    <div className="temp" data-type="chart" data-id={id}>
-      <h2><label>{i18nT('Version')}</label><input type="text" name="version" value={form.version ?? ''} onChange={(e) => setField('version', e.target.value)} /></h2>
-      <h2><label>{i18nT('Creator')}</label><input type="text" name="creator" value={form.uid ?? ''} disabled={!canHide} onChange={(e) => setField('uid', e.target.value)} /></h2>
-      <h2><label>{i18nT('Chart Length')}</label><input type="text" name="length" title="in second" value={form.length ?? ''} onChange={(e) => setField('length', e.target.value)} /></h2>
-      <h2><label>{i18nT('Level')}</label><input type="text" name="level" title="1-30" value={form.level ?? ''} onChange={(e) => setField('level', e.target.value)} /></h2>
-      <h2><label>{i18nT('Mode')}</label>
-        <select name="mode" value={form.mode ?? '0'} onChange={(e) => setField('mode', e.target.value)}>
-          {MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </h2>
-      <h2><label>Free Style</label>
-        <select name="free" value={form.free ?? '0'} onChange={(e) => setField('free', e.target.value)}>
-          <option value="0">None</option>
-          <option value="1">RM Style</option>
-        </select>
-      </h2>
-      {isAss && (
-        <h2><label>{i18nT('Status')}</label>
-          <select name="type" value={form.type ?? '0'} onChange={(e) => setField('type', e.target.value)}>
-            <option value="0">Alpha - Work in progress</option>
-            <option value="1">Beta - Ready for test</option>
-            {(isPub || chartType === 2) && <option value="2" disabled={!isPub}>Stable - Done</option>}
-          </select>
-        </h2>
-      )}
-      {canHide && (
-        <h2><label>Hide</label>
-          <select name="hide" value={form.hide ?? 'False'} onChange={(e) => setField('hide', e.target.value)}>
-            <option value="False">No</option>
-            <option value="True">Yes</option>
-          </select>
-        </h2>
-      )}
-      <h2><label>Offset</label><input type="text" name="offset" title="audio offset" value={form.offset ?? ''} onChange={(e) => setField('offset', e.target.value)} /></h2>
-      <h2><label>{i18nT('Checksum')}</label><input type="text" className="disable" style={{ width: 400 }} name="checksum" disabled value={form.checksum ?? ''} /></h2>
-      {isSelf && chartType !== 2 && (
-        <h2><label>{i18nT('Promotion')}</label><div className="g_btn btn" data-type="pm" onClick={() => { void onPromote() }}>{i18nT('Promote now')}</div></h2>
-      )}
-      {tagArea}
-    </div>
-  )
-
   return (
-    <Shell variant="wide" title="Edit meta" css={['wiki_edit.css', 'tmpl.css']}>
-      <div className="g_cont2 g_rblock" data-type={metaType} data-id={id}>
-        {metaType === 'song' ? songTemp : chartTemp}
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback={backHref} fallbackLabel={vt(lang, 'wikiChange.backPage')} />
+        </div>
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'wikiMeta.title')}</h1>
+            {(data.info.title || data.info.version) && (
+              <p className="page-head-sub">
+                {String(data.info.title ?? data.info.version ?? '')}
+              </p>
+            )}
+          </div>
+          {metaType === 'chart' && isSelf && chartType !== 2 && (
+            <button type="button" className="btn-white btn-sm" onClick={() => void handlePromote()}>
+              {t('Promote now')}
+            </button>
+          )}
+        </div>
+      </section>
 
-        <div className="button">
-          <div className="g_btn btn" data-type="save" onClick={() => { void onSave() }}>{i18nT('Save')}</div>
-          <a href="#" className="btn" data-type="cancel" onClick={(e) => { e.preventDefault(); onCancel() }}>{i18nT('Cancel')}</a>
-        </div>
-        <div className="g_tip">
-          <span>{i18nT('Saving...')}</span>
-          <span className="err">{i18nT('Failed to save, please try again later.')}</span>
-          <span className="err">{i18nT('Please check the information field.')}<em></em></span>
-          <span className="err">{i18nT('Please check the category, read category guide if need help.')}</span>
-          <span className="err">{i18nT('You are not permitted to edit this page.')}</span>
-        </div>
-        {loading && <LoadingBlock />}
-      </div>
-    </Shell>
+      <section className="section-block">
+        <form className="v3-editor-sheet" onSubmit={handleSave}>
+          {metaType === 'song' ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+              <div className="v3-field">
+                <label>{t('Title')}</label>
+                <input className="v3-input" value={form.title ?? ''} onChange={(e) => setField('title', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Original Title')}</label>
+                <input className="v3-input" value={form.titleOrg ?? ''} onChange={(e) => setField('titleOrg', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Artist')}</label>
+                <input className="v3-input" value={form.artist ?? ''} onChange={(e) => setField('artist', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Original Artist')}</label>
+                <input className="v3-input" value={form.artistOrg ?? ''} onChange={(e) => setField('artistOrg', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Length')} (s)</label>
+                <input className="v3-input num" value={form.length ?? ''} onChange={(e) => setField('length', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('BPM')}</label>
+                <input className="v3-input num" value={form.bpm ?? ''} onChange={(e) => setField('bpm', e.target.value)} />
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+              <div className="v3-field">
+                <label>{t('Version')}</label>
+                <input className="v3-input" value={form.version ?? ''} onChange={(e) => setField('version', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Creator')} (UID)</label>
+                <input className="v3-input num" disabled={!canHide} value={form.uid ?? ''} onChange={(e) => setField('uid', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Chart Length')} (s)</label>
+                <input className="v3-input num" value={form.length ?? ''} onChange={(e) => setField('length', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('chart.edit.field.level')}</label>
+                <input className="v3-input num" value={form.level ?? ''} onChange={(e) => setField('level', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Mode')}</label>
+                <select className="v3-input" value={form.mode ?? '0'} onChange={(e) => setField('mode', e.target.value)}>
+                  {MODE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="v3-field">
+                <label>Free Style</label>
+                <select className="v3-input" value={form.free ?? '0'} onChange={(e) => setField('free', e.target.value)}>
+                  <option value="0">None</option>
+                  <option value="1">RM Style</option>
+                </select>
+              </div>
+              {isAss && (
+                <div className="v3-field">
+                  <label>{t('Status')}</label>
+                  <select className="v3-input" value={form.type ?? '0'} onChange={(e) => setField('type', e.target.value)}>
+                    <option value="0">Alpha</option>
+                    <option value="1">Beta</option>
+                    {(isPub || chartType === 2) && (
+                      <option value="2" disabled={!isPub}>
+                        Stable
+                      </option>
+                    )}
+                  </select>
+                </div>
+              )}
+              {canHide && (
+                <div className="v3-field">
+                  <label>Hide</label>
+                  <select className="v3-input" value={form.hide ?? 'False'} onChange={(e) => setField('hide', e.target.value)}>
+                    <option value="False">No</option>
+                    <option value="True">Yes</option>
+                  </select>
+                </div>
+              )}
+              <div className="v3-field">
+                <label>Offset</label>
+                <input className="v3-input num" value={form.offset ?? ''} onChange={(e) => setField('offset', e.target.value)} />
+              </div>
+              <div className="v3-field">
+                <label>{t('Checksum')}</label>
+                <input className="v3-input mono" disabled value={form.checksum ?? ''} />
+              </div>
+            </div>
+          )}
+
+          {data.tags.length > 0 && (
+            <div className="v3-field">
+              <label>Tags</label>
+              <div className="v3-chip-row">
+                {data.tags.map((tag, i) => {
+                  const tid = tag.id ?? 0
+                  return (
+                    <button
+                      key={`${tid}-${i}`}
+                      type="button"
+                      className="chip"
+                      aria-pressed={currTags.includes(tid)}
+                      onClick={() => toggleTag(tid)}
+                    >
+                      {tag.name ?? ''}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 10, paddingBlockStart: 6 }}>
+            <button type="submit" className="btn-ink" disabled={saving || loading}>
+              {t('Save')}
+            </button>
+            <BackLink
+              fallback={backHref}
+              fallbackLabel={t('Cancel')}
+              fixedLabel={t('Cancel')}
+              hideArrow
+              className="btn-white"
+            />
+          </div>
+        </form>
+      </section>
+    </PageShell>
   )
 }

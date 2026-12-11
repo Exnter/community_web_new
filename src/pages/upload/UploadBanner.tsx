@@ -1,75 +1,156 @@
-import { useRef, useState } from 'react'
-import { Shell } from '../../components/Layout'
+import { useEffect, useRef, useState } from 'react'
+import { PageShell } from '../../components/PageShell'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import UploadProgress from '../../components/UploadProgress'
 import { num } from '../../utils/data'
 import { useLoad } from '../../lib/useLoad'
-import { showNotify } from '../../lib/notify'
 import { deleteBanner } from '../../network/pageContent'
+import { sanitizeExternalUrl } from '../../utils/security'
 import { onUpyunSubmit } from './upyunSubmit'
-import { t as i18nT } from '../../i18n'
 import type { Rec } from '../../utils/response'
-import { EMPTY_UPLOAD, IMG_HOST, fileChangeHandler, loadUploadPage, signFieldsOf } from './uploadCommon'
+import { vt } from '../../utils/v3Text'
+import {
+  EMPTY_UPLOAD,
+  IMG_HOST,
+  fileChangeHandler,
+  loadUploadPage,
+  signFieldsOf,
+} from './uploadCommon'
 
 export default function UploadBanner() {
+  const { lang, t } = useI18n()
+  const { isLoggedIn } = useAuth()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
   const [file, setFile] = useState<File | null>(null)
   const [deleted, setDeleted] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
-  const { data } = useLoad<Rec>(() => loadUploadPage('banner'), [], EMPTY_UPLOAD)
+  useEffect(() => {
+    document.title = `${vt(lang, 'upload.title.banner')} · Malody V`
+  }, [lang])
 
-  const toUidRaw = data.to_uid ?? ''
-  const toUid = String(toUidRaw)
-  const banner = deleted ? '' : String(data.banner ?? '')
+  const { data } = useLoad<Rec>(
+    () => (isLoggedIn ? loadUploadPage('banner') : Promise.resolve(EMPTY_UPLOAD)),
+    [isLoggedIn],
+    EMPTY_UPLOAD,
+  )
+
+  const toUid = String(data.to_uid ?? '')
+  const rawBanner = deleted ? '' : String(data.banner ?? '')
+  const banner = rawBanner ? (sanitizeExternalUrl(rawBanner, { allowProtocolRelative: true }) ?? '') : ''
   const { policy, signature } = signFieldsOf(data)
   const onFile = fileChangeHandler(setFile)
 
-  const onDelete = async () => {
+  const handleDelete = async () => {
+    if (!isLoggedIn) return
+    const ok = await confirm({
+      title: t('Delete'),
+      message: 'Remove your custom profile banner?',
+      confirmLabel: t('Delete'),
+      danger: true,
+    })
+    if (!ok) return
     try {
       await deleteBanner()
       setDeleted(true)
+      toast('Banner removed', 'success')
     } catch {
-      showNotify('Delete failed', 'err')
+      toast('Delete failed', 'error')
     }
   }
 
   return (
-    <Shell variant="two-col" title={i18nT('Change Banner')} css={['upload.css']}>
-      <div className="g_title">{i18nT('Change Banner')}</div>
-      <div className="g_cont">
-        <div className="g_actbar">
-          <a href="/accounts/config/profile" className="g_btn">{i18nT('Cancel')}</a>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink
+            fallback="/accounts/config/profile"
+            fallbackLabel={t('Cancel')}
+            fixedLabel={t('Cancel')}
+          />
         </div>
-        {toUidRaw ? <h1><label></label>Current user: {toUid}</h1> : null}
-        {banner ? (
-          <h1><label htmlFor="">{i18nT('Current')}</label><img src={banner} alt="" /></h1>
-        ) : (
-          <h1><label htmlFor="">{i18nT('Current')}</label><span>No banner</span></h1>
-        )}
-        <form
-          ref={formRef}
-          action={IMG_HOST}
-          method="post"
-          encType="multipart/form-data"
-          onSubmit={(e) => onUpyunSubmit(e, {
-            form: formRef.current, file,
-            signParams: { type: 1, uid: num(toUid, 0) },
-            defaultHost: IMG_HOST,
-            onProgress: setProgress,
-          })}
-        >
-          <h1><label htmlFor="file">{i18nT('New image')}</label><input type="file" name="file" accept="image/png, image/jpeg" onChange={onFile} /></h1>
-          <input name="policy" type="hidden" value={policy} readOnly />
-          <input name="signature" type="hidden" value={signature} readOnly />
-          <UploadProgress percent={progress} />
-          <p className="line">
-            <input type="submit" className="g_btn btn" value={i18nT('Save')} disabled={progress !== null} />
-            {banner && (
-              <a href="#" id="J_del" onClick={(e) => { e.preventDefault(); void onDelete() }}>{i18nT('Delete')}</a>
-            )}
-          </p>
-        </form>
-      </div>
-    </Shell>
+        <h1>{vt(lang, 'upload.title.banner')}</h1>
+        <p className="page-head-sub">{vt(lang, 'upload.sub')}</p>
+      </section>
+
+      <section className="section-block">
+        <div className="v3-editor-sheet" style={{ maxInlineSize: 680 }}>
+          {banner ? (
+            <img
+              src={banner}
+              alt="Current banner"
+              style={{ inlineSize: '100%', maxBlockSize: 200, objectFit: 'cover', borderRadius: 16 }}
+            />
+          ) : (
+            <div
+              style={{
+                padding: '28px 16px',
+                borderRadius: 16,
+                background: 'var(--surface-soft)',
+                textAlign: 'center',
+                color: 'var(--ink-400)',
+                fontSize: 13,
+              }}
+            >
+              No banner configured
+            </div>
+          )}
+
+          <form
+            ref={formRef}
+            action={IMG_HOST}
+            method="post"
+            encType="multipart/form-data"
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            onSubmit={(e) =>
+              onUpyunSubmit(e, {
+                form: formRef.current,
+                file,
+                signParams: { type: 1, uid: num(toUid, 0) },
+                defaultHost: IMG_HOST,
+                onProgress: setProgress,
+              })
+            }
+          >
+            <div className="v3-field">
+              <label htmlFor="banner-file">{t('New image')}</label>
+              <input
+                id="banner-file"
+                type="file"
+                name="file"
+                accept="image/png, image/jpeg"
+                onChange={onFile}
+              />
+            </div>
+            <input name="policy" type="hidden" value={policy} readOnly />
+            <input name="signature" type="hidden" value={signature} readOnly />
+            <UploadProgress percent={progress} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <button type="submit" className="btn-ink" disabled={!isLoggedIn || progress !== null || !file}>
+                {t('Save')}
+              </button>
+              {isLoggedIn && banner && (
+                <button type="button" className="btn-danger-soft btn-md" onClick={() => void handleDelete()}>
+                  {t('Delete')}
+                </button>
+              )}
+              <BackLink
+                fallback="/accounts/config/profile"
+                fallbackLabel={t('Cancel')}
+                fixedLabel={t('Cancel')}
+                hideArrow
+                className="btn-white"
+              />
+            </div>
+          </form>
+        </div>
+      </section>
+    </PageShell>
   )
 }

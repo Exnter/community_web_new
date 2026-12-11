@@ -1,20 +1,29 @@
-import { useState } from 'react'
-import { Shell, DefaultSidebar } from '../../components/Layout'
-import { LinkPager } from '../../components/LinkPager'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { LoadingBlock, EmptyBlock, JustifyRow } from '../../components/fragments'
-import { URLS } from '../../lib/urls'
 import { fetchAllPages } from '../../network/pageWeb'
-import { t as i18nT } from '../../i18n'
 import { listOf, pageCountOf } from '../../utils/response'
+import { vt } from '../../utils/v3Text'
 
 type PageItem = { id: number | string; title?: string }
 type Model = { items: PageItem[]; total: number }
 const FALLBACK: Model = { items: [], total: 1 }
 
 export default function AllPage() {
-  const [type, setType] = useState<'wiki' | 'song'>('wiki')
+  const { lang } = useI18n()
+  const [sp] = useSearchParams()
+  const [type, setType] = useState<'wiki' | 'song'>(() =>
+    sp.get('type') === 'song' ? 'song' : 'wiki',
+  )
   const [page, setPage] = useState(1)
+
+  useEffect(() => {
+    document.title = `${vt(lang, 'wikiAll.title')} · Malody V`
+  }, [lang])
 
   const { data, loading } = useLoad<Model>(
     async () => {
@@ -29,53 +38,104 @@ export default function AllPage() {
   )
 
   const items = data.items ?? []
-  const total = data.total || 1
+  const total = Math.max(1, data.total || 1)
 
-  const goPage = (p: number) => {
-    if (p < 1 || p > total) return
-    setPage(p)
-  }
-
-  const changeType = (t: 'wiki' | 'song') => {
-    setType(t)
+  const switchType = (next: 'wiki' | 'song') => {
+    if (next === type) return
+    setType(next)
     setPage(1)
   }
 
   return (
-    <Shell
-      variant="two-col"
-      title={i18nT('Pages')}
-      css={['akari.css']}
-      sidebar={
-        <>
-          <DefaultSidebar />
-          <h4>Index</h4>
-          <a href={`${URLS.allPage}?type=song`} onClick={(e) => { e.preventDefault(); changeType('song') }}>{i18nT('Songs')}</a>
-          <h4>Special</h4>
-          <a href={URLS.limit}>The Jail</a>
-        </>
-      }
-    >
-      <div className="g_title">{i18nT('Page')}</div>
-      <div className="g_cont">
-        <div className="wiki_cate">
-          <JustifyRow>
-            {items.map((item) => (
-              <a
-                key={item.id}
-                className="textfix"
-                href={type === 'song' ? URLS.song(item.id) : URLS.wiki(item.id)}
-              >
-                {item.title}
-              </a>
-            ))}
-            <span className="justfix"></span>
-          </JustifyRow>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/wiki/2147" fallbackLabel="Wiki" />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Link href="/page/all/cate" className="btn-white btn-sm">
+              {vt(lang, 'nav.cate')}
+            </Link>
+            <Link href="/page/latest" className="btn-white btn-sm">
+              {vt(lang, 'nav.latest')}
+            </Link>
+          </div>
         </div>
-        {loading && <LoadingBlock />}
-        {!loading && items.length === 0 && <EmptyBlock />}
-        <LinkPager base={URLS.allPage} page={page} total={total} extraQuery={`type=${type}`} onChange={goPage} />
-      </div>
-    </Shell>
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'wikiAll.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'wikiAll.sub')}</p>
+          </div>
+        </div>
+
+        <div className="v3-chip-row">
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={type === 'wiki'}
+            onClick={() => switchType('wiki')}
+          >
+            {vt(lang, 'wikiAll.tabWiki')}
+          </button>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={type === 'song'}
+            onClick={() => switchType('song')}
+          >
+            {vt(lang, 'wikiAll.tabSong')}
+          </button>
+        </div>
+      </section>
+
+      <section className="section-block">
+        {loading ? (
+          <div className="v3-cate-cloud" aria-busy="true">
+            {Array.from({ length: 18 }).map((_, i) => (
+              <div key={i} className="skel-block" style={{ inlineSize: 100 + (i % 3) * 32, blockSize: 32, borderRadius: 999 }} />
+            ))}
+          </div>
+        ) : items.length === 0 ? (
+          <div className="empty-state">
+            <p>{vt(lang, 'cate.empty')}</p>
+          </div>
+        ) : (
+          <div className="v3-cate-cloud">
+            {items.map((item) => (
+              <Link
+                key={item.id}
+                href={type === 'song' ? `/song/${item.id}` : `/wiki/${item.id}`}
+                className="v3-cate-pill"
+              >
+                {item.title || `#${item.id}`}
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {total > 1 && !loading && (
+          <div className="v3-pager">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              {vt(lang, 'talk.inbox.prev')}
+            </button>
+            <span className="v3-pager-info num">
+              {page} / {total}
+            </span>
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page >= total}
+              onClick={() => setPage((p) => Math.min(total, p + 1))}
+            >
+              {vt(lang, 'talk.inbox.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

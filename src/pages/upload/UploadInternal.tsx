@@ -1,57 +1,91 @@
-import { useRef, useState } from 'react'
-import { Shell } from '../../components/Layout'
+import { useEffect, useRef, useState } from 'react'
+import { PageShell } from '../../components/PageShell'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useI18n } from '../../i18n'
+import Error404 from '../errors/Error404'
 import UploadProgress from '../../components/UploadProgress'
 import { useLoad } from '../../lib/useLoad'
+import { isAdmin } from '../../utils/auth'
 import { onUpyunSubmit } from './upyunSubmit'
-import { t as i18nT } from '../../i18n'
 import type { Rec } from '../../utils/response'
-import { EMPTY_UPLOAD, STATIC_HOST, fileChangeHandler, loadUploadPage, signFieldsOf } from './uploadCommon'
+import { vt } from '../../utils/v3Text'
+import {
+  EMPTY_UPLOAD,
+  STATIC_HOST,
+  fileChangeHandler,
+  loadUploadPage,
+  signFieldsOf,
+} from './uploadCommon'
 
 export default function UploadInternal() {
+  const { lang, t } = useI18n()
+  const { isLoggedIn, groups } = useAuth()
+  const canAccess = isLoggedIn && isAdmin(groups)
   const [file, setFile] = useState<File | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const queryName = new URLSearchParams(window.location.search).get('name') ?? ''
 
-  const { data } = useLoad<Rec>(() => loadUploadPage('internal'), [], EMPTY_UPLOAD)
+  useEffect(() => {
+    document.title = `${vt(lang, 'upload.title.internal')} · Malody V`
+  }, [lang])
+
+  const { data } = useLoad<Rec>(
+    () => (canAccess ? loadUploadPage('internal') : Promise.resolve(EMPTY_UPLOAD)),
+    [canAccess],
+    EMPTY_UPLOAD,
+  )
+
+  if (!canAccess) return <Error404 />
 
   const name = queryName || String(data.name ?? '')
   const { policy, signature } = signFieldsOf(data)
   const onFile = fileChangeHandler(setFile)
 
   return (
-    <Shell
-      variant="two-col"
-      title={i18nT('Upload file')}
-      css={['upload.css']}
-      sidebar={
-        <div className="tool">
-          <a href="/index" className="g_btn">Home</a>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/" fallbackLabel={vt(lang, 'error.goHome')} />
         </div>
-      }
-    >
-      <div className="g_title">{i18nT('Upload file')}</div>
-      <div className="g_cont">
-        <h1><label htmlFor="">{i18nT('Name')}</label><span>{name}</span></h1>
-        <form
-          ref={formRef}
-          action={STATIC_HOST}
-          method="post"
-          encType="multipart/form-data"
-          onSubmit={(e) => onUpyunSubmit(e, {
-            form: formRef.current, file,
-            signParams: { type: 'internal', name },
-            defaultHost: STATIC_HOST,
-            onProgress: setProgress,
-          })}
-        >
-          <h1><label htmlFor="file">{i18nT('Select file')}</label><input type="file" name="file" onChange={onFile} /></h1>
-          <input name="policy" type="hidden" value={policy} readOnly />
-          <input name="signature" type="hidden" value={signature} readOnly />
-          <UploadProgress percent={progress} />
-          <input type="submit" className="g_btn btn" value={i18nT('Save')} disabled={progress !== null} />
-        </form>
-      </div>
-    </Shell>
+        <h1>{vt(lang, 'upload.title.internal')}</h1>
+        <p className="page-head-sub">{name || vt(lang, 'upload.sub')}</p>
+      </section>
+
+      <section className="section-block">
+        <div className="v3-editor-sheet" style={{ maxInlineSize: 560 }}>
+          <form
+            ref={formRef}
+            action={STATIC_HOST}
+            method="post"
+            encType="multipart/form-data"
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            onSubmit={(e) =>
+              onUpyunSubmit(e, {
+                form: formRef.current,
+                file,
+                signParams: { type: 'internal', name },
+                defaultHost: STATIC_HOST,
+                onProgress: setProgress,
+              })
+            }
+          >
+            <div className="v3-field">
+              <label htmlFor="internal-file">{t('Select file')}</label>
+              <input id="internal-file" type="file" name="file" onChange={onFile} />
+            </div>
+            <input name="policy" type="hidden" value={policy} readOnly />
+            <input name="signature" type="hidden" value={signature} readOnly />
+            <UploadProgress percent={progress} />
+            <div>
+              <button type="submit" className="btn-ink" disabled={progress !== null || !file}>
+                {t('Save')}
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </PageShell>
   )
 }

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Shell } from '../../components/Layout'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
 import { useSession } from '../../components/SessionProvider'
-import { showNotify } from '../../lib/notify'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import { URLS } from '../../lib/urls'
 import { login, register } from '../../network/api'
 import {
@@ -11,128 +14,31 @@ import {
   resetPassword,
 } from '../../network/pageAccount'
 import { md5 } from '../../utils/md5'
-import { t as i18nT } from '../../i18n'
-import './AuthPage.css'
+import { sanitizeHref } from '../../utils/security'
+import { vt } from '../../utils/v3Text'
 
 type Mode = 'login' | 'reg' | 'forget' | 'reset_psw' | 'change_email'
 type Rec = Record<string, string>
-type TipDef = { text: string; err: boolean }
 
-const tipsFor = (): Record<Mode, TipDef[]> => ({
-  login: [
-    { text: i18nT('Invalid Email or Password'), err: true },
-    { text: i18nT('Submitting...'), err: false },
-  ],
-  reg: [
-    { text: i18nT('reg_1'), err: true },
-    { text: i18nT('reg_2'), err: true },
-    { text: i18nT('Invalid email'), err: true },
-    { text: i18nT('reg_3'), err: true },
-    { text: i18nT('Password missmatching'), err: true },
-    { text: i18nT('Operation failed'), err: true },
-    { text: i18nT('reg_5'), err: true },
-    { text: i18nT('Submitting...'), err: false },
-    { text: i18nT('reg_success'), err: false },
-  ],
-  forget: [
-    { text: i18nT('Invalid email'), err: true },
-    { text: i18nT('Please check your email to continue'), err: false },
-    { text: i18nT('Submitting...'), err: false },
-    { text: i18nT('Operation failed'), err: true },
-    { text: i18nT('Email address does not exist!'), err: true },
-  ],
-  reset_psw: [
-    { text: i18nT('reg_3'), err: true },
-    { text: i18nT('Password missmatching'), err: true },
-    { text: i18nT('Submitting...'), err: false },
-    { text: i18nT('Please login with your new password'), err: false },
-    { text: i18nT('Operation failed'), err: true },
-  ],
-  change_email: [
-    { text: i18nT('Invalid email'), err: true },
-    { text: i18nT('Please check your new email for activation information'), err: false },
-    { text: i18nT('Submitting...'), err: false },
-  ],
-})
+const NAME_RE = /^[a-zA-Z0-9[\]()\-_@]{3,30}$/
+const EMAIL_RE = /^[a-z0-9-_.]+@[a-z0-9-_]+(\.[a-z]{1,3}){1,3}$/i
 
-const SUBMIT_TIP: Record<Mode, number> = { login: 1, reg: 7, forget: 2, reset_psw: 2, change_email: 2 }
-const SUCCESS_TIP: Record<Mode, number> = { login: 1, reg: 8, forget: 1, reset_psw: 3, change_email: 1 }
-const ERROR_TIP: Record<Mode, number> = { login: 0, reg: 5, forget: 3, reset_psw: 4, change_email: 0 }
-const VALID_TIP: Record<Mode, Record<number, number>> = {
-  login: { 2: 0, 3: 0 },
-  reg: { 1: 0, 2: 2, 3: 3, 4: 4 },
-  forget: { 2: 0 },
-  reset_psw: { 3: 0, 4: 1 },
-  change_email: { 2: 0 },
-}
-const REG_ERR: Record<number, number> = {
-  [-1]: 0, [-2]: 6, [-3]: 1, [-5]: 2, [-6]: 3, [-7]: 5,
-}
-const failed = (res: any): boolean => res?.code !== undefined && Number(res.code) !== 0
-
-const NAME_RE = /^[a-zA-Z0-9\[\]\(\)\-_@]{3,30}$/
-const EMAIL_RE = /^[a-z0-9-_\.]+@[a-z0-9-_]+(\.[a-z]{1,3}){1,3}$/i
-
-function validate(mode: Mode, form: Rec): number | Rec {
-  const out: Rec = {}
-  const name = (form.name ?? '').trim()
-  const email = (form.email ?? '').trim()
-  const psw = (form.psw ?? '').trim()
-  const repsw = (form.repsw ?? '').trim()
-
-  switch (mode) {
-    case 'login':
-      if (!EMAIL_RE.test(email)) return 2
-      if (psw.length < 8) return 3
-      out.name = email
-      out.psw = md5(psw)
-      return out
-    case 'reg':
-      if (!NAME_RE.test(name)) return 1
-      if (!EMAIL_RE.test(email)) return 2
-      if (psw.length < 8) return 3
-      if (repsw !== psw) return 4
-      out.name = name
-      out.email = email
-      out.psw = md5(psw)
-      return out
-    case 'forget':
-    case 'change_email':
-      if (!EMAIL_RE.test(email)) return 2
-      out.email = email
-      return out
-    case 'reset_psw':
-      if (psw.length < 8) return 3
-      if (repsw !== psw) return 4
-      out.psw = md5(psw)
-      return out
-  }
-}
-
-function Tips({ mode, tip }: { mode: Mode; tip: number | null }) {
-  const tips = tipsFor()
-  return (
-    <div className="g_tip">
-      {tips[mode].map((d: TipDef, i: number) => {
-        const cls = `${d.err ? 'err' : ''}${tip === i ? ' curr' : ''}`.trim()
-        return <span key={i} className={cls}>{d.text}</span>
-      })}
-    </div>
-  )
-}
+const failed = (res: Record<string, unknown> | null | undefined): boolean =>
+  res?.code !== undefined && Number(res.code) !== 0
 
 export default function AuthPage() {
+  const { lang, t } = useI18n()
+  const { toast } = useToast()
   const loc = useLocation()
   const navigate = useNavigate()
   const { signIn } = useSession()
-  const pathname = loc.pathname
-  const search = loc.search
+  const { pathname, search } = loc
 
   let mode: Mode = 'login'
-  if (pathname.indexOf('/accounts/register') === 0) mode = 'reg'
-  else if (pathname.indexOf('/accounts/forget') === 0) mode = 'forget'
-  else if (pathname.indexOf('/accounts/password_reset') === 0) mode = 'reset_psw'
-  else if (pathname.indexOf('/accounts/change_email') === 0) mode = 'change_email'
+  if (pathname.startsWith('/accounts/register')) mode = 'reg'
+  else if (pathname.startsWith('/accounts/forget')) mode = 'forget'
+  else if (pathname.startsWith('/accounts/password_reset')) mode = 'reset_psw'
+  else if (pathname.startsWith('/accounts/change_email')) mode = 'change_email'
 
   const resetMatch = pathname.match(/\/accounts\/password_reset\/([^/]+)/)
   const resetRaw = resetMatch ? resetMatch[1] : ''
@@ -140,197 +46,357 @@ export default function AuthPage() {
   const resetUid = dash >= 0 ? resetRaw.slice(0, dash) : resetRaw
   const resetToken = dash >= 0 ? resetRaw.slice(dash + 1) : ''
 
-  const tips = tipsFor()
   const [form, setForm] = useState<Rec>({})
-  const [tip, setTip] = useState<number | null>(null)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const redirectTimer = useRef<number | undefined>(undefined)
-  const mounted = useRef(true)
 
   useEffect(() => {
-    mounted.current = true
+    setErrorMsg('')
+    setSuccessMsg('')
+    setForm({})
+  }, [mode])
+
+  useEffect(() => {
+    const titleKey =
+      mode === 'reg'
+        ? 'auth.page.regTitle'
+        : mode === 'forget'
+          ? 'auth.page.forgetTitle'
+          : mode === 'reset_psw'
+            ? 'auth.page.resetTitle'
+            : mode === 'change_email'
+              ? 'auth.page.emailTitle'
+              : 'auth.page.loginTitle'
+    document.title = `${vt(lang, titleKey)} · Malody V`
+  }, [lang, mode])
+
+  useEffect(() => {
     return () => {
-      mounted.current = false
       if (redirectTimer.current !== undefined) window.clearTimeout(redirectTimer.current)
     }
   }, [])
 
-  const scheduleRedirect = (to: string, delay: number) => {
-    if (!mounted.current) return
-    if (redirectTimer.current !== undefined) window.clearTimeout(redirectTimer.current)
-    redirectTimer.current = window.setTimeout(() => navigate(to), delay)
-  }
-
   const onField = (e: ChangeEvent<HTMLInputElement>) => {
-    const key = e.target.name
-    const value = e.target.value
-    setForm((f: Rec) => ({ ...f, [key]: value }))
-  }
-  const onEnter = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      void submit()
-    }
+    const { name, value } = e.target
+    setForm((prev) => ({ ...prev, [name]: value }))
+    if (errorMsg) setErrorMsg('')
   }
 
-  const submit = async () => {
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
     if (busy) return
-    setTip(SUBMIT_TIP[mode])
-    showNotify(i18nT('Submitting...'), 'succ')
-    const ret = validate(mode, form)
-    if (typeof ret === 'number') {
-      const idx = VALID_TIP[mode][ret] ?? ERROR_TIP[mode]
-      setTip(idx)
-      showNotify(tips[mode][idx]?.text ?? 'Invalid input', 'err')
-      return
+    setErrorMsg('')
+    setSuccessMsg('')
+
+    const name = (form.name ?? '').trim()
+    const email = (form.email ?? '').trim()
+    const psw = (form.psw ?? '').trim()
+    const repsw = (form.repsw ?? '').trim()
+
+    if (mode === 'login') {
+      if (!EMAIL_RE.test(email) || psw.length < 8) {
+        setErrorMsg(t('Invalid Email or Password'))
+        return
+      }
+    } else if (mode === 'reg') {
+      if (!NAME_RE.test(name)) {
+        setErrorMsg(t('reg_1'))
+        return
+      }
+      if (!EMAIL_RE.test(email)) {
+        setErrorMsg(t('Invalid email'))
+        return
+      }
+      if (psw.length < 8) {
+        setErrorMsg(t('reg_3'))
+        return
+      }
+      if (repsw !== psw) {
+        setErrorMsg(t('Password missmatching'))
+        return
+      }
+    } else if (mode === 'forget' || mode === 'change_email') {
+      if (!EMAIL_RE.test(email)) {
+        setErrorMsg(t('Invalid email'))
+        return
+      }
+    } else if (mode === 'reset_psw') {
+      if (psw.length < 8) {
+        setErrorMsg(t('reg_3'))
+        return
+      }
+      if (repsw !== psw) {
+        setErrorMsg(t('Password missmatching'))
+        return
+      }
     }
+
     setBusy(true)
     try {
-      let res: any
+      let res: Record<string, unknown>
       if (mode === 'login') {
-        res = await login({ name: ret.name ?? ret.email ?? '', psw: ret.psw ?? '' })
+        res = (await login({ name: email, psw: md5(psw) })) as unknown as Record<string, unknown>
       } else if (mode === 'reg') {
-        res = await register({ name: ret.name ?? '', psw: ret.psw ?? '', email: ret.email ?? '' })
+        res = (await register({
+          name,
+          email,
+          psw: md5(psw),
+        })) as unknown as Record<string, unknown>
       } else if (mode === 'forget') {
-        res = await requestPasswordReset(ret.email ?? '')
+        res = (await requestPasswordReset(email)) as unknown as Record<string, unknown>
       } else if (mode === 'change_email') {
-        res = await requestEmailChange(ret.email ?? '')
+        res = (await requestEmailChange(email)) as unknown as Record<string, unknown>
       } else {
-        res = await resetPassword({ uid: resetUid, token: resetToken, psw: ret.psw ?? '' })
+        res = (await resetPassword({
+          uid: resetUid,
+          token: resetToken,
+          psw: md5(psw),
+        })) as unknown as Record<string, unknown>
       }
 
       const code = Number(res?.code)
-      const loginNoKey = mode === 'login' && !res?.token && !res?.key
-      if (failed(res) || loginNoKey) {
-        let idx = ERROR_TIP[mode]
-        if (mode === 'reg' && REG_ERR[code] !== undefined) idx = REG_ERR[code]
-        else if (mode === 'forget' && code === -1) idx = 4
-        setTip(idx)
-        showNotify(res?.message ?? tips[mode][idx]?.text ?? i18nT('Operation failed'), 'err')
+      const tokenVal = String(res?.token ?? res?.key ?? '')
+      if (failed(res) || (mode === 'login' && !tokenVal)) {
+        let msg = String(res?.message ?? '')
+        if (!msg) {
+          if (mode === 'login') msg = t('Invalid Email or Password')
+          else if (mode === 'forget' && code === -1) msg = t('Email address does not exist!')
+          else if (mode === 'reg') {
+            const regMap: Record<number, string> = {
+              [-1]: t('reg_1'),
+              [-2]: t('reg_5'),
+              [-3]: t('reg_2'),
+              [-5]: t('Invalid email'),
+              [-6]: t('reg_3'),
+            }
+            msg = regMap[code] ?? t('Operation failed')
+          } else {
+            msg = t('Operation failed')
+          }
+        }
+        setErrorMsg(msg)
+        toast(msg, 'error')
         return
       }
 
+      const q = new URLSearchParams(search)
+      const nextTarget =
+        sanitizeHref(q.get('next'), { allowExternal: false, allowHash: false })?.href ?? URLS.index
+      const resolvedUid = Number(res.uid ?? 0)
+      const resolvedGroups = Array.isArray(res.group)
+        ? (res.group as unknown[]).map(Number).filter((g) => Number.isSafeInteger(g) && g > 0)
+        : Number.isSafeInteger(Number(res.group)) && Number(res.group) > 0
+          ? [Number(res.group)]
+          : []
+
       if (mode === 'login') {
+        if (!Number.isSafeInteger(resolvedUid) || resolvedUid <= 1) {
+          const msg = t('Invalid Email or Password')
+          setErrorMsg(msg)
+          toast(msg, 'error')
+          return
+        }
         signIn({
-          uid: Number(res.uid ?? 0),
-          key: res.token ?? res.key ?? '',
-          storeKey: res.tokenStore ?? res.storeKey,
-          username: res.username ?? ret.email ?? '',
-          groups: Array.isArray(res.group) ? res.group : res.group ? [res.group] : [],
+          uid: resolvedUid,
+          key: tokenVal,
+          storeKey: (res.tokenStore ?? res.storeKey) as string | undefined,
+          username: String(res.username ?? email),
+          groups: resolvedGroups,
         })
-        setTip(SUCCESS_TIP[mode])
-        const q = new URLSearchParams(search)
-        navigate(q.get('next') || URLS.index)
+        navigate(nextTarget)
         return
       }
+
       if (mode === 'reg') {
-        // 老站注册成功后服务端直接 login()，跳转 /index 时已是登录态。
-        // /account/register/wt 同样下发 uid/token/tokenStore，这里要写进会话，
-        // 否则只是把游客跳到首页，看起来像「注册没生效」。
-        const regKey = res.token ?? res.key ?? ''
-        if (regKey) {
+        if (tokenVal && Number.isSafeInteger(resolvedUid) && resolvedUid > 1) {
           signIn({
-            uid: Number(res.uid ?? 0),
-            key: regKey,
-            storeKey: res.tokenStore ?? res.storeKey,
-            username: res.username ?? ret.name ?? '',
-            groups: Array.isArray(res.group) ? res.group : res.group ? [res.group] : [],
+            uid: resolvedUid,
+            key: tokenVal,
+            storeKey: (res.tokenStore ?? res.storeKey) as string | undefined,
+            username: String(res.username ?? name),
+            groups: resolvedGroups,
           })
         }
-        setTip(SUCCESS_TIP[mode])
-        showNotify(tips[mode][SUCCESS_TIP[mode]].text, 'succ')
-        const q = new URLSearchParams(search)
-        scheduleRedirect(q.get('next') || URLS.index, 800)
+        const okMsg = t('reg_success')
+        setSuccessMsg(okMsg)
+        toast(okMsg, 'success')
+        redirectTimer.current = window.setTimeout(() => navigate(nextTarget), 900)
         return
       }
-      setTip(SUCCESS_TIP[mode])
-      showNotify(tips[mode][SUCCESS_TIP[mode]].text, 'succ')
-      if (mode === 'reset_psw') {
-        scheduleRedirect(URLS.login, 3000)
+
+      if (mode === 'forget') {
+        const okMsg = t('Please check your email to continue')
+        setSuccessMsg(okMsg)
+        toast(okMsg, 'success')
+        return
       }
+
+      if (mode === 'change_email') {
+        const okMsg = t('Please check your new email for activation information')
+        setSuccessMsg(okMsg)
+        toast(okMsg, 'success')
+        return
+      }
+
+      const okMsg = t('Please login with your new password')
+      setSuccessMsg(okMsg)
+      toast(okMsg, 'success')
+      redirectTimer.current = window.setTimeout(() => navigate(URLS.login), 2200)
     } catch {
-      const idx = ERROR_TIP[mode]
-      setTip(idx)
-      showNotify(tips[mode][idx]?.text ?? i18nT('Operation failed'), 'err')
+      const msg = mode === 'login' ? t('Invalid Email or Password') : t('Operation failed')
+      setErrorMsg(msg)
+      toast(msg, 'error')
     } finally {
       setBusy(false)
     }
   }
 
-  let content: ReactNode
-  switch (mode) {
-    case 'login':
-      content = (
-        <>
-          <div className="g_title">{i18nT('Sign in')}</div>
-          <div className="g_cont">
-            <h1><label htmlFor="s_email">Email</label><input type="text" name="email" id="s_email" value={form.email ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <h1><label htmlFor="s_psw">{i18nT('Password')}</label><input type="password" name="psw" id="s_psw" value={form.psw ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <h2><a href={URLS.forget}>{i18nT('Forgot Password?')}</a></h2>
-            <div className="g_btn btn" id="J_signin" onClick={() => void submit()}>{i18nT('Sign in')}</div>
-            <Tips mode={mode} tip={tip} />
-          </div>
-        </>
-      )
-      break
-    case 'reg':
-      content = (
-        <>
-          <div className="g_title">{i18nT('Register a New Account')}</div>
-          <div className="g_cont">
-            <h1><label htmlFor="name">{i18nT('Nickname')}</label><input type="text" name="name" id="name" value={form.name ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <h1><label htmlFor="email">Email</label><input type="text" name="email" id="email" value={form.email ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <h1><label htmlFor="psw">{i18nT('Password')}</label><input type="password" name="psw" id="psw" value={form.psw ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <h1><label htmlFor="repsw">{i18nT('Confirm')}</label><input type="password" name="repsw" id="repsw" value={form.repsw ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <h1><label></label>{i18nT('reg_notice')}</h1>
-            <div className="g_btn btn" id="J_new" onClick={() => void submit()}>{i18nT('START::DASH')}</div>
-            <Tips mode={mode} tip={tip} />
-          </div>
-        </>
-      )
-      break
-    case 'forget':
-      content = (
-        <>
-          <div className="g_title">{i18nT('Forget password')}</div>
-          <div className="g_cont">
-            <h1><label htmlFor="email">Email</label><input type="text" name="email" id="email" value={form.email ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <div className="g_btn btn" id="J_forget" onClick={() => void submit()}>{i18nT('Retrieve Password')}</div>
-            <Tips mode={mode} tip={tip} />
-          </div>
-        </>
-      )
-      break
-    case 'reset_psw':
-      content = (
-        <>
-          <div className="g_title">{i18nT('Reset password')}</div>
-          <div className="g_cont">
-            <h1><label htmlFor="psw">{i18nT('Password')}</label><input type="password" name="psw" id="psw" value={form.psw ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <h1><label htmlFor="repsw">{i18nT('Confirm')}</label><input type="password" name="repsw" id="repsw" value={form.repsw ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <div className="g_btn btn" id="J_reset" onClick={() => void submit()}>{i18nT('Reset Password')}</div>
-            <Tips mode={mode} tip={tip} />
-          </div>
-        </>
-      )
-      break
-    case 'change_email':
-      content = (
-        <>
-          <div className="g_title">{i18nT('Change email')}</div>
-          <div className="g_cont">
-            <h1><label htmlFor="email">New email</label><input type="text" name="email" id="email" value={form.email ?? ''} onChange={onField} onKeyDown={onEnter} /> </h1>
-            <div className="g_btn btn" id="J_changeEmail" onClick={() => void submit()}>{i18nT('Submit')}</div>
-            <Tips mode={mode} tip={tip} />
-          </div>
-        </>
-      )
-      break
+  const headMap: Record<Mode, { title: string; sub: string; btn: string }> = {
+    login: {
+      title: vt(lang, 'auth.page.loginTitle'),
+      sub: vt(lang, 'auth.page.loginSub'),
+      btn: vt(lang, 'auth.page.loginBtn'),
+    },
+    reg: {
+      title: vt(lang, 'auth.page.regTitle'),
+      sub: vt(lang, 'auth.page.regSub'),
+      btn: vt(lang, 'auth.page.regBtn'),
+    },
+    forget: {
+      title: vt(lang, 'auth.page.forgetTitle'),
+      sub: vt(lang, 'auth.page.forgetSub'),
+      btn: vt(lang, 'auth.page.forgetBtn'),
+    },
+    reset_psw: {
+      title: vt(lang, 'auth.page.resetTitle'),
+      sub: vt(lang, 'auth.page.resetSub'),
+      btn: vt(lang, 'auth.page.resetBtn'),
+    },
+    change_email: {
+      title: vt(lang, 'auth.page.emailTitle'),
+      sub: vt(lang, 'auth.page.emailSub'),
+      btn: vt(lang, 'auth.page.emailBtn'),
+    },
   }
 
+  const copy = headMap[mode]
+
   return (
-    <Shell page="reg" variant="wide" title="Account" css={[]} contCls="g_reg">
-      {content}
-    </Shell>
+    <PageShell>
+      <div className="v3-auth-wrap">
+        <div className="v3-auth-card">
+          <div className="v3-auth-head">
+            <h1>{copy.title}</h1>
+            <p>{copy.sub}</p>
+          </div>
+
+          {errorMsg && <div className="clarity-notice is-error">{errorMsg}</div>}
+          {successMsg && <div className="clarity-notice is-success">{successMsg}</div>}
+
+          <form className="v3-auth-form" onSubmit={handleSubmit}>
+            {mode === 'reg' && (
+              <div className="v3-field">
+                <label htmlFor="auth-name">{vt(lang, 'auth.page.nickname')}</label>
+                <input
+                  id="auth-name"
+                  className="v3-input"
+                  type="text"
+                  name="name"
+                  autoComplete="username"
+                  value={form.name ?? ''}
+                  onChange={onField}
+                />
+              </div>
+            )}
+
+            {(mode === 'login' || mode === 'reg' || mode === 'forget' || mode === 'change_email') && (
+              <div className="v3-field">
+                <label htmlFor="auth-email">
+                  {mode === 'change_email' ? vt(lang, 'auth.page.newEmail') : vt(lang, 'auth.page.email')}
+                </label>
+                <input
+                  id="auth-email"
+                  className="v3-input"
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  value={form.email ?? ''}
+                  onChange={onField}
+                />
+              </div>
+            )}
+
+            {(mode === 'login' || mode === 'reg' || mode === 'reset_psw') && (
+              <div className="v3-field">
+                <label htmlFor="auth-psw">{vt(lang, 'auth.page.password')}</label>
+                <input
+                  id="auth-psw"
+                  className="v3-input"
+                  type="password"
+                  name="psw"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  value={form.psw ?? ''}
+                  onChange={onField}
+                />
+              </div>
+            )}
+
+            {(mode === 'reg' || mode === 'reset_psw') && (
+              <div className="v3-field">
+                <label htmlFor="auth-repsw">{vt(lang, 'auth.page.confirmPassword')}</label>
+                <input
+                  id="auth-repsw"
+                  className="v3-input"
+                  type="password"
+                  name="repsw"
+                  autoComplete="new-password"
+                  value={form.repsw ?? ''}
+                  onChange={onField}
+                />
+              </div>
+            )}
+
+            {mode === 'reg' && (
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-500)', lineHeight: 1.55 }}>
+                {vt(lang, 'auth.page.regHint')}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="btn-ink"
+              style={{ inlineSize: '100%', marginBlockStart: 4 }}
+              disabled={busy}
+            >
+              {busy ? vt(lang, 'auth.page.submitting') : copy.btn}
+            </button>
+          </form>
+
+          <div className="v3-auth-links">
+            {mode === 'login' && (
+              <>
+                <Link href="/accounts/forget">{vt(lang, 'auth.page.forgotLink')}</Link>
+                <Link href="/accounts/register">{vt(lang, 'auth.page.switchToReg')}</Link>
+              </>
+            )}
+            {mode === 'reg' && (
+              <Link href="/accounts/login">{vt(lang, 'auth.page.switchToLogin')}</Link>
+            )}
+            {(mode === 'forget' || mode === 'reset_psw') && (
+              <Link href="/accounts/login">{vt(lang, 'auth.page.switchToLogin')}</Link>
+            )}
+            {mode === 'change_email' && (
+              <BackLink
+                fallback="/accounts/config/profile"
+                fallbackLabel={vt(lang, 'notify.page.backProfile')}
+                className=""
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    </PageShell>
   )
 }

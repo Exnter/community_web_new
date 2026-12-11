@@ -1,15 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Shell, DefaultSidebar } from '../../components/Layout'
-import { LinkPager } from '../../components/LinkPager'
+import { PageShell } from '../../components/PageShell'
+import { Link, useRouter } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { asArray } from '../../utils/data'
-import { LoadingBlock, EmptyBlock, JustifyRow } from '../../components/fragments'
-import { showNotify } from '../../lib/notify'
-import { URLS } from '../../lib/urls'
 import { fetchWikiCategory, deleteWikiCategory, mergeWikiCategory } from '../../network/pageWeb'
-import { t as i18nT } from '../../i18n'
-
+import { isEditor } from '../../utils/auth'
+import { asArray } from '../../utils/data'
+import { vt } from '../../utils/v3Text'
 
 type CateItem = { id?: number | string; title?: string }
 type CateState = {
@@ -17,19 +19,32 @@ type CateState = {
   name: string
   items: CateItem[]
 }
+
 const EMPTY_CATE: CateState = { id: 0, name: '', items: [] }
-const PER_PAGE = 20
+const PER_PAGE = 30
 
 export default function WikiCate() {
+  const { lang } = useI18n()
+  const { navigate } = useRouter()
+  const { isLoggedIn, groups } = useAuth()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
   const params = useParams<{ id?: string }>()
-  const cateId = params.id
-    ?? new URLSearchParams(window.location.search).get('id')
-    ?? window.location.pathname.match(/\/(\d+)\/?$/)?.[1]
-    ?? ''
-  const [page, setPage] = useState<number>(1)
+  const rawCateId =
+    params.id ??
+    new URLSearchParams(window.location.search).get('id') ??
+    window.location.pathname.match(/\/(\d+)\/?$/)?.[1] ??
+    ''
+  const cateId = /^\d+$/.test(rawCateId) ? rawCateId : ''
 
-  const { data, loading, reload } = useLoad<CateState>(
+  const [page, setPage] = useState(1)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [mergeTarget, setMergeTarget] = useState('')
+  const canManage = isLoggedIn && isEditor(groups)
+
+  const { data, loading } = useLoad<CateState>(
     async () => {
+      if (!cateId) return EMPTY_CATE
       const resp: any = await fetchWikiCategory(cateId).catch(() => ({}))
       const d: any = resp?.data ?? resp ?? {}
       const cate: any = d.cate ?? d.category ?? {}
@@ -39,74 +54,149 @@ export default function WikiCate() {
         items: asArray<CateItem>(d.items ?? d.list ?? d),
       }
     },
-    [cateId, page],
+    [cateId],
     EMPTY_CATE,
   )
+
+  useEffect(() => {
+    document.title = `${data.name || vt(lang, 'cate.title')} · Malody V`
+  }, [lang, data.name])
 
   const total = Math.max(1, Math.ceil(data.items.length / PER_PAGE))
   const pageItems = data.items.slice((page - 1) * PER_PAGE, page * PER_PAGE)
 
-  const goPage = (p: number): void => {
-    if (p < 1 || p > total) return
-    setPage(p)
-  }
-
-  const onDelete = async (): Promise<void> => {
+  const handleDelete = async () => {
+    const ok = await confirm({
+      title: vt(lang, 'cate.delete'),
+      message: `Delete category "${data.name || cateId}"?`,
+      confirmLabel: vt(lang, 'cate.delete'),
+      danger: true,
+    })
+    if (!ok) return
     try {
       await deleteWikiCategory(cateId)
-      window.location.href = URLS.index
+      toast('Deleted', 'success')
+      navigate('/page/all/cate')
     } catch {
-      showNotify('Delete failed', 'err')
+      toast('Delete failed', 'error')
     }
   }
 
-  const onMerge = async (): Promise<void> => {
-    const v = window.prompt('enter the category id you want to merge to', '')
-    const to = Number(v)
+  const handleMerge = async () => {
+    const to = Number(mergeTarget.trim())
     if (!to || to <= 0) return
     try {
       await mergeWikiCategory(cateId, to)
-      window.location.href = URLS.cate(to)
+      toast('Merged', 'success')
+      navigate(`/page/cate/${to}`)
     } catch {
-      showNotify('Merge failed', 'err')
+      toast('Merge failed', 'error')
     }
   }
 
   return (
-    <Shell
-      variant="two-col"
-      title={`Category: ${data.name}`}
-      css={['akari.css']}
-      sidebar={
-        <>
-          <DefaultSidebar />
-          <h4>{i18nT('Help')}</h4>
-          <a href={URLS.wiki(4)}>{i18nT('About Category')}</a>
-        </>
-      }
-    >
-      <div className="g_title">Category:&nbsp;{data.name}</div>
-      <div className="g_cont" data-id={data.id}>
-        <div className="g_actbar">
-          <a href="#" className="g_btn btn" data-type="merge" onClick={(e) => { e.preventDefault(); void onMerge() }}>{i18nT('Merge with...')}</a>
-          <a href="#" className="g_btn btn" data-type="del" onClick={(e) => { e.preventDefault(); void onDelete() }}>{i18nT('Delete')}</a>
-          <a href="#" className="g_btn btn" data-type="reload" onClick={(e) => { e.preventDefault(); reload() }}>Refresh</a>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/page/all/cate" fallbackLabel={vt(lang, 'cate.title')} />
+          {canManage && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn-white btn-sm"
+                onClick={() => setMergeOpen((v) => !v)}
+              >
+                {vt(lang, 'cate.merge')}
+              </button>
+              <button
+                type="button"
+                className="btn-white btn-sm"
+                onClick={() => void handleDelete()}
+              >
+                {vt(lang, 'cate.delete')}
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="wiki_cate">
-          <h1>{data.items.length}&nbsp;page(s) in this category</h1>
-          <JustifyRow>
-            {pageItems.map((item, i) => (
-              <a key={`${item.id ?? 'i'}-${i}`} className="textfix" href={URLS.wiki(item.id ?? 0)}>{item.title ?? ''}</a>
+        <div className="page-head-row">
+          <div>
+            <h1>{data.name || `#${cateId}`}</h1>
+            <p className="page-head-sub num">{data.items.length}</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {mergeOpen && (
+          <div className="v3-composer-sheet" style={{ marginBlockEnd: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <input
+                className="v3-input num"
+                style={{ maxInlineSize: 220 }}
+                type="number"
+                placeholder="Target Category ID"
+                value={mergeTarget}
+                onChange={(e) => setMergeTarget(e.target.value)}
+              />
+              <button type="button" className="btn-ink" onClick={() => void handleMerge()}>
+                {vt(lang, 'cate.merge')}
+              </button>
+              <button type="button" className="btn-white" onClick={() => setMergeOpen(false)}>
+                {vt(lang, 'talk.thread.cancel')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="v3-cate-cloud" aria-busy="true">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="skel-block" style={{ inlineSize: 96, blockSize: 32, borderRadius: 999 }} />
             ))}
-            <span className="justfix"></span>
-          </JustifyRow>
-          {loading && <LoadingBlock />}
-          {!loading && data.items.length === 0 && <EmptyBlock />}
-        </div>
+          </div>
+        ) : pageItems.length === 0 ? (
+          <div className="empty-state">
+            <p>{vt(lang, 'cate.empty')}</p>
+          </div>
+        ) : (
+          <div className="v3-cate-cloud">
+            {pageItems.map((item, i) => (
+              <Link
+                key={`${item.id ?? 'i'}-${i}`}
+                href={`/wiki/${item.id ?? 0}`}
+                className="v3-cate-pill"
+              >
+                {item.title || `#${item.id}`}
+              </Link>
+            ))}
+          </div>
+        )}
 
-        <LinkPager base={URLS.cate(data.id)} page={page} total={total} onChange={goPage} />
-      </div>
-    </Shell>
+        {total > 1 && !loading && (
+          <div className="v3-pager">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              {vt(lang, 'talk.inbox.prev')}
+            </button>
+            <span className="v3-pager-info num">
+              {page} / {total}
+            </span>
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page >= total}
+              onClick={() => setPage((p) => Math.min(total, p + 1))}
+            >
+              {vt(lang, 'talk.inbox.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

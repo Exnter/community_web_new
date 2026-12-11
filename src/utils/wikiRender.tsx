@@ -5,10 +5,11 @@ import { fetchWikiLang } from '../network/pageWeb'
 import { showNotify } from '../lib/notify'
 import { t as i18nT } from '../i18n'
 import {
-  renderWiki, renderChat, wikiRenderOptions, escapeHtml, sanitizeUrl, sanitizeRenderedHtml,
-  looksLikeLegacyHtml, sanitizeLegacyHtml, detectWikiLang, isWikiLang, resolveAutoWikiLang,
+  renderWiki, renderChat, wikiRenderOptions, escapeHtml, sanitizeUrl,
+  looksLikeLegacyHtml, detectWikiLang, isWikiLang, resolveAutoWikiLang,
   type WikiTemplate, type WikiRenderOptions, type WikiLang,
 } from './wiki'
+import { sanitizeHtml } from './security'
 import { renderTemplateHtml, applyTemplateHtml } from './wikiTemplates'
 
 
@@ -54,14 +55,14 @@ export function wikiToHtml(
 ): { html: string; templates: WikiTemplate[] } {
   const text = String(raw ?? '')
   const r = renderWiki(text, wikiRenderOptions({ ...RENDER_OPTIONS, ...options }))
-  const html = sanitizeRenderedHtml(r.html)
+  const html = sanitizeHtml(r.html)
   if (html.startsWith(FEISHU_PREFIX)) {
     const url = sanitizeUrl(html.replace(/<\/?p>/g, '').trim())
     if (!/^https:\/\/cbo17ty22x\.feishu\.cn\/wiki\/[A-Za-z0-9_?=&%#./-]*$/.test(url)) {
       return { html, templates: [] }
     }
     return {
-      html: `<iframe width="100%" height="1145px" frameborder="0" seamless src="${url}"></iframe>`,
+      html: `<iframe width="100%" height="1145px" frameborder="0" sandbox="allow-scripts allow-same-origin allow-popups" referrerpolicy="no-referrer" src="${url}"></iframe>`,
       templates: [],
     }
   }
@@ -97,7 +98,7 @@ export function useWikiHtml(raw: string, options: Partial<WikiRenderOptions> = {
           return renderTemplateHtml(tr, tmpl, emptyResp)
         }
       }))
-      if (alive) setFilled({ src: result, html: sanitizeRenderedHtml(applyTemplateHtml(result.html, blocks)) })
+      if (alive) setFilled({ src: result, html: sanitizeHtml(applyTemplateHtml(result.html, blocks)) })
     })()
     return () => { alive = false }
   }, [result])
@@ -222,7 +223,7 @@ export function useWikiOrLegacyHtml(raw: string, options: Partial<WikiRenderOpti
   const isHtml = looksLikeLegacyHtml(raw)
   const wikiHtml = useWikiHtml(isHtml ? '' : raw, options)
   return useMemo(
-    () => (isHtml ? sanitizeLegacyHtml(raw) : wikiHtml),
+    () => (isHtml ? sanitizeHtml(raw) : wikiHtml),
     [isHtml, raw, wikiHtml],
   )
 }
@@ -236,7 +237,7 @@ export const renderTalkHtml = (raw: string, renderer?: string): string => {
       ...RENDER_OPTIONS,
       literalTemplates: true,
     })).html
-  return sanitizeRenderedHtml(html)
+  return sanitizeHtml(html)
 }
 
 export const renderTalkSmallHtml = (
@@ -245,7 +246,7 @@ export const renderTalkSmallHtml = (
   meta: { name: string; userUrl: string; time: string },
 ): string => {
   const body = renderTalkHtml(raw, renderer)
-  return sanitizeRenderedHtml(
+  return sanitizeHtml(
     `<a href="${sanitizeUrl(meta.userUrl)}" class="name">${escapeHtml(meta.name)}</a>`
     + body
     + `<span class="time">${escapeHtml(meta.time)}</span>`

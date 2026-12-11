@@ -1,14 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Shell } from '../../components/Layout'
-import { Pager } from '../../components/fragments'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useI18n } from '../../i18n'
+import Error404 from '../errors/Error404'
+import AvatarImage from '../../components/AvatarImage'
+import ModeIcon from '../../components/ModeIcon'
 import { useLoad } from '../../lib/useLoad'
-import { URLS, staticUrl } from '../../lib/urls'
 import { fetchEventRank } from '../../network/pageContent'
-import { avatarUrl, coverUrl } from '../../utils/formatters'
-import { t as i18nT } from '../../i18n'
+import { avatarUrl, coverUrl, modeLabel } from '../../utils/formatters'
 import { asString as s, num as n, asArray } from '../../utils/data'
 import type { AnyRec as Rec } from '../../utils/data'
+import { vt } from '../../utils/v3Text'
+import { parsePositiveIntId } from '../../utils/security'
 
 type EventRankData = {
   record: Rec
@@ -19,25 +24,21 @@ type EventRankData = {
 }
 const FALLBACK: EventRankData = { record: {}, charts: [], list: [], cover: '', total: 1 }
 
-const coverSrc = (v: unknown): string => {
-  const raw = s(v)
-  if (!raw) return staticUrl('img/cover.png')
-  return coverUrl(raw)
-}
-
 export default function EventRank() {
+  const { lang, t } = useI18n()
   const { pathname } = useLocation()
-  const m = pathname.match(/^\/score\/event_rank\/(\d+)/)
-  const eid = m ? Number(m[1]) : 0
-
+  const m = pathname.match(/^\/score\/event_rank\/(\d+)\/?$/)
+  const eid = parsePositiveIntId(m?.[1]) ?? 0
   const [page, setPage] = useState(1)
 
-  const { data } = useLoad<EventRankData>(
+  const { data, loading } = useLoad<EventRankData>(
     async () => {
+      if (eid <= 0) return FALLBACK
       const res = (await fetchEventRank(eid, page)) as Rec
-      const d: Rec = (res?.data && !Array.isArray(res.data) && typeof res.data === 'object')
-        ? (res.data as Rec)
-        : {}
+      const d: Rec =
+        res?.data && !Array.isArray(res.data) && typeof res.data === 'object'
+          ? (res.data as Rec)
+          : {}
       return {
         record: (d.record ?? res.record ?? {}) as Rec,
         charts: asArray<Rec>(d.charts ?? res.charts ?? d.data ?? []),
@@ -52,77 +53,165 @@ export default function EventRank() {
 
   const record = data.record
 
+  useEffect(() => {
+    if (eid > 0) {
+      document.title = `${s(record.name) || t('Event record')} · Malody V`
+    }
+  }, [eid, record.name, t])
+
+  if (eid <= 0) return <Error404 />
+
   return (
-    <Shell variant="wide" title={s(record.name) || i18nT('Event record')} css={['wiki.css', 'tmpl.css']} contCls="">
-      <div className="song_title g_rblock">
-        <div className="coverb">
-          <div className="cover" style={{ backgroundImage: `url(${coverSrc(data.cover)})` }}></div>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/score/event" fallbackLabel={t('nav.events')} />
+          {eid > 0 && (
+            <Link href={`/score/event?eid=${eid}`} className="btn-white btn-sm">
+              #{eid} →
+            </Link>
+          )}
         </div>
-        <div className="right">
-          <h2 className="textfix title"><span className="textfix artist">{s(record.name)}</span></h2>
-          <h2 className="sub"> </h2>
-          <h2 className="sub">
-            <label>From</label>:<span>{s(record.start_time)} (UTC)</span>&nbsp;&nbsp;
-            <label>To</label>:<span>{s(record.end_time)} (UTC)</span>
-          </h2>
-        </div>
-        <div className="tool"></div>
-      </div>
 
-      <div className="g_cont2 g_rblock" style={{ textAlign: 'left' }}>
-        {data.charts.map((item: Rec, i: number) => {
-          const chart: Rec = (item.chart ?? item) as Rec
-          const song: Rec = (chart.song ?? {}) as Rec
-          return (
-            <div className="g_tmpl_event" key={i}>
-              <a href={URLS.chartPage(chart.id)} style={{ backgroundImage: `url(${coverSrc(song.cover_url ?? song.cover)})` }}></a>
-              <div className="right">
-                <p className="title textfix">
-                  <img src={staticUrl(`img/mode/mode-${n(chart.mode)}.png`)} alt="mode" />
-                  <span className="textfix" style={{ maxWidth: '150px' }}>{s(song.title)}</span>-{s(chart.version)}
+        <div className="page-head-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            {data.cover && (
+              <img
+                src={coverUrl(data.cover)}
+                alt={s(record.name)}
+                style={{ inlineSize: 72, blockSize: 72, borderRadius: 16, objectFit: 'cover' }}
+              />
+            )}
+            <div>
+              <h1>{s(record.name) || t('Event record')}</h1>
+              {(record.start_time || record.end_time) && (
+                <p className="page-head-sub num">
+                  {s(record.start_time)} — {s(record.end_time)} (UTC)
                 </p>
-                {Boolean(item.finish) && <span className="fin">Complete</span>}
-              </div>
+              )}
             </div>
-          )
-        })}
-      </div>
-
-      <div className="g_cont2 g_rblock">
-        <div className="g_wiki">
-          <span className="clear"></span>
-          <div className="score_area" style={{ display: 'inline-block' }}>
-            <div className="list_head">
-              <span className="rank">{i18nT('Rank')}</span>
-              <span className="name">{i18nT('Player')}</span>
-              <span className="score">{i18nT('Score')}</span>
-            </div>
-            <ul className="list">
-              {data.list.map((item: Rec, i: number) => {
-                const uid = item.user_id ?? item.uid ?? item.user ?? 0
-                const name = s(item.user_id__username ?? item.username ?? item.name)
-                return i > 2 ? (
-                  <li key={i}>
-                    <span className="rank">{i + 1}</span>
-                    <span className="name textfix"><a href={URLS.user(uid)}>{name}</a></span>
-                    <span className="score">{s(item.total ?? item.score)}</span>
-                  </li>
-                ) : (
-                  <li className="top" key={i}>
-                    <span className="rank"><img className="g_round" src={avatarUrl(item.avatar, uid)} alt={name} /></span>
-                    <i className={`label top-${i + 1}`}></i>
-                    <span className="name textfix"><a href={URLS.user(uid)}>{name}</a></span>
-                    <span className="score">{s(item.total ?? item.score)}</span>
-                  </li>
-                )
-              })}
-            </ul>
           </div>
-          <span className="clear"></span>
         </div>
-      </div>
+      </section>
 
-      <Pager page={page} total={data.total} onChange={(p: number) => { setPage(p) }} />
-    </Shell>
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+        {data.charts.length > 0 && (
+          <div className="v3-daily-grid">
+            {data.charts.map((item: Rec, i: number) => {
+              const chart: Rec = (item.chart ?? item) as Rec
+              const song: Rec = (chart.song ?? {}) as Rec
+              const modeId = n(chart.mode, 0)
+              return (
+                <article className="v3-daily-card" key={`${chart.id ?? i}`}>
+                  <Link href={`/chart/${chart.id}`}>
+                    <img
+                      className="v3-daily-cover"
+                      src={coverUrl(s(song.cover_url ?? song.cover))}
+                      alt={s(song.title)}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                  </Link>
+                  <div className="v3-daily-body">
+                    <Link href={`/chart/${chart.id}`} className="v3-daily-title">
+                      {s(song.title)}
+                    </Link>
+                    <div className="v3-daily-meta">
+                      <span className="pill-tag">
+                        <ModeIcon mode={modeId} size={12} />
+                        {modeLabel(modeId)}
+                      </span>
+                      <span>{s(chart.version)}</span>
+                      {Boolean(item.finish) && <span className="pill-tag is-ink">Complete</span>}
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="v3-list-sheet" aria-busy="true">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="v3-row-card">
+                <div className="skel-block" style={{ inlineSize: '52%', blockSize: 16 }} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="v3-table-sheet">
+            <table className="v3-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 64 }}>#</th>
+                  <th>{t('Player')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('Score')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.list.map((item: Rec, i: number) => {
+                  const uid = n(item.user_id ?? item.uid ?? item.user, 0)
+                  const name = s(item.user_id__username ?? item.username ?? item.name) || `UID ${uid}`
+                  const rank = (page - 1) * 20 + i + 1
+                  return (
+                    <tr key={`${uid}-${i}`}>
+                      <td className="num" style={{ fontWeight: 700, color: rank <= 3 ? 'var(--ink-900)' : 'var(--ink-500)' }}>
+                        {rank}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <AvatarImage
+                            src={avatarUrl(s(item.avatar), uid, 64)}
+                            seed={uid || name}
+                            alt={name}
+                            width={32}
+                            height={32}
+                            className="avatar-img"
+                          />
+                          <Link
+                            href={`/accounts/user/${uid}`}
+                            style={{ fontWeight: 600, color: 'var(--ink-900)', textDecoration: 'none' }}
+                          >
+                            {name}
+                          </Link>
+                        </div>
+                      </td>
+                      <td className="num" style={{ textAlign: 'right', fontWeight: 600, color: 'var(--ink-900)' }}>
+                        {n(item.total ?? item.score, 0).toLocaleString()}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {data.total > 1 && !loading && (
+          <div className="v3-pager">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              {vt(lang, 'talk.inbox.prev')}
+            </button>
+            <span className="v3-pager-info num">
+              {page} / {data.total}
+            </span>
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page >= data.total}
+              onClick={() => setPage((p) => Math.min(data.total, p + 1))}
+            >
+              {vt(lang, 'talk.inbox.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

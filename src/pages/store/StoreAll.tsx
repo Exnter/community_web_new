@@ -1,12 +1,16 @@
-import { useState } from 'react'
-import { DefaultSidebar, Shell } from '../../components/Layout'
-import { asArray, num } from '../../utils/data'
-import { EmptyBlock, JustifyRow, LoadingBlock } from '../../components/fragments'
+import { useEffect, useState } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { showNotify } from '../../lib/notify'
 import { buyStoreItem, fetchMyItems } from '../../network/pageContent'
-import { t as i18nT } from '../../i18n'
+import { asArray, num } from '../../utils/data'
 import { payloadOf } from '../../utils/response'
+import { vt } from '../../utils/v3Text'
 
 type StoreItemRow = {
   item?: {
@@ -27,80 +31,132 @@ type StoreItemRow = {
 }
 
 export default function StoreAll() {
-  const { data: rows, loading, error, reload } = useLoad<StoreItemRow[]>(
+  const { lang, t } = useI18n()
+  const { isLoggedIn } = useAuth()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
+
+  useEffect(() => {
+    document.title = `${vt(lang, 'store.title')} · Malody V`
+  }, [lang])
+
+  const { data: rows, loading, reload } = useLoad<StoreItemRow[]>(
     async () => asArray<StoreItemRow>(payloadOf(await fetchMyItems())),
-    [],
+    [isLoggedIn],
     [] as StoreItemRow[],
   )
-  const [lock, setLock] = useState(false)
+  const [buyingId, setBuyingId] = useState<string | null>(null)
 
-  const onBuy = async (id: number | string) => {
-    if (lock) return
-    setLock(true)
+  const handleBuy = async (id: number | string, name: string, price: number) => {
+    if (buyingId !== null) return
+    const ok = await confirm({
+      title: vt(lang, 'store.buyConfirmTitle'),
+      message: vt(lang, 'store.buyConfirmMsg', { name, price: price.toLocaleString() }),
+      confirmLabel: vt(lang, 'store.buy'),
+    })
+    if (!ok) return
+    setBuyingId(String(id))
     try {
       const resp = await buyStoreItem(id)
       const code = num(resp?.code, 0)
       if (code < 0) {
         const msg =
-          code === -4 ? 'You already have it!'
-            : code === -3 ? 'Gold not enough'
-              : code === -2 ? i18nT('Operation failed')
+          code === -4
+            ? 'You already have it!'
+            : code === -3
+              ? 'Gold not enough'
+              : code === -2
+                ? t('Operation failed')
                 : 'Internal error'
-        showNotify(msg, 'err')
+        toast(msg, 'error')
       } else {
-        showNotify(`Thanks for coming, gold: -${num(resp?.data?.price ?? resp?.price, 0)}`, 'succ')
+        const spent = num(resp?.data?.price ?? resp?.price, price)
+        toast(vt(lang, 'store.buySuccess', { price: spent.toLocaleString() }), 'success')
         reload()
       }
     } catch {
-      showNotify('Internal error', 'err')
+      toast('Internal error', 'error')
     } finally {
-      setLock(false)
+      setBuyingId(null)
     }
   }
 
   return (
-    <Shell
-      variant="two-col"
-      title={i18nT('Store')}
-      css={['store.css', 'akari.css']}
-      sidebar={
-        <>
-          <DefaultSidebar />
-          <a href="/store/my">My items</a>
-        </>
-      }
-    >
-      <div className="g_title">{i18nT('Store')}</div>
-      <div className="g_cont all_store">
-        <div className="items">
-          {loading && <LoadingBlock />}
-          {!loading && error && rows.length === 0 && <EmptyBlock />}
-          <JustifyRow>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/store/skin" fallbackLabel={vt(lang, 'skinEntry.backSkins')} />
+          {isLoggedIn && (
+            <Link href="/store/my" className="btn-white btn-sm">
+              {vt(lang, 'store.myItemsBtn')}
+            </Link>
+          )}
+        </div>
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'store.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'store.sub')}</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block">
+        {loading ? (
+          <div className="v3-store-grid" aria-busy="true">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="v3-store-card">
+                <div className="skel-block" style={{ inlineSize: '46%', blockSize: 18 }} />
+                <div className="skel-block" style={{ inlineSize: '86%', blockSize: 14 }} />
+                <div className="skel-block" style={{ inlineSize: '30%', blockSize: 32, marginBlockStart: 8 }} />
+              </div>
+            ))}
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="empty-state">
+            <p>{vt(lang, 'store.empty')}</p>
+          </div>
+        ) : (
+          <div className="v3-store-grid">
             {rows.map((row, idx) => {
               const it = row.item ?? row
               const id = it.id ?? ''
+              const name = String(it.name ?? '')
+              const price = num(it.price, 0)
               const type = num(it.type, 0)
               return (
-                <div className="item g_round" data-id={id} key={`${id}-${idx}`}>
-                  <p>
-                    <span className="name">{it.name ?? ''}</span><span className="price">{num(it.price, 0)} gold</span>
-                    <a href="#" className="g_btn" onClick={(e) => { e.preventDefault(); void onBuy(id) }}>Buy</a>
-                  </p>
-                  <p className="des">{it.detail ?? ''}</p>
-                  {row.buy && (
-                    <p className="sub">
-                      {type === 1
-                        ? <>Expire Date:{row.buy.endtime_str ?? ''}</>
-                        : <>Left:{row.buy.count ?? 0}</>}
-                    </p>
-                  )}
-                </div>
+                <article className="v3-store-card" key={`${id}-${idx}`}>
+                  <div className="v3-store-card-top">
+                    <h2 className="v3-store-name">{name}</h2>
+                    <span className="pill-tag num">
+                      {vt(lang, 'store.gold', { n: price.toLocaleString() })}
+                    </span>
+                  </div>
+                  <p className="v3-store-desc">{it.detail ?? ''}</p>
+                  <div className="v3-store-foot">
+                    <span className="num" style={{ fontSize: 12.5, color: 'var(--ink-500)' }}>
+                      {row.buy
+                        ? type === 1
+                          ? vt(lang, 'store.expire', { date: row.buy.endtime_str ?? '—' })
+                          : vt(lang, 'store.left', { count: num(row.buy.count, 0) })
+                        : ''}
+                    </span>
+                    {isLoggedIn && (
+                      <button
+                        type="button"
+                        className="btn-ink btn-sm"
+                        disabled={buyingId !== null}
+                        onClick={() => void handleBuy(id, name, price)}
+                      >
+                        {vt(lang, 'store.buy')}
+                      </button>
+                    )}
+                  </div>
+                </article>
               )
             })}
-            <span className="justfix"></span>
-          </JustifyRow>
-        </div>
-      </div>
-    </Shell>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

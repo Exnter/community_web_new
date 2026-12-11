@@ -8,7 +8,7 @@ import { payloadOf, type Rec } from '../../utils/response'
 // 展示侧 CDN 域名与 formatters.ts 保持不变。
 export const IMG_HOST = 'https://ma-img.oss-cn-shanghai.aliyuncs.com'
 // ma-static 静态文件桶保留在又拍云，不迁移。
-export const STATIC_HOST = 'http://v0.api.upyun.com/ma-static'
+export const STATIC_HOST = 'https://v0.api.upyun.com/ma-static'
 
 export type UploadTarget = { id?: number | string }
 export type UploadSong = { id?: number | string; cover?: string; cover_url?: string }

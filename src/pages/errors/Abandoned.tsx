@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Shell, DefaultSidebar } from '../../components/Layout'
-import { URLS } from '../../lib/urls'
-import { t as i18nT } from '../../i18n'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import { useI18n } from '../../i18n'
+import { vt } from '../../utils/v3Text'
 
 export default function Abandoned({
-  title = '该页面已停用',
-  message = 'This page is no longer available.',
-  backHref = URLS.index,
+  title,
+  message,
+  backHref = '/',
   children,
 }: {
   title?: string
@@ -14,15 +15,26 @@ export default function Abandoned({
   backHref?: string
   children?: ReactNode
 }) {
+  const { lang } = useI18n()
+
+  useEffect(() => {
+    document.title = `${title || vt(lang, 'error.abandoned.title')} · Malody V`
+  }, [lang, title])
+
   return (
-    <Shell variant="two-col" title="Page abandoned" css={['akari.css']} sidebar={<DefaultSidebar />}>
-      <div className="g_title">{title}</div>
-      <div className="g_cont">
-        <div className="g_memo"><span className="g_round">{message}</span></div>
+    <PageShell>
+      <div className="v3-status-wrap">
+        <span className="v3-status-code">ARCHIVED</span>
+        <h1>{title || vt(lang, 'error.abandoned.title')}</h1>
+        <p>{message || vt(lang, 'error.abandoned.desc')}</p>
         {children}
-        <p><a className="g_btn" href={backHref}>Back to home</a></p>
+        <div className="v3-status-actions">
+          <Link href={backHref} className="btn-ink btn-sm">
+            {vt(lang, 'error.goHome')}
+          </Link>
+        </div>
       </div>
-    </Shell>
+    </PageShell>
   )
 }
 
@@ -40,6 +52,7 @@ const resolveTarget = (): string => {
 }
 
 export function LegacyRedirect({ autoRedirect = false }: { autoRedirect?: boolean }) {
+  const { lang } = useI18n()
   const [target] = useState<string>(resolveTarget)
 
   useEffect(() => {
@@ -47,29 +60,34 @@ export function LegacyRedirect({ autoRedirect = false }: { autoRedirect?: boolea
     window.location.replace(target)
   }, [autoRedirect, target])
 
-  const go = (url: string, _name: string) => {
-    window.location.href = url
-  }
-
   return (
-    <Shell variant="two-col" title={i18nT('Talk')} css={['akari.css']} sidebar={<DefaultSidebar />}>
-      <div className="g_title">{i18nT('Talk')}</div>
-      <div className="g_cont">
-        <div className="g_memo"><span className="g_round">Talk has moved out of the community site.</span></div>
-        <p>Please continue the discussion on our official channels:</p>
-        <p>
+    <PageShell>
+      <div className="v3-status-wrap">
+        <span className="v3-status-code">COMMUNITY</span>
+        <h1>{vt(lang, 'error.abandoned.title')}</h1>
+        <p>Community discussion channels have moved to Discord and TapTap.</p>
+        <div className="v3-status-actions">
           <a
-            className="g_btn"
+            className={target === DISCORD_URL ? 'btn-ink btn-sm' : 'btn-white btn-sm'}
             href={DISCORD_URL}
-            onClick={(e) => { e.preventDefault(); go(DISCORD_URL, 'Discord') }}
-          >Discord{target === DISCORD_URL ? ' (Recommended)' : ''}</a>
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Discord
+          </a>
           <a
-            className="g_btn"
+            className={target === TAPTAP_URL ? 'btn-ink btn-sm' : 'btn-white btn-sm'}
             href={TAPTAP_URL}
-            onClick={(e) => { e.preventDefault(); go(TAPTAP_URL, 'TapTap') }}
-          >TapTap{target === TAPTAP_URL ? ' (Recommended)' : ''}</a>
-        </p>
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            TapTap
+          </a>
+          <Link href="/" className="btn-white btn-sm">
+            {vt(lang, 'error.goHome')}
+          </Link>
+        </div>
       </div>
-    </Shell>
+    </PageShell>
   )
 }

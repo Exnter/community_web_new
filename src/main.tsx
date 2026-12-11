@@ -1,12 +1,19 @@
+import './styles/fonts'
+import './styles/clarity.css'
+import './styles/pages.css'
+import './styles/v3-clarity.css'
+import './styles/v3-bridge.css'
+
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { SessionProvider } from './components/SessionProvider'
 import GlobalLoading from './components/GlobalLoading'
-import { I18nProvider } from './i18n'
+import OverlayScrollbar from './components/OverlayScrollbar'
+import { ScrollToTop } from './context/RouterContext'
 import { installWindowUrls } from './lib/urls'
-import './styles/index.css'
 
 installWindowUrls()
 
@@ -14,14 +21,16 @@ const root = document.getElementById('root')
 if (root) {
   createRoot(root).render(
     <React.StrictMode>
-      <BrowserRouter>
-        <SessionProvider>
-          <I18nProvider>
+      <ErrorBoundary>
+        <BrowserRouter>
+          <ScrollToTop />
+          <SessionProvider>
             <App />
+            <OverlayScrollbar />
             <GlobalLoading />
-          </I18nProvider>
-        </SessionProvider>
-      </BrowserRouter>
+          </SessionProvider>
+        </BrowserRouter>
+      </ErrorBoundary>
     </React.StrictMode>,
   )
 }
