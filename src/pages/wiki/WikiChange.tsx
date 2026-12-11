@@ -1,23 +1,43 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Shell, DefaultSidebar } from '../../components/Layout'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { LoadingBlock, EmptyBlock } from '../../components/fragments'
-import { showNotify } from '../../lib/notify'
-import { URLS } from '../../lib/urls'
 import { fetchWikiChange, fetchWikiBackup, saveWikiBackup } from '../../network/pageWeb'
-import { t as i18nT } from '../../i18n'
+import { isEditor } from '../../utils/auth'
+import { avatarUidUrl } from '../../utils/formatters'
+import { num } from '../../utils/data'
 import { listOf } from '../../utils/response'
+import { vt } from '../../utils/v3Text'
+import AvatarImage from '../../components/AvatarImage'
 import { changeKeyOf, nameOf, uidOf, type ChangeItem } from './wikiChangeModel'
 
 type Tab = 'changes' | 'backup'
 const FALLBACK: ChangeItem[] = []
 
 export default function WikiChange() {
+  const { lang, t } = useI18n()
+  const { isLoggedIn, groups } = useAuth()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
   const [sp, setSp] = useSearchParams()
-  const pid = sp.get('pid') ?? '0'
+  const rawPid = sp.get('pid') ?? '0'
+  const pid = /^\d+$/.test(rawPid) ? rawPid : '0'
+  const canManageBackup = isLoggedIn && isEditor(groups)
   const [tab, setTab] = useState<Tab>('changes')
   const [backupContent, setBackupContent] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const activeTab: Tab = canManageBackup ? tab : 'changes'
+
+  useEffect(() => {
+    document.title = `${vt(lang, 'wikiChange.title')} · Malody V`
+  }, [lang])
 
   const { data, loading } = useLoad<ChangeItem[]>(
     async () => listOf<ChangeItem>(await fetchWikiChange(pid), ['content', 'items', 'list']),
@@ -28,58 +48,164 @@ export default function WikiChange() {
   const items = data ?? []
 
   const readBackup = async () => {
+    if (!canManageBackup) return
+    setBusy(true)
     try {
       const resp: any = await fetchWikiBackup(pid)
       setBackupContent(String(resp?.data?.content ?? resp?.content ?? resp?.data ?? ''))
-    } catch { }
-  }
-
-  const writeBackup = async () => {
-    if (!window.confirm('Sure to recover from old version?')) return
-    try {
-      await saveWikiBackup(pid, backupContent)
-      showNotify('Recover successful!')
+      toast('Loaded backup')
     } catch {
-      showNotify('Recover failed', 'err')
+      toast('Failed to read backup', 'error')
+    } finally {
+      setBusy(false)
     }
   }
 
+  const writeBackup = async () => {
+    if (!canManageBackup) return
+    const ok = await confirm({
+      title: t('Backup'),
+      message: 'Recover this wiki page from the backup content?',
+      confirmLabel: t('Confirm'),
+      danger: true,
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      await saveWikiBackup(pid, backupContent)
+      toast('Recover successful!', 'success')
+    } catch {
+      toast('Recover failed', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const numericPid = num(pid, 0)
+
   return (
-    <Shell variant="two-col" css={['akari.css']} sidebar={<DefaultSidebar />}>
-      <div className="g_title">Changes</div>
-      <div className="g_cont wiki_change">
-        <div className="g_actbar">
-          <a href="#" className="g_btn" onClick={(e) => { e.preventDefault(); window.history.back() }}>{i18nT('Back')}</a>
-          <a href="#" className={`g_btn${tab === 'changes' ? ' curr' : ''}`} onClick={(e) => { e.preventDefault(); setTab('changes') }}>Changes</a>
-          <a href="#" className={`g_btn${tab === 'backup' ? ' curr' : ''}`} onClick={(e) => { e.preventDefault(); setTab('backup') }}>{i18nT('Backup')}</a>
-          <input className="g_round" value={pid} placeholder="pid" onChange={(e) => setSp({ pid: e.target.value })} />
-          {tab === 'backup' && (
-            <>
-              <a href="#" className="g_btn btn" data-type="read" onClick={(e) => { e.preventDefault(); void readBackup() }}>Read</a>
-              <a href="#" className="g_btn btn" data-type="recover" onClick={(e) => { e.preventDefault(); void writeBackup() }}>Recover</a>
-            </>
-          )}
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink
+            fallback={numericPid > 0 ? `/wiki/${numericPid}` : '/page/latest'}
+            fallbackLabel={vt(lang, 'wikiChange.backPage')}
+          />
         </div>
-        {tab === 'changes' ? (
-          <>
-            {items.map((it, i) => (
-              <h1 key={changeKeyOf(it, i)}>
-                <a className="red" href={URLS.user(uidOf(it))}>{nameOf(it)}</a>
-                <span>{it.msg}</span>
-                <span className="textfix gray">-- {it.create_time_str}</span>
-              </h1>
-            ))}
-            {loading && <LoadingBlock />}
-            {!loading && items.length === 0 && <EmptyBlock />}
-          </>
+
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'wikiChange.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'wikiChange.sub')}</p>
+          </div>
+        </div>
+
+        <div className="v3-toolbar">
+          <div className="v3-chip-row">
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={activeTab === 'changes'}
+              onClick={() => setTab('changes')}
+            >
+              Changes
+            </button>
+            {canManageBackup && (
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={activeTab === 'backup'}
+                onClick={() => setTab('backup')}
+              >
+                {t('Backup')}
+              </button>
+            )}
+          </div>
+
+          <input
+            className="v3-input num"
+            style={{ maxInlineSize: 160, blockSize: 32, fontSize: 13 }}
+            type="text"
+            inputMode="numeric"
+            value={pid}
+            placeholder="PID"
+            onChange={(e) => setSp({ pid: e.target.value.replace(/\D+/g, '') || '0' })}
+          />
+        </div>
+      </section>
+
+      <section className="section-block">
+        {activeTab === 'changes' ? (
+          loading ? (
+            <div className="v3-list-sheet" aria-busy="true">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="v3-row-card">
+                  <div className="skel-block" style={{ inlineSize: '55%', blockSize: 15 }} />
+                </div>
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <div className="empty-state">
+              <p>{t('No Active Edit')}</p>
+            </div>
+          ) : (
+            <div className="v3-list-sheet">
+              {items.map((it, i) => {
+                const editorUid = num(uidOf(it), 0)
+                const editorName = nameOf(it) || 'Editor'
+                const rawMsg = String(it.msg || '').trim()
+                const displayMsg =
+                  editorName && rawMsg.startsWith(`${editorName} `)
+                    ? rawMsg.slice(editorName.length).trimStart()
+                    : rawMsg
+                return (
+                  <div className="v3-row-card" key={changeKeyOf(it, i)}>
+                    <AvatarImage
+                      src={avatarUidUrl(editorUid)}
+                      seed={editorUid || editorName}
+                      alt={editorName}
+                      width={34}
+                      height={34}
+                      className="avatar-img"
+                    />
+                    <div className="v3-row-main">
+                      <div className="v3-row-title">
+                        <Link
+                          href={editorUid > 0 ? `/accounts/user/${editorUid}` : '#'}
+                          style={{ color: 'var(--ink-900)', textDecoration: 'none' }}
+                        >
+                          <strong>{editorName}</strong>
+                        </Link>
+                        <span style={{ color: 'var(--ink-700)' }}>{displayMsg}</span>
+                      </div>
+                    </div>
+                    <span className="v3-row-sub num">{it.create_time_str || '—'}</span>
+                  </div>
+                )
+              })}
+            </div>
+          )
         ) : (
-          <div className="g_wiki">
-            <h1 className="msg">{i18nT('Backup')}</h1>
-            <textarea value={backupContent} onChange={(e) => setBackupContent(e.target.value)} cols={80} rows={12} dir="ltr" />
-            <p>Use Read to load a backup, Recover to restore from it.</p>
+          <div className="v3-editor-sheet">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 14, color: 'var(--ink-900)' }}>{t('Backup')} · #{pid}</strong>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn-white btn-sm" disabled={busy} onClick={() => void readBackup()}>
+                  Read
+                </button>
+                <button type="button" className="btn-ink btn-sm" disabled={busy} onClick={() => void writeBackup()}>
+                  Recover
+                </button>
+              </div>
+            </div>
+            <textarea
+              className="v3-code-editor"
+              value={backupContent}
+              onChange={(e) => setBackupContent(e.target.value)}
+            />
           </div>
         )}
-      </div>
-    </Shell>
+      </section>
+    </PageShell>
   )
 }

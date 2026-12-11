@@ -1,31 +1,38 @@
-import { useState } from 'react'
-import { Shell } from '../../components/Layout'
-import { Pager } from '../../components/fragments'
+import { useEffect, useState } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useI18n, type Locale } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
 import { fetchLimitList } from '../../network/pageWeb'
-import { t as i18nT } from '../../i18n'
+import { avatarUidUrl } from '../../utils/formatters'
 import { asString as s, asArray, num } from '../../utils/data'
 import type { AnyRec as Rec } from '../../utils/data'
+import { vt } from '../../utils/v3Text'
+import AvatarImage from '../../components/AvatarImage'
 
 type LimitData = { items: Rec[]; total: number }
 const FALLBACK: LimitData = { items: [], total: 1 }
 
+const LIMIT_BITS = [1, 2, 4, 8, 16, 32, 64, 128] as const
 
-const limitText = (level: number): string => {
-  if ((level & 1) > 0) return 'Change Wiki/Meta'
-  if ((level & 2) > 0) return 'Submit Scores'
-  if ((level & 4) > 0) return 'Upload Chart'
-  if ((level & 8) > 0) return 'Change Avatar/Banner'
-  if ((level & 32) > 0) return 'Recommend/Unrecommend'
-  if ((level & 16) > 0) return 'Follow Others'
-  if ((level & 64) > 0) return 'MP/Chat'
-  if ((level & 128) > 0) return 'Upload Skin'
-  return ''
+const decodeLimits = (level: number, lang: Locale): string[] => {
+  const tags: string[] = []
+  for (const bit of LIMIT_BITS) {
+    if ((level & bit) > 0) tags.push(vt(lang, `limit.type.${bit}`))
+  }
+  return tags
 }
 
 export default function Limit() {
+  const { lang } = useI18n()
   const [page, setPage] = useState(1)
-  const { data } = useLoad<LimitData>(
+
+  useEffect(() => {
+    document.title = `${vt(lang, 'limit.title')} · Malody V`
+  }, [lang])
+
+  const { data, loading } = useLoad<LimitData>(
     async () => {
       const res = (await fetchLimitList(page)) as Rec
       const d: Rec = (res?.data ?? {}) as Rec
@@ -39,34 +46,125 @@ export default function Limit() {
   )
 
   return (
-    <Shell variant="wide" title="Jail" css={['akari.css']} contCls="">
-      <div className="g_title">The Jail</div>
-      <div className="g_cont">
-        <div className="items">
-          <table className="jail_table">
-            <thead>
-              <tr>
-                <th style={{ width: '200px' }}>{i18nT('Name')}</th>
-                <th style={{ width: '250px' }}>Limitation</th>
-                <th style={{ width: '200px' }}>{i18nT('Release Date')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((item: Rec, i: number) => {
-                const u: Rec = (item.user ?? item) as Rec
-                return (
-                  <tr key={i}>
-                    <td>{s(u.username ?? item.username ?? item.name)}</td>
-                    <td>{limitText(num(item.level))}</td>
-                    <td>{s(item.end_str ?? item.end ?? item.time_str)}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/page/all/player" fallbackLabel={vt(lang, 'limit.colUser')} />
         </div>
-        <Pager page={page} total={data.total} onChange={(p: number) => { setPage(p) }} />
-      </div>
-    </Shell>
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'limit.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'limit.sub')}</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block">
+        {loading ? (
+          <div className="v3-list-sheet" aria-busy="true">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="v3-row-card">
+                <div className="skel-block" style={{ inlineSize: '28%', blockSize: 15 }} />
+                <div className="skel-block" style={{ inlineSize: '34%', blockSize: 15 }} />
+                <div className="skel-block" style={{ inlineSize: '20%', blockSize: 15, marginInlineStart: 'auto' }} />
+              </div>
+            ))}
+          </div>
+        ) : data.items.length === 0 ? (
+          <div className="empty-state">
+            <p>{vt(lang, 'limit.empty')}</p>
+          </div>
+        ) : (
+          <div className="v3-table-sheet">
+            <table className="v3-table">
+              <thead>
+                <tr>
+                  <th>{vt(lang, 'limit.colUser')}</th>
+                  <th>{vt(lang, 'limit.colType')}</th>
+                  <th style={{ textAlign: 'right' }}>{vt(lang, 'limit.colRelease')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((item: Rec, i: number) => {
+                  const u: Rec = (item.user ?? item) as Rec
+                  const uid = num(u.id ?? u.uid ?? item.uid ?? item.user_id, 0)
+                  const name = s(u.username ?? item.username ?? item.name) || '—'
+                  const tags = decodeLimits(num(item.level), lang)
+                  const release = s(item.end_str ?? item.end ?? item.time_str) || '—'
+                  return (
+                    <tr key={`${uid}-${i}`}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {uid > 0 && (
+                            <AvatarImage
+                              src={avatarUidUrl(uid)}
+                              seed={uid}
+                              alt={name}
+                              width={30}
+                              height={30}
+                              className="avatar-img"
+                            />
+                          )}
+                          {uid > 0 ? (
+                            <Link
+                              href={`/accounts/user/${uid}`}
+                              style={{ fontWeight: 600, color: 'var(--ink-900)', textDecoration: 'none' }}
+                            >
+                              {name}
+                            </Link>
+                          ) : (
+                            <span style={{ fontWeight: 600, color: 'var(--ink-900)' }}>{name}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {tags.length > 0 ? (
+                            tags.map((tag) => (
+                              <span key={tag} className="pill-tag">
+                                {tag}
+                              </span>
+                            ))
+                          ) : (
+                            <span style={{ color: 'var(--ink-400)' }}>—</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="num" style={{ textAlign: 'right', whiteSpace: 'nowrap', color: 'var(--ink-500)' }}>
+                        {release}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {data.total > 1 && !loading && (
+          <div className="v3-pager">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              {vt(lang, 'talk.inbox.prev')}
+            </button>
+            <span className="v3-pager-info num">
+              {page} / {data.total}
+            </span>
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page >= data.total}
+              onClick={() => setPage((p) => Math.min(data.total, p + 1))}
+            >
+              {vt(lang, 'talk.inbox.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

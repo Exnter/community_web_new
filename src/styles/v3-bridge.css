@@ -1,0 +1,713 @@
+/* ==========================================================================
+   Clarity V3 Bridge Stylesheet
+   Cleanly styles all V3-exclusive pages (Auth, Talk/Notify/Msg, Store/MyItems,
+   Upload, Wiki Cate/Change/Latest/Meta/Tmpl/Daily/Quest/Special, Admin, Errors)
+   inside the monochrome Clarity design language without affecting Clarity pages.
+   ========================================================================== */
+
+.v3-clarity-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-inline-size: 0;
+  color: var(--ink-700);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.v3-clarity-page.is-simple {
+  max-inline-size: 560px;
+  inline-size: 100%;
+  margin-inline: auto;
+  padding-block: 24px 12px;
+}
+
+.v3-clarity-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.v3-clarity-layout.has-sidebar {
+  grid-template-columns: minmax(0, 1fr) 276px;
+}
+.v3-clarity-sidebar:empty {
+  display: none;
+}
+.v3-clarity-layout.has-sidebar:has(> .v3-clarity-sidebar:empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 960px) {
+  .v3-clarity-layout.has-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v3-clarity-content,
+.v3-clarity-sidebar {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Legacy V3 Section Headings & Floating Surface Containers */
+.v3-clarity-page .g_title {
+  margin: 0;
+  padding: 0 2px;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.8vw, 28px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  color: var(--ink-900);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.v3-clarity-page .g_title a {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-500);
+}
+.v3-clarity-page .g_title a:hover {
+  color: var(--ink-900);
+}
+
+.v3-clarity-page .g_cont,
+.v3-clarity-page .g_cont2,
+.v3-clarity-sidebar-box {
+  padding: 22px 24px;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  min-inline-size: 0;
+}
+.v3-clarity-page .g_cont h2,
+.v3-clarity-page .g_cont h3,
+.v3-clarity-page .g_cont2 h2,
+.v3-clarity-page .g_cont2 h3 {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink-900);
+}
+.v3-clarity-page .g_cont p,
+.v3-clarity-page .g_cont2 p {
+  margin: 0 0 10px;
+}
+.v3-clarity-page .g_cont p:last-child,
+.v3-clarity-page .g_cont2 p:last-child {
+  margin-block-end: 0;
+}
+
+/* Links & Muted Text */
+.v3-clarity-page a {
+  color: var(--ink-900);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.v3-clarity-page a:hover {
+  color: var(--brand-600);
+}
+.v3-clarity-page .sub,
+.v3-clarity-page .time,
+.v3-clarity-page .desc,
+.v3-clarity-page .hint {
+  color: var(--ink-500);
+  font-size: 12.5px;
+}
+.v3-clarity-page .clear {
+  display: block;
+  clear: both;
+}
+
+/* Legacy V3 Buttons */
+.v3-clarity-page button,
+.v3-clarity-page .g_bt,
+.v3-clarity-page .g_btn,
+.v3-clarity-page input[type="submit"],
+.v3-clarity-page input[type="button"] {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--ink-900);
+  color: var(--surface);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease-apple-globalnav),
+    box-shadow var(--dur-fast) var(--ease-apple-globalnav),
+    opacity var(--dur-fast) var(--ease-apple-globalnav);
+}
+.v3-clarity-page button:hover,
+.v3-clarity-page .g_bt:hover,
+.v3-clarity-page .g_btn:hover,
+.v3-clarity-page input[type="submit"]:hover {
+  background: var(--ink-800);
+  color: var(--surface);
+  box-shadow: var(--shadow-pill);
+}
+.v3-clarity-page button:disabled,
+.v3-clarity-page input[type="submit"]:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.v3-clarity-page .g_bt.g_bt_sub,
+.v3-clarity-page .g_bt.secondary,
+.v3-clarity-page button.secondary {
+  background: var(--surface-soft);
+  color: var(--ink-800);
+}
+.v3-clarity-page .g_bt.g_bt_sub:hover,
+.v3-clarity-page .g_bt.secondary:hover,
+.v3-clarity-page button.secondary:hover {
+  background: var(--ink-200);
+  color: var(--ink-900);
+}
+
+/* Legacy V3 Inputs, Selects & Textareas */
+.v3-clarity-page input[type="text"],
+.v3-clarity-page input[type="password"],
+.v3-clarity-page input[type="email"],
+.v3-clarity-page input[type="number"],
+.v3-clarity-page input[type="url"],
+.v3-clarity-page input[type="search"],
+.v3-clarity-page textarea,
+.v3-clarity-page select,
+.v3-clarity-page .g_input {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  padding: 9px 14px;
+  border: 1px solid var(--hairline-mid);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-900);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  outline: none;
+  transition:
+    border-color var(--dur-fast) var(--ease-apple-globalnav),
+    background var(--dur-fast) var(--ease-apple-globalnav);
+}
+.v3-clarity-page input[type="text"]:focus,
+.v3-clarity-page input[type="password"]:focus,
+.v3-clarity-page input[type="email"]:focus,
+.v3-clarity-page input[type="number"]:focus,
+.v3-clarity-page textarea:focus,
+.v3-clarity-page select:focus {
+  border-color: var(--ink-900);
+}
+.v3-clarity-page textarea {
+  min-block-size: 120px;
+  resize: vertical;
+}
+
+/* Legacy V3 Tables */
+.v3-clarity-page table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.v3-clarity-page table th {
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-400);
+  border-block-end: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+.v3-clarity-page table td {
+  padding: 12px;
+  border-block-end: 1px solid var(--hairline);
+  color: var(--ink-700);
+  vertical-align: middle;
+}
+.v3-clarity-page table tbody tr:last-child td {
+  border-block-end: 0;
+}
+.v3-clarity-page table tbody tr:hover td {
+  background: var(--surface-soft);
+}
+
+/* Legacy V3 Lists & Pagers */
+.v3-clarity-page ul.list,
+.v3-clarity-page .g_list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v3-clarity-page ul.list > li,
+.v3-clarity-page .g_list > li {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.v3-clarity-page .pager,
+.v3-clarity-page .g_pager,
+.v3-clarity-page .g_more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block-start: 18px;
+}
+.v3-clarity-page .g_more a.fake,
+.v3-clarity-page .pager a.fake {
+  display: none;
+}
+.v3-clarity-page .pager a,
+.v3-clarity-page .pager span,
+.v3-clarity-page .g_pager a,
+.v3-clarity-page .g_pager span,
+.v3-clarity-page .g_more a,
+.v3-clarity-page .g_more span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 34px;
+  block-size: 34px;
+  padding: 0 13px;
+  border-radius: var(--r-pill);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-soft);
+  color: var(--ink-700);
+}
+.v3-clarity-page .g_more a:hover,
+.v3-clarity-page .pager a:hover,
+.v3-clarity-page .g_pager a:hover {
+  background: var(--ink-900);
+  color: var(--surface);
+}
+.v3-clarity-page .g_more > span,
+.v3-clarity-page .pager > span {
+  background: transparent;
+  color: var(--ink-500);
+  font-weight: 500;
+}
+.v3-clarity-page .pager .curr,
+.v3-clarity-page .pager .active,
+.v3-clarity-page .g_pager .curr,
+.v3-clarity-page .g_pager .active {
+  background: var(--ink-900);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+/* V3 Global POST Loading Overlay (Clarity Translucent Pill) */
+.g-loading-mask,
+.wb-loading-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.g-loading-box,
+.wb-loading-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-900);
+  box-shadow: var(--shadow-float);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.wb-loading-spin {
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--hairline-mid);
+  border-top-color: var(--ink-900);
+  animation: clarity-spin 0.75s linear infinite;
+}
+
+/* V3 Auth / Account Forms (Login, Register, Forgot, Reset, Change Email) */
+.v3-page-reg .v3-clarity-content.g_reg {
+  max-inline-size: 480px;
+  inline-size: 100%;
+  margin-inline: auto;
+  padding-block: 16px;
+}
+.v3-page-reg .g_cont {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.v3-page-reg .g_cont h1 {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-700);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.v3-page-reg .g_cont h1 label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-600);
+}
+.v3-page-reg .g_cont h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.v3-page-reg .g_cont h2 a {
+  color: var(--ink-500);
+}
+.v3-page-reg .g_cont h2 a:hover {
+  color: var(--ink-900);
+}
+.v3-page-reg .g_cont .g_btn.btn {
+  inline-size: 100%;
+  margin-block-start: 4px;
+}
+.v3-clarity-page .g_tip {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-500);
+}
+.v3-clarity-page .g_tip:not(:has(> span.curr)) {
+  display: none;
+}
+.v3-clarity-page .g_tip > span {
+  display: none;
+}
+.v3-clarity-page .g_tip > span.curr {
+  display: block;
+}
+.v3-clarity-page .g_tip > span.err.curr,
+.v3-clarity-page .g_tip.err,
+.v3-page-reg .g_cont h3.err {
+  color: var(--danger);
+}
+.v3-page-reg .g_cont h3 {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-500);
+}
+
+/* V3 Quest / Daily Tabs & Event Chart Cards */
+.v3-clarity-page .quest_tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.v3-clarity-page .quest_tabs .g_btn {
+  background: var(--surface);
+  color: var(--ink-700);
+  box-shadow: var(--shadow-card);
+}
+.v3-clarity-page .quest_tabs .g_btn:hover {
+  background: var(--surface-soft);
+  color: var(--ink-900);
+}
+.v3-clarity-page .quest_tabs .g_btn.curr {
+  background: var(--ink-900);
+  color: var(--surface);
+  box-shadow: var(--shadow-pill);
+}
+.v3-clarity-page .g_cont > .items:has(.g_tmpl_event) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 12px;
+  margin-block-start: 14px;
+}
+.v3-clarity-page .g_tmpl_event {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  min-inline-size: 0;
+  transition: background var(--dur-fast) var(--ease-apple-globalnav);
+}
+.v3-clarity-page .g_tmpl_event:hover {
+  background: var(--ink-200);
+}
+.v3-clarity-page .g_tmpl_event > a {
+  inline-size: 64px;
+  block-size: 64px;
+  border-radius: 10px;
+  background-color: var(--ink-200);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+.v3-clarity-page .g_tmpl_event .right {
+  min-inline-size: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.v3-clarity-page .g_tmpl_event .right p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+.v3-clarity-page .g_tmpl_event .right p.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v3-clarity-page .g_tmpl_event .right p.title img {
+  inline-size: 20px;
+  block-size: 20px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+/* V3 Action Bars & Notifications List */
+.v3-clarity-page .g_actbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-block-end: 16px;
+}
+.v3-clarity-page .g_actbar .g_btn[data-type="del"] {
+  background: var(--surface-soft);
+  color: var(--danger);
+}
+.v3-clarity-page .g_actbar .g_btn[data-type="del"]:hover {
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--danger);
+  box-shadow: none;
+}
+.v3-clarity-page .notify .list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v3-clarity-page .notify .list .item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  font-size: 13.5px;
+  color: var(--ink-700);
+}
+.v3-clarity-page .notify .list .item.new {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--ink-900);
+}
+.v3-clarity-page .notify .list .item > a:first-of-type {
+  font-weight: 600;
+}
+.v3-clarity-page .notify .list .item a.link_key {
+  margin-inline-start: auto;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-900);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-card);
+}
+.v3-clarity-page .notify .list .item a.link_key:hover {
+  background: var(--ink-900);
+  color: var(--surface);
+}
+.v3-clarity-page .g_memo {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ink-500);
+}
+
+/* V3 Category Chips, Store Grid & Utility Helpers */
+.v3-clarity-page .justfix,
+.v3-clarity-page .justfyHold {
+  display: none !important;
+}
+.v3-clarity-page .wiki_cate > div,
+.v3-clarity-page .wiki_cate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.v3-clarity-page .wiki_cate a {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: var(--r-pill);
+  background: var(--surface-soft);
+  color: var(--ink-800);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background var(--dur-fast) var(--ease-apple-globalnav), color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.v3-clarity-page .wiki_cate a:hover {
+  background: var(--ink-900);
+  color: var(--surface);
+}
+.v3-clarity-page .all_store .items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+.v3-clarity-page .all_store .item.g_round {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v3-clarity-page .all_store .item.g_round > p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.v3-clarity-page .all_store .item .name {
+  font-weight: 600;
+  color: var(--ink-900);
+}
+.v3-clarity-page .all_store .item .price {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-500);
+  margin-inline-end: auto;
+}
+.v3-clarity-page .all_store .item .des {
+  font-size: 13px;
+  color: var(--ink-600);
+}
+.v3-clarity-sidebar > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-900);
+}
+.v3-clarity-sidebar > a:hover {
+  background: var(--surface-soft);
+}
+.v3-clarity-page .g_empty,
+.v3-clarity-page .g_loading,
+.v3-clarity-page .empty_block {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ink-400);
+  font-size: 13.5px;
+}
+
+/* V3 Wiki Dynamic Templates styled in Clarity inside WikiViewer */
+.wiki-body .g_tmpl_activity {
+  margin-block: 10px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  padding: 12px;
+  transition: background var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .g_tmpl_activity:hover {
+  background: var(--ink-200);
+}
+.wiki-body .g_tmpl_activity > a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-decoration: none;
+  color: var(--ink-900);
+}
+.wiki-body .g_tmpl_activity .g_cover {
+  inline-size: 64px;
+  block-size: 64px;
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+.wiki-body .g_tmpl_activity .right {
+  min-inline-size: 0;
+  flex: 1;
+}
+.wiki-body .g_tmpl_activity p {
+  margin: 0;
+  line-height: 1.4;
+}
+.wiki-body .g_tmpl_activity .sub,
+.wiki-body .g_tmpl_activity .cond,
+.wiki-body .g_tmpl_activity .desc {
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+.wiki-body .g_action {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: var(--r-pill);
+  background: var(--ink-900);
+  color: var(--surface) !important;
+  text-decoration: none !important;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Upload Progress Bar in V3 Upload Pages */
+.v3-clarity-page .upload-progress {
+  margin-block-start: 10px;
+  inline-size: 100%;
+  block-size: 6px;
+  border-radius: var(--r-pill);
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+.v3-clarity-page .upload-progress-bar {
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--ink-900);
+  transition: width 180ms var(--ease-apple);
+}

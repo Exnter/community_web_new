@@ -1,29 +1,31 @@
-import { Shell, DefaultSidebar } from '../../components/Layout'
-import { staticUrl, URLS } from '../../lib/urls'
+import { useEffect } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import { useI18n } from '../../i18n'
+import { vt } from '../../utils/v3Text'
 
 export default function Error500() {
+  const { lang } = useI18n()
+
+  useEffect(() => {
+    document.title = `500 · Malody V`
+  }, [])
+
   return (
-    <Shell variant="simple" css={['akari.css']}>
-      <header id="header">
-        <div className="center">
-          <span><img src={staticUrl('img/icon-64.png')} /><a href={URLS.index}>Malody</a></span>
+    <PageShell>
+      <div className="v3-status-wrap">
+        <span className="v3-status-code">500</span>
+        <h1>{vt(lang, 'error.500.title')}</h1>
+        <p>{vt(lang, 'error.500.desc')}</p>
+        <div className="v3-status-actions">
+          <button type="button" className="btn-ink btn-sm" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+          <Link href="/" className="btn-white btn-sm">
+            {vt(lang, 'error.goHome')}
+          </Link>
         </div>
-      </header>
-      <div id="center">
-        <div id="content">
-          <div className="g_title">Wow, such a page, so empty, very bad</div>
-          <div className="g_cont p404">
-            <img src={staticUrl('img/500.png')} />
-          </div>
-        </div>
-        <div id="sidebar">
-          <DefaultSidebar />
-        </div>
-        <span className="clear"></span>
       </div>
-      <footer id="footer">
-        <span>Copyright © 2013 ~ 2014 Mugzone</span>
-      </footer>
-    </Shell>
+    </PageShell>
   )
 }

@@ -1,6 +1,9 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { translations } from './locales'
+import { clarityTranslations } from './i18nClarity'
 import type { Locale } from './i18nTypes'
+
+export type { Locale }
 
 export const LOCALES: { code: Locale; name: string }[] = [
   { code: 'zh-hans', name: '简体中文' },
@@ -58,7 +61,7 @@ const detectLocale = (): Locale => {
   return fallbackLocale
 }
 
-let currentLocale: Locale = readStoredLocale() ?? fallbackLocale
+let currentLocale: Locale = detectLocale()
 
 const formatMessage = (template: string, vars?: TranslateVars): string => {
   if (!vars) return template
@@ -69,9 +72,21 @@ const formatMessage = (template: string, vars?: TranslateVars): string => {
   return output
 }
 
+const clarityBucket = (loc: Locale): 'en' | 'zh-hans' | 'ja' => {
+  if (loc === 'ja') return 'ja'
+  if (loc === 'zh-hans' || loc === 'zh-hant') return 'zh-hans'
+  return 'en'
+}
+
 export const t = (key: string, vars?: TranslateVars): string => {
   const dict = translations[currentLocale] ?? {}
-  const template = dict[key] || translations[fallbackLocale]?.[key] || key
+  const cDict = clarityTranslations[clarityBucket(currentLocale)] ?? {}
+  const template =
+    dict[key] ||
+    cDict[key] ||
+    translations[fallbackLocale]?.[key] ||
+    clarityTranslations.en?.[key] ||
+    key
   return formatMessage(template, vars)
 }
 
@@ -92,6 +107,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     currentLocale = lang
     try {
       document.documentElement.lang = lang
+      document.documentElement.dataset.lang = lang
       localStorage.setItem(storageKey, lang)
     } catch {
     }
@@ -104,13 +120,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     currentLocale = locale
     setLangState(locale)
     try {
+      document.documentElement.lang = locale
+      document.documentElement.dataset.lang = locale
       localStorage.setItem(storageKey, locale)
-    } catch {
-    }
-    try {
-      if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-        window.location.reload()
-      }
+      window.dispatchEvent(new Event('malody:locale'))
     } catch {
     }
   }

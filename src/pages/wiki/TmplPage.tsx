@@ -1,17 +1,30 @@
+import { useEffect } from 'react'
 import { useParams } from 'react-router-dom'
-import { Shell, DefaultSidebar } from '../../components/Layout'
+import { PageShell } from '../../components/PageShell'
+import { Link, useRouter } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
+import { isEditor } from '../../utils/auth'
 import { useLoad } from '../../lib/useLoad'
-import { showNotify } from '../../lib/notify'
-import { URLS } from '../../lib/urls'
 import { operateWikiPage, fetchWikiTmplPage } from '../../network/pageWeb'
 import { wikiToHtml } from '../../utils/wikiRender'
-import { t as i18nT } from '../../i18n'
+import { sanitizeHtml } from '../../utils/security'
+import { vt } from '../../utils/v3Text'
 
 type Model = { name: string; id: number | string; key: string; raw: string }
 const FALLBACK: Model = { name: '', id: '', key: '', raw: '' }
 
 export default function TmplPage() {
+  const { lang, t } = useI18n()
+  const { navigate } = useRouter()
+  const { isLoggedIn, groups } = useAuth()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
   const { name = '' } = useParams()
+  const canEditTmpl = isLoggedIn && isEditor(groups)
 
   const { data } = useLoad<Model>(
     async () => {
@@ -29,6 +42,10 @@ export default function TmplPage() {
     FALLBACK,
   )
 
+  useEffect(() => {
+    document.title = `${data.name || vt(lang, 'tmpl.title')} · Malody V`
+  }, [lang, data.name])
+
   const params: string[] = []
   const reg = /\$([^$]+)\$/g
   let m: RegExpExecArray | null
@@ -36,37 +53,88 @@ export default function TmplPage() {
     params.push(m[1])
   }
 
-  const previewHtml = wikiToHtml(data.raw, { ignoreTemplates: true }).html
+  const previewHtml = sanitizeHtml(wikiToHtml(data.raw, { ignoreTemplates: true }).html)
 
-  const del = async () => {
-    if (!window.confirm('Are you sure to delete the page?')) return
+  const handleDelete = async () => {
+    const ok = await confirm({
+      title: t('Delete'),
+      message: `Delete template "${data.name || name}"?`,
+      confirmLabel: t('Delete'),
+      danger: true,
+    })
+    if (!ok) return
     try {
       await operateWikiPage('delete', { key: data.key })
-      window.location.href = URLS.index
+      toast('Deleted', 'success')
+      navigate('/page/special/tmpl')
     } catch {
-      showNotify('Delete failed', 'err')
+      toast('Delete failed', 'error')
     }
   }
 
   return (
-    <Shell variant="two-col" title={i18nT('Template')} css={['wiki.css', 'tmpl.css']} sidebar={<DefaultSidebar />}>
-      <div className="g_title">Template:{data.name}</div>
-      <div className="g_cont tmplpage">
-        <div className="g_actbar">
-          <a href={`/page/tmpl/edit?tid=${data.id}`} className="g_btn">{i18nT('Edit')}</a>
-          <a href="#" className="g_btn btn" data-type="del" onClick={(e) => { e.preventDefault(); void del() }}>{i18nT('Delete')}</a>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/page/special/tmpl" fallbackLabel={vt(lang, 'tmpl.title')} />
+          {canEditTmpl && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Link href={`/page/tmpl/edit?tid=${data.id}`} className="btn-ink btn-sm">
+                {t('Edit')}
+              </Link>
+              <button type="button" className="btn-white btn-sm" onClick={() => void handleDelete()}>
+                {t('Delete')}
+              </button>
+            </div>
+          )}
         </div>
-        <div className="org">{data.raw}</div>
-        <h1>Usage:</h1>
-        <div className="use">
-          <p>{'{{'}</p>
-          <p>name:{data.name}</p>
-          {params.map((p) => <p key={p}>{p}:</p>)}
-          <p>{'}}'}</p>
+        <div className="page-head-row">
+          <div>
+            <h1>{data.name || name}</h1>
+            <p className="page-head-sub">{vt(lang, 'tmpl.sub')}</p>
+          </div>
         </div>
-        <h1>Preview:</h1>
-        <div className="g_wiki" dangerouslySetInnerHTML={{ __html: `${previewHtml}<span class="clear"></span>` }}></div>
-      </div>
-    </Shell>
+      </section>
+
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div className="v3-editor-sheet">
+          <strong style={{ fontSize: 13.5, color: 'var(--ink-900)' }}>Usage</strong>
+          <pre
+            className="mono"
+            style={{
+              margin: 0,
+              padding: 14,
+              borderRadius: 12,
+              background: 'var(--surface-soft)',
+              fontSize: 12.5,
+              overflowX: 'auto',
+            }}
+          >
+            {`{{\nname:${data.name}\n${params.map((p) => `${p}:`).join('\n')}${params.length ? '\n' : ''}}}`}
+          </pre>
+
+          <strong style={{ fontSize: 13.5, color: 'var(--ink-900)', marginBlockStart: 4 }}>Source</strong>
+          <pre
+            className="mono"
+            style={{
+              margin: 0,
+              padding: 14,
+              borderRadius: 12,
+              background: 'var(--surface-soft)',
+              fontSize: 12.5,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+          >
+            {data.raw || '—'}
+          </pre>
+        </div>
+
+        <div className="v3-editor-sheet">
+          <strong style={{ fontSize: 13.5, color: 'var(--ink-900)' }}>{vt(lang, 'wikiEdit.preview')}</strong>
+          <div className="wiki-body" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+        </div>
+      </section>
+    </PageShell>
   )
 }

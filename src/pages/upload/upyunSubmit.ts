@@ -3,6 +3,13 @@ import { showNotify } from '../../lib/notify'
 import { fetchUploadSign } from '../../network/pageContent'
 import { finishImageUpload } from '../../network/api'
 import { postFileToOSS } from '../../lib/ossUpload'
+import {
+  MAX_AVATAR_COVER_BYTES,
+  MAX_BANNER_BYTES,
+  isSafeUploadUrl,
+  sanitizeHref,
+  validateUploadImage,
+} from '../../utils/security'
 import type { AnyRec as Rec } from '../../utils/data'
 
 
@@ -60,7 +67,11 @@ const uploadToOSS = async (
     }
     fields[name] = String(value)
   }
-  await postFileToOSS(String(data.host || defaultHost), fields, file, (loaded, total) => {
+  const targetHost = String(data.host || defaultHost)
+  if (!isSafeUploadUrl(targetHost)) {
+    throw new Error('untrusted upload host')
+  }
+  await postFileToOSS(targetHost, fields, file, (loaded, total) => {
     onProgress?.(total > 0 ? Math.round((loaded / total) * 100) : 0)
   })
   const finish = await finishImageUpload({ path: key })
@@ -74,26 +85,38 @@ export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void
     return
   }
   if (!form) return
+  if (signParams.type === 0 || signParams.type === 1 || signParams.type === 2) {
+    const maxBytes = signParams.type === 1 ? MAX_BANNER_BYTES : MAX_AVATAR_COVER_BYTES
+    const check = validateUploadImage(file, maxBytes)
+    if (check !== 'ok') {
+      showNotify(check === 'size' ? 'Image file is too large' : 'Only PNG / JPEG images are supported', 'err')
+      return
+    }
+  }
   try {
     const data = payloadOf((await fetchUploadSign(signParams)) as Rec)
     const key = String(data.key ?? data?.meta?.key ?? '')
     if (key) {
       await uploadToOSS(data, file, key, defaultHost, onProgress)
       showNotify('Upload succeeded', 'succ')
+      const safeSuccess = successUrl
+        ? sanitizeHref(successUrl, { allowExternal: false, allowHash: false })?.href
+        : undefined
       window.setTimeout(() => {
-        if (successUrl) window.location.href = successUrl
+        if (safeSuccess) window.location.href = safeSuccess
         else window.location.reload()
       }, 600)
       return
     }
-    // ma-static 静态文件桶保留又拍云：签名响应无 key，走原生表单直传
-    // （跨域表单不保证 CORS 响应头），成功后由 policy 的 return-url 跳回。
     const policy = String(data.policy ?? '')
     const signature = String(data.signature ?? '')
-    if (!policy || !signature) throw new Error('missing upyun signature')
+    const actionHost = String(data.host || defaultHost)
+    if (!policy || !signature || !isSafeUploadUrl(actionHost)) {
+      throw new Error('missing or invalid upload target')
+    }
     setHidden(form, 'policy', policy)
     setHidden(form, 'signature', signature)
-    form.action = String(data.host || defaultHost)
+    form.action = actionHost
     form.submit()
   } catch {
     showNotify('Upload failed', 'err')

@@ -1,32 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { Shell, DefaultSidebar } from '../../components/Layout'
+import { PageShell } from '../../components/PageShell'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import Error404 from '../errors/Error404'
 import { useLoad } from '../../lib/useLoad'
-import { showNotify } from '../../lib/notify'
 import {
   fetchRunningList,
   saveRunningConfig,
   saveRunningNews,
   type RunningConfigGroup,
 } from '../../network/api'
-import { t as i18nT } from '../../i18n'
-import './Running.css'
-
-// 老站 /lolicon/running（admin/running.html）的等价页面。
-// 5 张动态配置表（admin_config type=0..4）+ 1 张新闻表；
-// Add 只在前端本地插空行，Delete / Save 才发请求（与老站一致）。
-//
-// 老站表格末尾的 “Running data”（CGI 调用计数）不迁：那些计数只由
-// 已下线的 Django clientcgi 写入，Go 侧没有等价实现，迁过来永远是空表。
-//
-// 页面刻意没有侧栏入口，与 /emiri/command、/emiri/skinhash 一致，
-// 避免把后台地址暴露出去；非 admin+superuser 访问会拿到裸 404 → Error404。
+import { isAdmin } from '../../utils/auth'
+import { vt } from '../../utils/v3Text'
 
 type CfgRow = { id: number; key: string; val: string }
 type CfgGroup = { type: number; name: string; rows: CfgRow[] }
 type NewsRow = { id: number; title: string; desc: string; link: string }
 
-// 新闻表与配置表共用一套选中态，用配置里不存在的 type 作为它的 key。
 const NEWS_KEY = -1
 
 type Access = { allowed: boolean; groups: CfgGroup[]; news: NewsRow[] }
@@ -39,13 +30,27 @@ const toGroups = (groups: RunningConfigGroup[]): CfgGroup[] =>
     rows: (g.rows ?? []).map((r) => ({ id: r.id, key: r.key, val: r.val })),
   }))
 
-// 各组 str_val 的既有格式（见 Go 侧 webpage.Home / legacy.LegacyUpdate 的解析），
-// 运营商改值时最容易破坏的就是这个分隔符，故直接标在表头旁。
-const GROUP_HINTS: Record<string, string> = {
-  client: 'Pushed to clients as custom config, key → value',
-  banner: 'Home banner: img|link',
-  update: 'Client update package: hash|file',
-  home: 'Home keywords: title|link',
+const GROUP_HINTS: Record<string, { zh: string; en: string }> = {
+  client: {
+    zh: '推送给客户端的自定义键值配置（key → value）',
+    en: 'Pushed to clients as custom config (key → value)',
+  },
+  banner: {
+    zh: '首页轮播横幅配置，格式：img|link',
+    en: 'Home banner format: img|link',
+  },
+  update: {
+    zh: '客户端热更新包配置，格式：hash|file',
+    en: 'Client update package format: hash|file',
+  },
+  home: {
+    zh: '首页推荐关键词，格式：title|link',
+    en: 'Home keywords format: title|link',
+  },
+  extra: {
+    zh: '扩展运行开关与动态参数',
+    en: 'Extra runtime flags & parameters',
+  },
 }
 
 const fetchAll = async (): Promise<Access> => {
@@ -60,13 +65,27 @@ const fetchAll = async (): Promise<Access> => {
 }
 
 export default function Running() {
-  const { data, loading } = useLoad<Access>(fetchAll, [], FALLBACK)
+  const { lang, t } = useI18n()
+  const { isLoggedIn, groups: authGroups } = useAuth()
+  const { toast } = useToast()
+  const hasAdminRole = isLoggedIn && isAdmin(authGroups)
+  const { data, loading } = useLoad<Access>(
+    async () => (hasAdminRole ? fetchAll() : FALLBACK),
+    [hasAdminRole],
+    FALLBACK,
+  )
 
   const [groups, setGroups] = useState<CfgGroup[]>([])
   const [news, setNews] = useState<NewsRow[]>([])
   const [sel, setSel] = useState<Record<number, number>>({})
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
+
+  useEffect(() => {
+    if (hasAdminRole) {
+      document.title = `${vt(lang, 'admin.running.title')} · Malody V`
+    }
+  }, [lang, hasAdminRole])
 
   useEffect(() => {
     setGroups(data.groups)
@@ -77,7 +96,6 @@ export default function Running() {
   const pick = (key: number) => sel[key] ?? -1
   const select = (key: number, idx: number) => setSel((prev) => ({ ...prev, [key]: idx }))
 
-  // 写完必须等列表刷新完再解锁：新建行要拿回真实 id，被移组的行也要归位。
   const refresh = async (): Promise<boolean> => {
     try {
       const next = await fetchAll()
@@ -98,14 +116,13 @@ export default function Running() {
       const raw: unknown = await fn()
       const res = raw as { code?: number } | null
       if (typeof raw === 'string' || (res?.code ?? 0) < 0) {
-        // 服务端只有 -1：必填项为空、超长、记录不存在。
-        showNotify('Check the fields and try again', 'err')
+        toast('Check the fields and try again', 'error')
         return
       }
-      showNotify('success', 'succ')
-      if (!(await refresh())) showNotify('Please try again later', 'err')
+      toast('Saved', 'success')
+      if (!(await refresh())) toast('Please try again later', 'error')
     } catch {
-      showNotify('Please try again later', 'err')
+      toast('Please try again later', 'error')
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -136,19 +153,18 @@ export default function Running() {
     const rows = groups.find((g) => g.type === group)?.rows ?? []
     const idx = pick(group)
     if (idx < 0 || idx >= rows.length) {
-      showNotify('Select any rows', 'err')
+      toast(lang.startsWith('zh') ? '请先选中一行' : 'Select a row first', 'warning')
       return
     }
     const row = rows[idx]
     if (act === 'del' && row.id === 0) {
-      // 本地新增还没落库的行，直接删掉，不必打扰服务端。
       setGroups((prev) =>
         prev.map((g) =>
           g.type === group ? { ...g, rows: g.rows.filter((_, i) => i !== idx) } : g,
         ),
       )
       select(group, -1)
-      showNotify('success', 'succ')
+      toast(lang.startsWith('zh') ? '已移除未保存行' : 'Removed', 'success')
       return
     }
     void send(() =>
@@ -170,14 +186,14 @@ export default function Running() {
   const runNews = (act: 'del' | 'save') => {
     const idx = pick(NEWS_KEY)
     if (idx < 0 || idx >= news.length) {
-      showNotify('Select any rows', 'err')
+      toast(lang.startsWith('zh') ? '请先选中一行' : 'Select a row first', 'warning')
       return
     }
     const row = news[idx]
     if (act === 'del' && row.id === 0) {
       setNews((prev) => prev.filter((_, i) => i !== idx))
       select(NEWS_KEY, -1)
-      showNotify('success', 'succ')
+      toast(lang.startsWith('zh') ? '已移除未保存行' : 'Removed', 'success')
       return
     }
     void send(() =>
@@ -193,154 +209,216 @@ export default function Running() {
     )
   }
 
+  if (!hasAdminRole) return <Error404 />
+
   if (loading) {
     return (
-      <Shell variant="two-col" title="Running" sidebar={<DefaultSidebar />}>
-        <div className="g_title">Running</div>
-        <div className="g_cont"><p>Checking permission...</p></div>
-      </Shell>
+      <PageShell>
+        <section className="page-head">
+          <h1>{vt(lang, 'admin.running.title')}</h1>
+          <p className="page-head-sub">{vt(lang, 'admin.running.sub')}</p>
+        </section>
+        <div className="surface-sheet form-stack" aria-busy="true">
+          <div className="skel-block" style={{ inlineSize: '36%', blockSize: 18 }} />
+          <div className="skel-block" style={{ inlineSize: '100%', blockSize: 44 }} />
+          <div className="skel-block" style={{ inlineSize: '100%', blockSize: 44 }} />
+        </div>
+      </PageShell>
     )
   }
+
   if (!data.allowed) return <Error404 />
 
   return (
-    <Shell variant="two-col" title="Running" page="running" sidebar={<DefaultSidebar />}>
-      <div className="g_title">Running</div>
-      <div className="g_cont g_wiki">
-        {groups.map((g) => (
-          <section key={g.type} className="running_block">
-            <h2>
-              {g.name}
-              <span className="running_type">type={g.type}</span>
-            </h2>
-            {GROUP_HINTS[g.name] ? <p className="running_hint">{GROUP_HINTS[g.name]}</p> : null}
-            <table className="adm_table">
-              <thead>
-                <tr>
-                  <th style={{ width: 100 }}>ID</th>
-                  <th style={{ width: 260 }}>Key</th>
-                  <th>Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {g.rows.map((row, idx) => (
-                  <tr
-                    key={`${g.type}-${row.id}-${idx}`}
-                    className={pick(g.type) === idx ? 'curr' : ''}
-                    onClick={() => select(g.type, idx)}
-                  >
-                    <td data-key="id">{row.id === 0 ? '(new)' : row.id}</td>
-                    <td>
-                      <input
-                        type="text"
-                        value={row.key}
-                        aria-label={`${g.name} key ${idx}`}
-                        onChange={(e) => editRow(g.type, idx, { key: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="text"
-                        value={row.val}
-                        aria-label={`${g.name} value ${idx}`}
-                        onChange={(e) => editRow(g.type, idx, { val: e.target.value })}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="adm_table_control">
-              <a href="#" className="g_btn" onClick={(e) => { e.preventDefault(); addConfigRow(g.type) }}>
-                {i18nT('Add')}
-              </a>
-              <a
-                href="#"
-                className={`g_btn${busy ? ' busy' : ''}`}
-                onClick={(e) => { e.preventDefault(); runConfig(g.type, 'del') }}
-              >
-                {i18nT('Delete')}
-              </a>
-              <a
-                href="#"
-                className={`g_btn${busy ? ' busy' : ''}`}
-                onClick={(e) => { e.preventDefault(); runConfig(g.type, 'save') }}
-              >
-                {i18nT('Save')}
-              </a>
-            </div>
-          </section>
-        ))}
-
-        <section className="running_block">
-          <h2>news</h2>
-          <p className="running_hint">Pushed to clients and the home page; title and link are required</p>
-          <table className="adm_table">
-            <thead>
-              <tr>
-                <th style={{ width: 100 }}>ID</th>
-                <th style={{ width: 220 }}>Title</th>
-                <th style={{ width: 260 }}>Desc</th>
-                <th>Link</th>
-              </tr>
-            </thead>
-            <tbody>
-              {news.map((row, idx) => (
-                <tr
-                  key={`news-${row.id}-${idx}`}
-                  className={pick(NEWS_KEY) === idx ? 'curr' : ''}
-                  onClick={() => select(NEWS_KEY, idx)}
-                >
-                  <td data-key="id">{row.id === 0 ? '(new)' : row.id}</td>
-                  <td>
-                    <input
-                      type="text"
-                      value={row.title}
-                      aria-label={`news title ${idx}`}
-                      onChange={(e) => editNews(idx, { title: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="text"
-                      value={row.desc}
-                      aria-label={`news desc ${idx}`}
-                      onChange={(e) => editNews(idx, { desc: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="text"
-                      value={row.link}
-                      aria-label={`news link ${idx}`}
-                      onChange={(e) => editNews(idx, { link: e.target.value })}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="adm_table_control">
-            <a href="#" className="g_btn" onClick={(e) => { e.preventDefault(); addNews() }}>
-              {i18nT('Add')}
-            </a>
-            <a
-              href="#"
-              className={`g_btn${busy ? ' busy' : ''}`}
-              onClick={(e) => { e.preventDefault(); runNews('del') }}
-            >
-              {i18nT('Delete')}
-            </a>
-            <a
-              href="#"
-              className={`g_btn${busy ? ' busy' : ''}`}
-              onClick={(e) => { e.preventDefault(); runNews('save') }}
-            >
-              {i18nT('Save')}
-            </a>
+    <PageShell>
+      <section className="page-head">
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'admin.running.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'admin.running.sub')}</p>
           </div>
-        </section>
-      </div>
-    </Shell>
+        </div>
+      </section>
+
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {groups.map((g) => {
+          const hintObj = GROUP_HINTS[g.name]
+          const hintText = hintObj ? (lang.startsWith('zh') ? hintObj.zh : hintObj.en) : ''
+          const selectedIdx = pick(g.type)
+          const hasSelection = selectedIdx >= 0 && selectedIdx < g.rows.length
+          return (
+            <article key={g.type} className="v3-config-sheet">
+              <div className="v3-config-head">
+                <div className="v3-config-title-group">
+                  <h2 className="v3-config-title">{g.name}</h2>
+                  <span className="pill-tag mono">type={g.type}</span>
+                  {hintText && <span className="v3-config-hint">{hintText}</span>}
+                </div>
+                <div className="v3-config-actions">
+                  <button type="button" className="btn-white btn-sm" onClick={() => addConfigRow(g.type)}>
+                    + {t('Add')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger-soft"
+                    disabled={busy || !hasSelection}
+                    onClick={() => runConfig(g.type, 'del')}
+                  >
+                    {t('Delete')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ink btn-sm"
+                    disabled={busy || !hasSelection}
+                    onClick={() => runConfig(g.type, 'save')}
+                  >
+                    {t('Save')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="v3-config-body">
+                <div className="v3-config-grid-wrap">
+                  <div className="v3-config-cols is-kv" aria-hidden="true">
+                    <span>ID</span>
+                    <span>Key</span>
+                    <span>Value</span>
+                  </div>
+                  <div className="v3-config-rows">
+                    {g.rows.length === 0 ? (
+                      <div className="v3-config-empty">
+                        {lang.startsWith('zh') ? '暂无配置项' : 'No entries'}
+                      </div>
+                    ) : (
+                      g.rows.map((row, idx) => (
+                        <div
+                          key={`${g.type}-${row.id}-${idx}`}
+                          className={`v3-config-row is-kv${selectedIdx === idx ? ' is-selected' : ''}`}
+                          onClick={() => select(g.type, idx)}
+                        >
+                          <span className="v3-config-id">
+                            {row.id === 0 ? '(new)' : row.id}
+                          </span>
+                          <input
+                            className="v3-config-input mono"
+                            type="text"
+                            value={row.key}
+                            aria-label={`${g.name} key ${idx}`}
+                            onFocus={() => select(g.type, idx)}
+                            onChange={(e) => editRow(g.type, idx, { key: e.target.value })}
+                          />
+                          <input
+                            className="v3-config-input mono"
+                            type="text"
+                            value={row.val}
+                            aria-label={`${g.name} value ${idx}`}
+                            onFocus={() => select(g.type, idx)}
+                            onChange={(e) => editRow(g.type, idx, { val: e.target.value })}
+                          />
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+
+        {(() => {
+          const selectedNewsIdx = pick(NEWS_KEY)
+          const hasNewsSelection = selectedNewsIdx >= 0 && selectedNewsIdx < news.length
+          return (
+            <article className="v3-config-sheet">
+              <div className="v3-config-head">
+                <div className="v3-config-title-group">
+                  <h2 className="v3-config-title">news</h2>
+                  <span className="v3-config-hint">
+                    {lang.startsWith('zh')
+                      ? '推送至客户端与社区首页公告，标题与链接必填'
+                      : 'Pushed to clients and the home page; title and link are required'}
+                  </span>
+                </div>
+                <div className="v3-config-actions">
+                  <button type="button" className="btn-white btn-sm" onClick={addNews}>
+                    + {t('Add')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger-soft"
+                    disabled={busy || !hasNewsSelection}
+                    onClick={() => runNews('del')}
+                  >
+                    {t('Delete')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ink btn-sm"
+                    disabled={busy || !hasNewsSelection}
+                    onClick={() => runNews('save')}
+                  >
+                    {t('Save')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="v3-config-body">
+                <div className="v3-config-grid-wrap">
+                  <div className="v3-config-cols is-news" aria-hidden="true">
+                    <span>ID</span>
+                    <span>Title</span>
+                    <span>Desc</span>
+                    <span>Link</span>
+                  </div>
+                  <div className="v3-config-rows">
+                    {news.length === 0 ? (
+                      <div className="v3-config-empty">
+                        {lang.startsWith('zh') ? '暂无公告条目' : 'No news entries'}
+                      </div>
+                    ) : (
+                      news.map((row, idx) => (
+                        <div
+                          key={`news-${row.id}-${idx}`}
+                          className={`v3-config-row is-news${selectedNewsIdx === idx ? ' is-selected' : ''}`}
+                          onClick={() => select(NEWS_KEY, idx)}
+                        >
+                          <span className="v3-config-id">
+                            {row.id === 0 ? '(new)' : row.id}
+                          </span>
+                          <input
+                            className="v3-config-input"
+                            type="text"
+                            value={row.title}
+                            aria-label={`news title ${idx}`}
+                            onFocus={() => select(NEWS_KEY, idx)}
+                            onChange={(e) => editNews(idx, { title: e.target.value })}
+                          />
+                          <input
+                            className="v3-config-input"
+                            type="text"
+                            value={row.desc}
+                            aria-label={`news desc ${idx}`}
+                            onFocus={() => select(NEWS_KEY, idx)}
+                            onChange={(e) => editNews(idx, { desc: e.target.value })}
+                          />
+                          <input
+                            className="v3-config-input mono"
+                            type="text"
+                            value={row.link}
+                            aria-label={`news link ${idx}`}
+                            onFocus={() => select(NEWS_KEY, idx)}
+                            onChange={(e) => editNews(idx, { link: e.target.value })}
+                          />
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </article>
+          )
+        })()}
+      </section>
+    </PageShell>
   )
 }

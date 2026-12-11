@@ -1,11 +1,21 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
-import { Shell, DefaultSidebar } from '../../components/Layout'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
+import { PageShell } from '../../components/PageShell'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import Error404 from '../errors/Error404'
 import { useLoad } from '../../lib/useLoad'
-import { showNotify } from '../../lib/notify'
 import { execCommand, fetchCommandAccess } from '../../network/api'
-import { t as i18nT } from '../../i18n'
-import './Command.css'
+import { isAdmin } from '../../utils/auth'
+import { vt } from '../../utils/v3Text'
 
 const ERROR_MSG: Record<number, string> = {
   '-1': 'params error',
@@ -19,106 +29,363 @@ type LineKind = 'cmd' | 'res' | 'err'
 type RecordLine = { id: number; text: string; kind: LineKind }
 
 export default function Command() {
+  const { lang, t } = useI18n()
+  const { isLoggedIn, groups } = useAuth()
+  const { toast } = useToast()
+  const hasAdminRole = isLoggedIn && isAdmin(groups)
   const [input, setInput] = useState('')
+  const [isMultiline, setIsMultiline] = useState(false)
   const [busy, setBusy] = useState(false)
   const [lines, setLines] = useState<RecordLine[]>([
-    { id: 0, text: 'What do you need?', kind: 'res' },
+    { id: 1, text: 'Ready. Type (+/-)command:param,param', kind: 'res' },
   ])
-  const seq = useRef(1)
+  const [cmdHistory, setCmdHistory] = useState<string[]>([])
+  const histIdxRef = useRef(-1)
+  const draftBackupRef = useRef('')
+  const seq = useRef(10)
   const inFlight = useRef(false)
+  const logRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (hasAdminRole) {
+      document.title = `${vt(lang, 'admin.command.title')} · Malody V`
+    }
+  }, [lang, hasAdminRole])
 
   const { data: allowed, loading } = useLoad<boolean>(
-    async () => (await fetchCommandAccess()).data?.allowed === true,
-    [],
+    async () => (hasAdminRole ? (await fetchCommandAccess()).data?.allowed === true : false),
+    [hasAdminRole],
     false,
   )
 
-  const prepend = (items: { text: string; kind: LineKind }[]) => {
+  // Auto-resize command textarea as content grows
+  useLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const nextH = Math.min(el.scrollHeight, 168)
+    el.style.height = `${Math.max(26, nextH)}px`
+    setIsMultiline(nextH > 34 || input.includes('\n'))
+  }, [input])
+
+  // Auto-scroll terminal log to bottom on new output
+  useEffect(() => {
+    const el = logRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [lines])
+
+  const append = useCallback((items: { text: string; kind: LineKind }[]) => {
     if (items.length === 0) return
     const base = seq.current
     seq.current += items.length
     setLines((prev) => [
-      ...items.map((item, i) => ({ ...item, id: base + i })),
       ...prev,
+      ...items.map((item, i) => ({ ...item, id: base + i })),
     ])
+  }, [])
+
+  const setInputAndCaret = (nextVal: string, caretPos?: number) => {
+    setInput(nextVal)
+    if (caretPos !== undefined) {
+      window.requestAnimationFrame(() => {
+        const el = textareaRef.current
+        if (!el) return
+        const pos = Math.max(0, Math.min(nextVal.length, caretPos))
+        el.setSelectionRange(pos, pos)
+      })
+    }
   }
 
-  const send = async () => {
+  const runCommand = async () => {
     const cmd = input.trim()
     if (!cmd || inFlight.current) return
-    inFlight.current = true
+
+    setCmdHistory((prev) => (prev[prev.length - 1] === cmd ? prev : [...prev.slice(-99), cmd]))
+    histIdxRef.current = -1
+    draftBackupRef.current = ''
     setInput('')
+
+    if (cmd.toLowerCase() === 'clear') {
+      setLines([])
+      return
+    }
+
+    inFlight.current = true
     setBusy(true)
-    prepend([{ text: cmd, kind: 'cmd' }])
+    append([{ text: `$ ${cmd}`, kind: 'cmd' }])
     try {
       const raw: unknown = await execCommand(cmd)
       if (typeof raw === 'string') {
-        showNotify('Unexpected response', 'err')
-        prepend([{ text: raw.length > 0 ? raw : 'Empty response', kind: 'err' }])
+        toast('Unexpected response', 'error')
+        append([{ text: raw.length > 0 ? raw : 'Empty response', kind: 'err' }])
         return
       }
       const res = (raw ?? {}) as { code?: number; data?: string }
       const code = res.code ?? 0
       if (code < 0) {
-        showNotify(ERROR_MSG[code] ?? 'Please try again later', 'err')
-        prepend([{ text: `Error ${code}`, kind: 'err' }])
+        toast(ERROR_MSG[code] ?? 'Please try again later', 'error')
+        append([{ text: `Error ${code}`, kind: 'err' }])
         return
       }
       const rows = String(res.data ?? '').split('\n').filter((line) => line.length > 0)
-      prepend(rows.map((text) => ({ text, kind: 'res' as LineKind })))
-      if (rows.length === 0) prepend([{ text: 'Done', kind: 'res' }])
+      append(
+        rows.length > 0
+          ? rows.map((text) => ({ text, kind: 'res' as LineKind }))
+          : [{ text: 'Done', kind: 'res' }],
+      )
     } catch {
-      showNotify('Please try again later', 'err')
-      prepend([{ text: 'Request failed', kind: 'err' }])
+      toast('Please try again later', 'error')
+      append([{ text: 'Request failed', kind: 'err' }])
     } finally {
       inFlight.current = false
       setBusy(false)
+      window.requestAnimationFrame(() => textareaRef.current?.focus())
     }
   }
 
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    void runCommand()
+  }
+
+  const navigateHistory = (dir: -1 | 1) => {
+    if (cmdHistory.length === 0) return
+    if (dir === -1) {
+      if (histIdxRef.current === -1) {
+        draftBackupRef.current = input
+        histIdxRef.current = cmdHistory.length - 1
+      } else if (histIdxRef.current > 0) {
+        histIdxRef.current -= 1
+      }
+      const target = cmdHistory[histIdxRef.current] ?? ''
+      setInputAndCaret(target, target.length)
+    } else {
+      if (histIdxRef.current === -1) return
+      if (histIdxRef.current < cmdHistory.length - 1) {
+        histIdxRef.current += 1
+        const target = cmdHistory[histIdxRef.current] ?? ''
+        setInputAndCaret(target, target.length)
+      } else {
+        histIdxRef.current = -1
+        const restored = draftBackupRef.current
+        setInputAndCaret(restored, restored.length)
+      }
+    }
+  }
+
+  // Linux / GNU Readline terminal keyboard shortcuts
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return
+    const el = e.currentTarget
+    const start = el.selectionStart
+    const end = el.selectionEnd
+    const val = input
+
+    // Enter executes command; Shift+Enter inserts newline
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault()
-      void send()
+      void runCommand()
+      return
+    }
+
+    // History navigation: ArrowUp (when on first line) / ArrowDown (when on last line)
+    if (e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const beforeCursor = val.slice(0, start)
+      if (!beforeCursor.includes('\n')) {
+        e.preventDefault()
+        navigateHistory(-1)
+      }
+      return
+    }
+    if (e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const afterCursor = val.slice(end)
+      if (!afterCursor.includes('\n')) {
+        e.preventDefault()
+        navigateHistory(1)
+      }
+      return
+    }
+
+    // Ctrl+* Linux / Readline bindings (do not hijack Meta/Cmd shortcuts on macOS)
+    if (e.ctrlKey && !e.metaKey && !e.altKey) {
+      const key = e.key.toLowerCase()
+
+      // Ctrl+L: Clear terminal screen
+      if (key === 'l') {
+        e.preventDefault()
+        setLines([])
+        return
+      }
+
+      // Ctrl+C: Abort current command line (preserve normal copy when text is selected)
+      if (key === 'c' && start === end) {
+        e.preventDefault()
+        append([{ text: `$ ${val}^C`, kind: 'err' }])
+        histIdxRef.current = -1
+        draftBackupRef.current = ''
+        setInput('')
+        return
+      }
+
+      // Ctrl+P / Ctrl+N: Previous / next command history
+      if (key === 'p') {
+        e.preventDefault()
+        navigateHistory(-1)
+        return
+      }
+      if (key === 'n') {
+        e.preventDefault()
+        navigateHistory(1)
+        return
+      }
+
+      // Ctrl+A: Jump to beginning of current line
+      if (key === 'a') {
+        e.preventDefault()
+        const lineStart = val.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+        el.setSelectionRange(lineStart, lineStart)
+        return
+      }
+
+      // Ctrl+E: Jump to end of current line
+      if (key === 'e') {
+        e.preventDefault()
+        const nl = val.indexOf('\n', end)
+        const lineEnd = nl === -1 ? val.length : nl
+        el.setSelectionRange(lineEnd, lineEnd)
+        return
+      }
+
+      // Ctrl+U: Kill from cursor back to start of current line
+      if (key === 'u') {
+        e.preventDefault()
+        const lineStart = val.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+        const nextVal = val.slice(0, lineStart) + val.slice(end)
+        setInputAndCaret(nextVal, lineStart)
+        return
+      }
+
+      // Ctrl+K: Kill from cursor to end of current line
+      if (key === 'k') {
+        e.preventDefault()
+        const nl = val.indexOf('\n', end)
+        const lineEnd = nl === -1 ? val.length : nl
+        const nextVal = val.slice(0, start) + val.slice(lineEnd)
+        setInputAndCaret(nextVal, start)
+        return
+      }
+
+      // Ctrl+W: Delete previous word before cursor
+      if (key === 'w') {
+        e.preventDefault()
+        const left = val.slice(0, start)
+        const trimmed = left.replace(/[^\s]+\s*$/, '')
+        const nextVal = trimmed + val.slice(end)
+        setInputAndCaret(nextVal, trimmed.length)
+        return
+      }
+
+      // Ctrl+D: Delete character under cursor when non-empty
+      if (key === 'd' && start === end && start < val.length) {
+        e.preventDefault()
+        const nextVal = val.slice(0, start) + val.slice(start + 1)
+        setInputAndCaret(nextVal, start)
+      }
     }
   }
 
+  if (!hasAdminRole) return <Error404 />
   if (loading) {
     return (
-      <Shell variant="two-col" title="Operation" sidebar={<DefaultSidebar />}>
-        <div className="g_title">Running</div>
-        <div className="g_cont"><p>Checking permission...</p></div>
-      </Shell>
+      <PageShell>
+        <section className="page-head">
+          <h1>{vt(lang, 'admin.command.title')}</h1>
+        </section>
+      </PageShell>
     )
   }
   if (!allowed) return <Error404 />
 
   return (
-    <Shell variant="two-col" title="Operation" page="command" sidebar={<DefaultSidebar />}>
-      <div className="g_title">Running</div>
-      <div className="g_cont oper">
-        <h2>Operation</h2>
-        <div className="editor">
-          <input
-            id="J_edit"
-            autoComplete="off"
-            type="text"
-            value={input}
-            placeholder="(+/-)command:param,param"
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            disabled={busy}
-          />
-          <span className={`g_btn btn${busy ? ' busy' : ''}`} id="J_save" onClick={() => void send()}>
-            {i18nT('Send')}
-          </span>
+    <PageShell>
+      <section className="page-head">
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'admin.command.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'admin.command.sub')}</p>
+          </div>
         </div>
-        <div id="record">
-          {lines.map((line) => (
-            <p className={`cmd_line ${line.kind}`} key={line.id}>{line.text}</p>
-          ))}
+      </section>
+
+      <section className="section-block">
+        <div className="v3-editor-sheet">
+          <div className="v3-terminal-screen">
+            <div className="v3-terminal-bar" aria-hidden="true">
+              <div className="v3-terminal-bar-left">
+                <span className="v3-terminal-dots">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span className="v3-terminal-title">Malody Console</span>
+              </div>
+              <span className="v3-terminal-meta num">
+                ↑↓ · Ctrl+L · Ctrl+C · {lines.length} lines
+              </span>
+            </div>
+            <div
+              ref={logRef}
+              className="v3-terminal-log"
+              onClick={() => {
+                if (!window.getSelection()?.toString()) {
+                  textareaRef.current?.focus()
+                }
+              }}
+            >
+              {lines.map((line) => (
+                <div
+                  key={line.id}
+                  className={`v3-terminal-line${line.kind === 'cmd' ? ' is-cmd' : line.kind === 'err' ? ' is-err' : ''}`}
+                >
+                  {line.text}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <form className="v3-cmd-composer" onSubmit={handleSubmit}>
+            <div className={`v3-cmd-input-shell${isMultiline ? ' is-multiline' : ''}`}>
+              <span className="v3-cmd-prompt" aria-hidden="true">$</span>
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                className="v3-cmd-textarea"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={input}
+                placeholder="(+/-)command:param,param"
+                disabled={busy}
+                onChange={(e) => {
+                  histIdxRef.current = -1
+                  setInput(e.target.value)
+                }}
+                onKeyDown={handleKeyDown}
+              />
+            </div>
+            <button
+              type="submit"
+              className="btn-ink v3-cmd-send-btn"
+              disabled={busy || !input.trim()}
+            >
+              {t('Send')}
+            </button>
+          </form>
         </div>
-      </div>
-    </Shell>
+      </section>
+    </PageShell>
   )
 }

@@ -208,6 +208,7 @@ export const sanitizeUrl = (raw: string, options: UrlSchemeOptions = {}): string
   if (!value) return '#'
   const decoded = decodeHtmlEntities(value).replace(URL_IGNORABLE, '')
   if (!decoded) return '#'
+  if (decoded.startsWith('//') || decoded.startsWith('/\\')) return '#'
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(decoded)?.[1]?.toLowerCase()
   if (scheme) {
     const allowed = scheme === 'http' || scheme === 'https'
@@ -297,17 +298,17 @@ const clamp = (value: number, max = 700, min = 0) => Math.min(Math.max(value, mi
 
 
 export const renderChat = (raw: string): string => {
-  let line = escapeHtml(String(raw ?? ''))
+  let line = escapeHtml(String(raw ?? '').slice(0, 20_000))
   line = line.replace(/\[img:([^\s\]]+)\]/gi, (_m, url: string) =>
     `<img src="${sanitizeUrl(url)}" style="width:300px"/>`)
   line = line.replace(/\[((?:https?):\/\/[^\s\]]+)\s+([^\]]+)\]/gi, (_m, href: string, label: string) =>
     `<a href="${sanitizeUrl(href)}">${label}</a>`)
-  line = line.replace(/\*\*\s*([\s\S]+?)\s*\*\*/g, '<b>$1</b>')
+  line = line.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
   line = line.replace(/http:\/\//g, '____http____').replace(/https:\/\//g, '____https____')
-  line = line.replace(/\/\/\s*([\s\S]+?)\s*\/\//g, '<i>$1</i>')
+  line = line.replace(/\/\/([^/\n]+)\/\//g, '<i>$1</i>')
   line = line.replace(/____http____/g, 'http://').replace(/____https____/g, 'https://')
-  line = line.replace(/__\s*([\s\S]+?)\s*__/g, '<u>$1</u>')
-  line = line.replace(/--\s*([\s\S]+?)\s*--/g, '<s>$1</s>')
+  line = line.replace(/__([^_\n]+)__/g, '<u>$1</u>')
+  line = line.replace(/--([^-\n]+)--/g, '<s>$1</s>')
   return `<p>${line}</p>`
 }
 
@@ -376,27 +377,21 @@ const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } =
     const type = exLinkMatch[1].toLowerCase()
     const code = safePathSegment(exLinkMatch[2])
     let replacement = ''
-    if (type === 'xiami') {
-      const src = `http://www.xiami.com/widget/0_${code}/singlePlayer.swf`
-      replacement = `<embed src="${src}" width="257" height="33"/>`
-    } else if (type === 'soundcloud') {
-      const src = `http://player.soundcloud.com/player.swf?show_bpm=true&show_comments=false&url=http%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F${code}`
-      replacement = `<embed src="${src}" width="300" height="81"/>`
-    } else if (type === 'youtube') {
+    if (type === 'youtube' && code) {
       replacement = `<iframe width="560" height="315" src="https://www.youtube.com/embed/${code}" frameborder="0" allowfullscreen loading="lazy"></iframe>`
-    } else if (type === 'bili') {
-      replacement = `<iframe src="//player.bilibili.com/player.html?bvid=${code}&page=1&high_quality=1" width="720" height="405" scrolling="no" frameborder="no" allowfullscreen="true"></iframe>`
+    } else if (type === 'bili' && code) {
+      replacement = `<iframe src="https://player.bilibili.com/player.html?bvid=${code}&page=1&high_quality=1" width="720" height="405" scrolling="no" frameborder="no" allowfullscreen="true"></iframe>`
     }
     line = line.replace(exLinkRegex, replacement)
     exLinkMatch = line.match(exLinkRegex)
   }
 
-  const linkRegex = /\[((?:https?):\/\/[^\s]+)\s+([^\]]+)\]/i
+  const linkRegex = /\[((?:https?):\/\/[^\s\]]+)\s+([^\]]+)\]/i
   let linkMatch = line.match(linkRegex)
   while (linkMatch) {
     const href = sanitizeUrl(linkMatch[1])
     const label = linkMatch[2] || href
-    const replacement = `<a href="${href}" target="_blank" rel="noreferrer">${label}</a>`
+    const replacement = `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
     line = line.replace(linkRegex, replacement)
     linkMatch = line.match(linkRegex)
   }

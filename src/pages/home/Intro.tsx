@@ -1,173 +1,152 @@
-import { useEffect, useState } from 'react'
-import { Shell } from '../../components/Layout'
+import { useEffect } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { URLS, staticUrl } from '../../lib/urls'
 import { fetchIntroData } from '../../network/pageWeb'
-import './Intro.css'
+import ModeIcon from '../../components/ModeIcon'
 
 type IntroState = {
   version_win_emiria?: string | number
   version_ios_emiria?: string | number
   version_and_emiria?: string | number
-  [key: string]: any
+  [key: string]: unknown
 }
 
 const EMPTY_INTRO: IntroState = {}
 
-const unwrap = (res: any): IntroState => {
+const unwrap = (res: unknown): IntroState => {
   if (!res || typeof res !== 'object') return {}
-  const d = (res as any).data
+  const d = (res as { data?: unknown }).data
   const raw = d !== undefined && d !== null ? d : res
   return (raw && typeof raw === 'object' ? raw : {}) as IntroState
 }
 
-function IntroSlider({ id, images }: { id: string; images: string[] }) {
-  const [curr, setCurr] = useState(0)
-
-  useEffect(() => {
-    if (images.length <= 1) return
-    const timer = window.setInterval(() => {
-      setCurr((v) => (v + 1) % images.length)
-    }, 6000)
-    return () => window.clearInterval(timer)
-  }, [images.length])
-
-  return (
-    <div id={id} className="list_wrap">
-      <ul
-        style={{
-          width: `${images.length * 100}%`,
-          transform: `translateX(-${(curr * 100) / images.length}%)`,
-          transition: 'transform 0.4s ease',
-        }}
-      >
-        {images.map((src, i) => (
-          <li key={i} style={{ width: `${100 / images.length}%` }}><img src={src} /></li>
-        ))}
-      </ul>
-      <div className="dot">
-        {images.map((_, i) => (
-          <i
-            key={i}
-            className={i === curr ? 'curr' : ''}
-            onClick={() => setCurr(i)}
-          ></i>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-const BANNER_IMGS = [
-  staticUrl('img/home/banner-0.jpg'),
-  staticUrl('img/home/banner-1.jpg'),
-  staticUrl('img/home/banner-2.jpg'),
-]
-const SKIN_IMGS = [
-  staticUrl('img/home/skin-1.jpg'),
-  staticUrl('img/home/skin-2.jpg'),
-  staticUrl('img/home/skin-4.jpg'),
-  staticUrl('img/home/skin-5.jpg'),
-  staticUrl('img/home/skin-6.jpg'),
+const MODES = [
+  { id: 0, name: 'Key', zh: '下落式多键音轨，经典精准打击体验', en: 'Press matching keys as falling notes reach the judge line.' },
+  { id: 3, name: 'Catch', zh: '左右移动接住音符，灵动节奏操控', en: 'Move the catcher smoothly to collect descending notes.' },
+  { id: 4, name: 'Pad', zh: '方格点阵亮起即时敲击，多指协同', en: 'Tap glowing grid panels in rhythm across the playfield.' },
+  { id: 5, name: 'Taiko', zh: '红蓝双色鼓点交替，还原经典太鼓', en: 'Hit Don and Ka rhythms with crisp percussion timing.' },
+  { id: 6, name: 'Ring', zh: '环形轨道四周扩散，适合触控双指游玩', en: 'Track notes radiating along a circular ring.' },
+  { id: 7, name: 'Slide', zh: '长按与连续滑条组合，流畅手势交互', en: 'Slide, hold, and weave fluidly across lanes.' },
 ]
 
 export default function Intro() {
+  const { lang } = useI18n()
+  const isZh = lang.startsWith('zh')
+
+  useEffect(() => {
+    document.title = 'Malody V · Intro'
+  }, [])
+
   const { data } = useLoad<IntroState>(
     async () => unwrap(await fetchIntroData()),
     [],
     EMPTY_INTRO,
   )
 
+  const winVer = data.version_win_emiria ? `v${data.version_win_emiria}` : 'Steam'
+  const iosVer = data.version_ios_emiria ? `v${data.version_ios_emiria}` : 'App Store'
+  const andVer = data.version_and_emiria ? `v${data.version_and_emiria}` : 'Google Play'
+
   return (
-    <Shell page="intro" variant="simple" css={[]}>
-      <div id="top">
-        <div id="top_body">
-          <img src={staticUrl('img/icon-64.png')} />
-          <span className="title">Malody</span>
+    <PageShell>
+      <section className="page-head">
+        <div className="page-head-row">
+          <div>
+            <h1>Malody V</h1>
+            <p className="page-head-sub">
+              {isZh
+                ? '跨平台多模式社区音游，内置全功能谱面编辑器、皮肤引擎与在线排位系统。'
+                : 'Cross-platform multi-mode rhythm game community with an in-game chart editor, skin engine, and online rankings.'}
+            </p>
+          </div>
+        </div>
 
-          <a href="http://facebook.com/MalodyHome" target="_blank"><img src={staticUrl('img/home/icon-fa.png')} /></a>
-          <a href="https://discord.gg/unk9hgF" target="_blank"><img style={{ marginTop: 3 }} src={staticUrl('img/home/icon-dis.png')} /></a>
-          <a href="http://weibo.com/u/5351167572" target="_blank"><img src={staticUrl('img/home/icon-t.png')} /></a>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+          <Link href="/" className="btn-ink">
+            {isZh ? '进入社区' : 'Enter Community'}
+          </Link>
+          <a
+            href="https://store.steampowered.com/app/1512940/Malody_V/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-white"
+          >
+            PC / Mac · <span className="mono">{winVer}</span>
+          </a>
+          <a
+            href="https://apps.apple.com/us/app/malody-v/id1566873256"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-white"
+          >
+            iOS · <span className="mono">{iosVer}</span>
+          </a>
+          <a
+            href="https://play.google.com/store/apps/details?id=me.mugzone.emiria"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-white"
+          >
+            Android · <span className="mono">{andVer}</span>
+          </a>
         </div>
-      </div>
-      <div id="head">
-        <img src={staticUrl('img/home/banner.png')} id="bg" />
-        <img src={staticUrl('img/home/tachie.png')} id="ma" />
+      </section>
 
-        <div id="head_body">
-          <p className="line" style={{ width: 100 }}></p>
-          <h2>Dance with</h2>
-          <h1>Malody</h1>
-          <h3>Full featured cross-platform music game community</h3>
-          <p className="line" style={{ width: 330 }}></p>
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="section-bar">
+          <h2>{isZh ? '丰富游玩模式' : 'Rich Game Modes'}</h2>
+        </div>
+        <div className="v3-store-grid">
+          {MODES.map((m) => (
+            <article key={m.id} className="v3-store-card">
+              <div className="v3-store-card-top">
+                <h3 className="v3-store-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <ModeIcon mode={m.id} size={18} />
+                  {m.name}
+                </h3>
+                <Link href={`/all_chart?mode=${m.id}`} className="btn-ghost" style={{ fontSize: 12.5 }}>
+                  {isZh ? '浏览谱面 →' : 'Charts →'}
+                </Link>
+              </div>
+              <p className="v3-store-desc">{isZh ? m.zh : m.en}</p>
+            </article>
+          ))}
+        </div>
+      </section>
 
-          <div id="download">
-            <span>PC/MAC<i>v{data.version_win_emiria ?? ''}</i></span>
-            <span>iOS<i>v{data.version_ios_emiria ?? ''}</i></span>
-            <span>Android<i>v{data.version_and_emiria ?? ''}</i></span>
-          </div>
-          <div id="downbg">
-            <a href="https://store.steampowered.com/app/1512940/Malody_V/" target="_blank">Steam</a>
-            <a href="https://apps.apple.com/us/app/malody-v/id1566873256" target="_blank">App Store</a>
-            <a href="https://play.google.com/store/apps/details?id=me.mugzone.emiria&pli=1" target="_blank">Google Play</a>
-          </div>
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="section-bar">
+          <h2>{isZh ? '核心特性' : 'Core Features'}</h2>
         </div>
-      </div>
-      <div id="body">
-        <div id="part1" className="part">
-          <IntroSlider id="banner" images={BANNER_IMGS} />
-          <div className="intro">
-            <h2>WHAT IS</h2>
-            <h1>Malody</h1>
-            <p>Malody is a music(or rhythm) game community, consists of a cross-platform game client, with a full-featured chart editor and also an online player ranking system. Malody provides a variety of customizable features, such as user interface, language option and so on. The game is developed by a group of dedicated volunteers and the charts are created by players from all around the world.</p>
-            <a href={URLS.index} className="btn">Enter community</a>
-          </div>
+        <div className="v3-store-grid">
+          <article className="v3-store-card">
+            <h3 className="v3-store-name">{isZh ? '高度可定制皮肤引擎' : 'Customizable Skin Engine'}</h3>
+            <p className="v3-store-desc">
+              {isZh
+                ? '自由调整游玩界面中的每一个视觉元素，支持社区皮肤分享与高性能实时渲染。'
+                : 'Customize every element of the playfield with a high-performance skin engine and community skin store.'}
+            </p>
+          </article>
+          <article className="v3-store-card">
+            <h3 className="v3-store-name">{isZh ? '内置全功能制谱器' : 'Full-Featured In-Game Editor'}</h3>
+            <p className="v3-store-desc">
+              {isZh
+                ? '支持多模式可视化制谱与试玩预览，一键上传分享并与全球玩家共同打磨谱面。'
+                : 'Visual editing and instant preview across all modes, with one-click community publishing.'}
+            </p>
+          </article>
+          <article className="v3-store-card">
+            <h3 className="v3-store-name">{isZh ? '跨平台 8 人在线联机' : '8-Player Online Multiplayer'}</h3>
+            <p className="v3-store-desc">
+              {isZh
+                ? '全平台统一判定标准，支持任意模式与 Mod 组合同房对战，随时回顾历史战绩。'
+                : 'Play together with up to 8 players across platforms using unified judgement rules and match histories.'}
+            </p>
+          </article>
         </div>
-        <div id="part2" className="part">
-          <div className="intro">
-            <h2>Feature I</h2>
-            <h1>Rich game modes</h1>
-            <p><span>Key</span>Press corresponding keys while falling notes reach the judge line</p>
-            <p><span>Catch</span>Move catcher to catch the notes descending</p>
-            <p><span>Pad</span>Hit the panel while notes glows</p>
-            <p><span>Taiko</span>The original Taiko as the name</p>
-            <p><span>Ring</span>Enjoy music with thumbs</p>
-            <p><span>Slide</span>Slide, hold and more</p>
-          </div>
-          <img src={staticUrl('img/home/mode.png')} />
-        </div>
-        <div id="part4" className="part">
-          <IntroSlider id="banner2" images={SKIN_IMGS} />
-          <div className="intro">
-            <h2>Feature II</h2>
-            <h1>Customizable</h1>
-            <p><span>Flexible</span>Ability to change every elements in playfield</p>
-            <p><span>Performance</span>High performance skin engine</p>
-          </div>
-        </div>
-        <div id="part3" className="part">
-          <img src={staticUrl('img/home/banner-edit.jpg')} />
-          <div className="intro">
-            <h2>Feature III</h2>
-            <h1>full-featured ingame editor</h1>
-            <p><span>Efficient</span>Visualized editing and browsing are implemented to minimize unnecessary works</p>
-            <p><span>Powerful</span>Multiple game-play modes editing support that is satisfied for all the preferences</p>
-            <p><span>Convenient</span>Onekey uploading and sharing within the community</p>
-          </div>
-        </div>
-        <div id="part5" className="part">
-          <img src={staticUrl('img/home/banner-mp.jpg')} />
-          <div className="intro">
-            <h2>Feature IV</h2>
-            <h1>Multiplayer</h1>
-            <p><span>Fun</span>Play with any mod and any mode with 8 players together</p>
-            <p><span>Fair</span>Use the same judgement on all platforms and devices</p>
-          </div>
-        </div>
-      </div>
-      <div id="foot">
-        Copyright &copy; 2013-2026 Mugzone
-      </div>
-    </Shell>
+      </section>
+    </PageShell>
   )
 }

@@ -1,36 +1,44 @@
-import { useState } from 'react'
-import { Shell, DefaultSidebar } from '../../components/Layout'
-import { useSession } from '../../components/SessionProvider'
-import { JustifyRow } from '../../components/fragments'
+import { useEffect, useState } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { URLS } from '../../lib/urls'
 import { getJson } from '../../network/api'
 import { avatarUrl } from '../../utils/formatters'
-import { t as i18nT } from '../../i18n'
 import { asString as s, asArray, num } from '../../utils/data'
 import type { AnyRec as Rec } from '../../utils/data'
+import { vt } from '../../utils/v3Text'
+import AvatarImage from '../../components/AvatarImage'
 
 type FriendData = { items: Rec[]; next: number; hasMore: boolean }
 const FALLBACK: FriendData = { items: [], next: 0, hasMore: false }
 
-
 export default function FriendList() {
-  const { session } = useSession()
+  const { lang } = useI18n()
+  const { isLoggedIn, uid: myUid } = useAuth()
   const [cursors, setCursors] = useState<number[]>([0])
   const from = cursors[cursors.length - 1]
   const page = cursors.length
 
-  const { data } = useLoad<FriendData>(
+  useEffect(() => {
+    document.title = `${vt(lang, 'friends.title')} · Malody V`
+  }, [lang])
+
+  const { data, loading } = useLoad<FriendData>(
     async () => {
+      if (!isLoggedIn) return FALLBACK
       const res = (await getJson<Rec>('/player/friend', { params: { from } })) as Rec
       const d: Rec = (res ?? {}) as Rec
+      const items = asArray<Rec>(d.data ?? d.list ?? d.items ?? res)
       return {
-        items: asArray<Rec>(d.data ?? d.list ?? d.items ?? res),
+        items,
         next: num(d.next, 0),
         hasMore: Boolean(d.hasMore),
       }
     },
-    [from],
+    [from, isLoggedIn],
     FALLBACK,
   )
 
@@ -40,48 +48,97 @@ export default function FriendList() {
   const goPrev = () => {
     if (cursors.length > 1) setCursors((c) => c.slice(0, -1))
   }
-  const total = data.hasMore ? page + 1 : page
 
   return (
-    <Shell variant="two-col" title="My friends" css={['akari.css']} contCls="" sidebar={<DefaultSidebar />}>
-      <div className="g_title">{i18nT('My Friends')}</div>
-      <div className="g_cont all_friends">
-        <div className="g_actbar">
-          <a href={URLS.user(session?.uid ?? 0)} className="g_btn">{i18nT('Back')}</a>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink
+            fallback={myUid ? `/accounts/user/${myUid}` : '/'}
+            fallbackLabel={vt(lang, 'notify.page.backProfile')}
+          />
+          <Link href="/talk/user" className="btn-white btn-sm">
+            {vt(lang, 'bell.inbox')}
+          </Link>
         </div>
-        <JustifyRow>
-          {data.items.map((item: Rec, i: number) => {
-            const u: Rec = (item.user ?? item.to_user ?? item) as Rec
-            const uid = item.uid ?? item.user_id ?? u.id ?? 0
-            const name = s(u.username ?? item.username)
-            return (
-              <div className="item g_round" key={`${uid}-${i}`}>
-                <img className="g_round" src={avatarUrl(u.avatar, uid)} alt={name} />
-                <a className="textfix" href={URLS.user(uid)}>{name}</a>
+
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'friends.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'friends.sub')}</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="section-block">
+        {loading ? (
+          <div className="v3-player-grid" aria-busy="true">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="v3-player-tile">
+                <div className="skel-block" style={{ inlineSize: 42, blockSize: 42, borderRadius: '50%' }} />
+                <div className="skel-block" style={{ inlineSize: '52%', blockSize: 15 }} />
               </div>
-            )
-          })}
-          {[0, 1, 2, 3, 4, 5, 6, 7].map((i: number) => (
-            <div className="item justfyHold" key={`b${i}`}></div>
-          ))}
-          <span className="justfix"></span>
-        </JustifyRow>
-        {total > 1 && (
-          <div className="g_more">
-            {page > 1 ? (
-              <a href="#" className="g_round" data-type="back" onClick={(e) => { e.preventDefault(); goPrev() }}>{i18nT('Prev')}</a>
-            ) : (
-              <a className="fake" href="#"></a>
-            )}
-            <span>{page}/{total}</span>
-            {data.hasMore ? (
-              <a href="#" className="g_round" data-type="back" onClick={(e) => { e.preventDefault(); goNext() }}>{i18nT('Next')}</a>
-            ) : (
-              <a className="fake" href="#"></a>
-            )}
+            ))}
+          </div>
+        ) : data.items.length === 0 ? (
+          <div className="empty-state">
+            <p>{vt(lang, 'friends.empty')}</p>
+          </div>
+        ) : (
+          <div className="v3-player-grid">
+            {data.items.map((item: Rec, i: number) => {
+              const u: Rec = (item.user ?? item.to_user ?? item) as Rec
+              const targetUid = num(item.uid ?? item.user_id ?? u.id, 0)
+              const name = s(u.username ?? item.username) || `UID ${targetUid}`
+              return (
+                <div className="v3-player-tile" key={`${targetUid}-${i}`}>
+                  <Link href={`/accounts/user/${targetUid}`} className="v3-player-tile-link">
+                    <AvatarImage
+                      src={avatarUrl(s(u.avatar), targetUid, 64)}
+                      seed={targetUid || name}
+                      alt={name}
+                      width={42}
+                      height={42}
+                      className="avatar-img"
+                    />
+                    <span className="v3-player-tile-name">{name}</span>
+                  </Link>
+                  {myUid && targetUid > 0 && myUid !== targetUid && (
+                    <Link
+                      href={`/talk/user/${myUid}/${targetUid}`}
+                      className="btn-white btn-sm"
+                    >
+                      {vt(lang, 'friends.message')}
+                    </Link>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
-      </div>
-    </Shell>
+
+        {(page > 1 || data.hasMore) && !loading && (
+          <div className="v3-pager">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={page <= 1}
+              onClick={goPrev}
+            >
+              {vt(lang, 'talk.inbox.prev')}
+            </button>
+            <span className="v3-pager-info num">{page}</span>
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={!data.hasMore}
+              onClick={goNext}
+            >
+              {vt(lang, 'talk.inbox.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

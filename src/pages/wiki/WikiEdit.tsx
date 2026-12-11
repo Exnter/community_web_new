@@ -1,18 +1,21 @@
-import { useEffect, useState } from 'react'
-import { Shell, DefaultSidebar } from '../../components/Layout'
+import { useEffect, useRef, useState } from 'react'
+import { PageShell } from '../../components/PageShell'
+import { Link, useRouter } from '../../context/RouterContext'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
-import { LoadingBlock } from '../../components/fragments'
-import { showNotify } from '../../lib/notify'
-import { URLS } from '../../lib/urls'
 import { fetchWiki, saveWiki, getSession } from '../../network/api'
-import { EditTool } from './WikiPage'
 import { wikiToHtml } from '../../utils/wikiRender'
+import { sanitizeHtml } from '../../utils/security'
 import {
-  classifyWikiSaveError, wikiContentKey, wikiLangFromLocale,
+  classifyWikiSaveError,
+  wikiContentKey,
+  wikiLangFromLocale,
   type WikiSaveFailureReason,
 } from '../../utils/wiki'
-import { t as i18nT } from '../../i18n'
-
+import { vt } from '../../utils/v3Text'
 
 const query = (k: string): string => new URLSearchParams(window.location.search).get(k) ?? ''
 
@@ -32,7 +35,6 @@ const parseWikiKey = (raw: string): WikiTarget => {
   return raw ? { prefix: raw } : {}
 }
 
-// 按后端返回码给出具体原因，末尾附错误码方便用户反馈/排查。
 const SAVE_ERROR_KEYS: Record<WikiSaveFailureReason, string> = {
   'not-login': 'Login expired, please sign in again.',
   'no-permission': 'You are not permitted to edit this page.',
@@ -43,38 +45,54 @@ const SAVE_ERROR_KEYS: Record<WikiSaveFailureReason, string> = {
   'unknown': 'Failed to save, please try again later.',
 }
 
-const saveErrorMessage = (error: unknown): string => {
-  const failure = classifyWikiSaveError(error)
-  const base = i18nT(SAVE_ERROR_KEYS[failure.reason])
-  const detail = failure.code !== null
-    ? ` (code ${failure.code})`
-    : failure.status !== null ? ` (HTTP ${failure.status})` : ''
-  return `${base}${detail}`
+const isSafeInternalPath = (raw: string): boolean => {
+  if (!raw || !raw.startsWith('/')) return false
+  if (raw.startsWith('//') || raw.startsWith('/\\')) return false
+  return !/[\u0000-\u001f\u007f]/.test(raw)
 }
 
 const backUrl = (raw: string, from: string): string => {
-  if (from.startsWith('/')) return from
+  if (isSafeInternalPath(from)) return from
   const m = raw.match(/^(wiki|song|chart|skin|user)_(\d+)$/)
-  if (!m) return '/'
+  if (!m) return '/wiki/2147'
   const n = m[2]
   switch (m[1]) {
-    case 'wiki': return URLS.wiki(n)
-    case 'song': return URLS.song(n)
-    case 'chart': return URLS.chartPage(n)
-    case 'skin': return URLS.skinDetail(n)
-    case 'user': return URLS.user(n)
-    default: return '/'
+    case 'wiki': return `/wiki/${n}`
+    case 'song': return `/song/${n}`
+    case 'chart': return `/chart/${n}`
+    case 'skin': return `/store/skin/detail/${n}`
+    case 'user': return `/accounts/user/${n}`
+    default: return '/wiki/2147'
   }
 }
 
+const TOOLBAR_ITEMS: Array<[string, string]> = [
+  ['bold', 'B'],
+  ['italic', 'I'],
+  ['h1', 'H1'],
+  ['h2', 'H2'],
+  ['h3', 'H3'],
+  ['list', 'List'],
+  ['img', 'Img'],
+  ['link', 'Link'],
+  ['table', 'Table'],
+]
+
 export default function WikiEdit() {
+  const { lang, t } = useI18n()
+  const { isLoggedIn } = useAuth()
+  const { navigate } = useRouter()
+  const { toast } = useToast()
+
   const key = query('key')
   const from = query('from')
-  // 页面传来的 ?lang= 决定编辑哪个语言版本（老站 general_edit 的 key_<lang_idx>）。
-  // user_<uid> / skin_<id> 是裸 key，不带语言后缀；英文沿用原来的 lang: 0 路径。
   const langCode = wikiLangFromLocale(query('lang')) ?? 'en'
   const langKey = wikiContentKey(key, langCode)
   const target: WikiTarget = langKey ? { prefix: langKey } : parseWikiKey(key)
+
+  useEffect(() => {
+    document.title = `${vt(lang, 'wikiEdit.title')} · Malody V`
+  }, [lang])
 
   const { data, loading } = useLoad<Record<string, any>>(
     async () => {
@@ -85,107 +103,132 @@ export default function WikiEdit() {
     {} as Record<string, any>,
   )
 
-  const [content, setContent] = useState<string>('')
-  // null = 尚未预览。预览区在按钮行下方展开，编辑框始终可见，不需要额外的「编辑」tab。
+  const [content, setContent] = useState('')
   const [previewHtml, setPreviewHtml] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const editorRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     setContent(String(data.wiki ?? data.content ?? ''))
   }, [data.wiki, data.content])
 
   const uid = getSession()?.uid ?? 1
+  const returnHref = backUrl(key, from)
 
-  const perform = (type: string): void => {
-    const inserts: Record<string, string> = {
-      bold: '** content **', italic: '// content //',
-      h1: '= content =', h2: '== content ==', h3: '=== content ===',
-      list: '* list item 1\n* list item 2',
-      img: '[img:your image link here]',
-      video: '[video:your video/swf link here]',
-      link: '[http://your_link.com  title]',
-      table: '|-\n|! title | title | title |\n| value | value | value |',
+  const perform = (type: string) => {
+    const el = editorRef.current
+    const start = el?.selectionStart ?? content.length
+    const end = el?.selectionEnd ?? content.length
+    const selected = content.slice(start, end) || ' text '
+    const snippets: Record<string, string> = {
+      bold: `**${selected}**`,
+      italic: `//${selected}//`,
+      h1: `=${selected}=`,
+      h2: `==${selected}==`,
+      h3: `===${selected}===`,
+      list: '* item 1\n* item 2',
+      img: '[img:https://example.com/image.png]',
+      link: '[https://example.com title]',
+      table: '|-\n|! Header 1 | Header 2 |\n| Value 1 | Value 2 |',
     }
-    setContent((c) => c + (inserts[type] ?? ''))
+    const next = snippets[type] ?? selected
+    setContent(content.slice(0, start) + next + content.slice(end))
+    window.requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(start + next.length, start + next.length)
+    })
   }
 
-  const onPreview = (): void => {
-    setPreviewHtml(wikiToHtml(content, { ignoreTemplates: true }).html)
+  const handlePreview = () => {
+    setPreviewHtml(sanitizeHtml(wikiToHtml(content, { ignoreTemplates: true }).html))
   }
 
-  const onSave = async (): Promise<void> => {
+  const handleSave = async () => {
     if (saving) return
-    // 游客编辑到一半才被后端拒绝很浪费，先在本地拦一道。
     if (uid <= 1) {
-      showNotify(i18nT('Please login'), 'err')
+      toast(t('Please login'), 'error')
       return
     }
     setSaving(true)
-    showNotify(i18nT('Saving...'), 'succ')
     try {
       await saveWiki({ wiki: content, ...target, uid, lang: 0 })
-      window.location.replace(backUrl(key, from))
+      toast(vt(lang, 'talk.thread.saved'), 'success')
+      navigate(returnHref, { replace: true })
     } catch (error) {
-      showNotify(saveErrorMessage(error), 'err')
+      const failure = classifyWikiSaveError(error)
+      toast(t(SAVE_ERROR_KEYS[failure.reason]), 'error')
     } finally {
       setSaving(false)
     }
   }
 
-  const onCancel = (): void => {
-    window.location.replace(backUrl(key, from))
-  }
-
   return (
-    <Shell
-      variant="two-col"
-      title={i18nT('Editing')}
-      css={['wiki_edit.css', 'tmpl.css']}
-      sidebar={
-        <>
-          <DefaultSidebar />
-          <h4>{i18nT('Help')}</h4>
-          <a href={URLS.wiki(2)}>{i18nT('Markup Tutorial')}</a>
-          <a href={URLS.wiki(4)}>{i18nT('Category Guide')}</a>
-        </>
-      }
-    >
-      <div className="g_title">{i18nT('Editing')}</div>
-      <div className="g_cont">
-        <h1 className="msg">{i18nT('Your are editing this page, sidebar has some articles for you to learn our markup language and our edit principles.')}</h1>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink fallback={returnHref} fallbackLabel={vt(lang, 'wikiChange.backPage')} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Link href="/wiki/2" className="btn-white btn-sm">
+              {t('Markup Tutorial')}
+            </Link>
+            <span className="pill-tag mono">{langCode.toUpperCase()}</span>
+          </div>
+        </div>
+        <div className="page-head-row">
+          <div>
+            <h1>{vt(lang, 'wikiEdit.title')}</h1>
+            <p className="page-head-sub">{vt(lang, 'wikiEdit.sub')}</p>
+          </div>
+        </div>
+      </section>
 
-        <EditTool onPerform={perform} />
-        <div className="edit">
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div className="v3-editor-sheet">
+          <div className="v3-composer-head">
+            <div className="v3-composer-tools">
+              {TOOLBAR_ITEMS.map(([type, label]) => (
+                <button
+                  key={type}
+                  type="button"
+                  className="v3-tool-btn"
+                  onClick={() => perform(type)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn-white btn-sm" onClick={handlePreview}>
+                {vt(lang, 'wikiEdit.preview')}
+              </button>
+              <button
+                type="button"
+                className="btn-ink btn-sm"
+                disabled={saving || loading || !isLoggedIn}
+                onClick={() => void handleSave()}
+              >
+                {vt(lang, 'wikiEdit.save')}
+              </button>
+            </div>
+          </div>
+
           <textarea
-            name="edit"
-            id="J_edit"
-            cols={80}
-            rows={30}
+            ref={editorRef}
+            className="v3-code-editor"
             dir="ltr"
             value={content}
+            disabled={loading}
             onChange={(e) => setContent(e.target.value)}
-          ></textarea>
+          />
         </div>
 
-        <div className="button">
-          <div className="g_btn btn" data-type="save" onClick={() => { void onSave() }}>{i18nT('Save')}</div>
-          <a href="#" data-type="preview" onClick={(e) => { e.preventDefault(); onPreview() }}>{i18nT('Preview')}</a>
-          <a href="#" className="btn" data-type="cancel" onClick={(e) => { e.preventDefault(); onCancel() }}>{i18nT('Cancel')}</a>
-        </div>
-        <div className="g_tip">
-          <span>{i18nT('Saving...')}</span>
-          <span className="err">{i18nT('Failed to save, please try again later.')}</span>
-          <span className="err">{i18nT('You are not permitted to edit this page.')}</span>
-          <span className="err">{i18nT('Editing is available for active account')}</span>
-        </div>
-
-        <div className="preview" id="J_preview" style={{ display: previewHtml === null ? 'none' : 'block' }}>
-          <h1 className="msg">{i18nT('Preview')}</h1>
-          <div className="g_wiki" dangerouslySetInnerHTML={{ __html: previewHtml ?? '' }}></div>
-        </div>
-
-        {loading && <LoadingBlock />}
-      </div>
-    </Shell>
+        {previewHtml !== null && (
+          <div className="v3-editor-sheet">
+            <strong style={{ fontSize: 14, color: 'var(--ink-900)' }}>{vt(lang, 'wikiEdit.preview')}</strong>
+            <div className="wiki-body" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+          </div>
+        )}
+      </section>
+    </PageShell>
   )
 }

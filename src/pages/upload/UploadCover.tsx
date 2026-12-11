@@ -1,64 +1,122 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Shell } from '../../components/Layout'
+import { PageShell } from '../../components/PageShell'
+import BackLink from '../../components/BackLink'
+import { useAuth } from '../../context/AuthContext'
+import { useI18n } from '../../i18n'
 import UploadProgress from '../../components/UploadProgress'
 import { num } from '../../utils/data'
 import { useLoad } from '../../lib/useLoad'
 import { URLS } from '../../lib/urls'
 import { coverUrl } from '../../utils/formatters'
 import { onUpyunSubmit } from './upyunSubmit'
-import { t as i18nT } from '../../i18n'
 import type { Rec } from '../../utils/response'
-import { EMPTY_UPLOAD, IMG_HOST, fileChangeHandler, loadUploadPage, signFieldsOf, type UploadSong } from './uploadCommon'
+import { vt } from '../../utils/v3Text'
+import {
+  EMPTY_UPLOAD,
+  IMG_HOST,
+  fileChangeHandler,
+  loadUploadPage,
+  signFieldsOf,
+  type UploadSong,
+} from './uploadCommon'
 
 export default function UploadCover() {
+  const { lang, t } = useI18n()
+  const { isLoggedIn } = useAuth()
   const [sp] = useSearchParams()
-  const sid = sp.get('sid') ?? ''
+  const rawSid = sp.get('sid') ?? ''
+  const sid = /^\d+$/.test(rawSid) ? rawSid : ''
   const [file, setFile] = useState<File | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
-  const { data } = useLoad<Rec>(() => loadUploadPage('cover', { sid }), [sid], EMPTY_UPLOAD)
+  useEffect(() => {
+    document.title = `${vt(lang, 'upload.title.cover')} · Malody V`
+  }, [lang])
+
+  const { data } = useLoad<Rec>(
+    () => (isLoggedIn && sid ? loadUploadPage('cover', { sid }) : Promise.resolve(EMPTY_UPLOAD)),
+    [sid, isLoggedIn],
+    EMPTY_UPLOAD,
+  )
 
   const song = (data.song ?? {}) as UploadSong
   const songId = num(song.id, 0) || num(sid, 0)
   const cover = String(song.cover_url ?? song.cover ?? '')
   const { policy, signature } = signFieldsOf(data)
   const onFile = fileChangeHandler(setFile)
+  const backHref = songId > 0 ? `/song/${songId}` : '/'
 
   return (
-    <Shell variant="two-col" title={i18nT('Change Cover')} css={['upload.css']}>
-      <div className="g_title">{i18nT('Change Cover')}</div>
-      <div className="g_cont">
-        <div className="g_actbar">
-          <a href={songId > 0 ? URLS.song(songId) : URLS.index} className="g_btn">{i18nT('Cancel')}</a>
+    <PageShell>
+      <section className="page-head">
+        <div className="detail-crumb-row">
+          <BackLink
+            fallback={backHref}
+            fallbackLabel={t('Cancel')}
+            fixedLabel={t('Cancel')}
+          />
         </div>
-        {cover ? (
-          <h1><label htmlFor="">{i18nT('Current')}</label><img src={coverUrl(cover)} alt="" /></h1>
-        ) : (
-          <h1><label htmlFor="">{i18nT('Current')}</label><span>No cover</span></h1>
-        )}
-        <form
-          ref={formRef}
-          action={IMG_HOST}
-          method="post"
-          encType="multipart/form-data"
-          onSubmit={(e) => onUpyunSubmit(e, {
-            form: formRef.current, file,
-            signParams: { type: 2, sid: songId },
-            defaultHost: IMG_HOST,
-            onProgress: setProgress,
-            // 老站封面上传后由 return-url 跳回歌曲页，切 OSS 后改为前端跳转。
-            successUrl: songId > 0 ? URLS.song(songId) : URLS.index,
-          })}
-        >
-          <h1><label htmlFor="file">{i18nT('New cover')}</label><input type="file" name="file" accept="image/png, image/jpeg" onChange={onFile} /></h1>
-          <input name="policy" type="hidden" value={policy} readOnly />
-          <input name="signature" type="hidden" value={signature} readOnly />
-          <UploadProgress percent={progress} />
-          <input type="submit" className="g_btn btn" value={i18nT('Save')} disabled={progress !== null} />
-        </form>
-      </div>
-    </Shell>
+        <h1>{vt(lang, 'upload.title.cover')}</h1>
+        <p className="page-head-sub">{vt(lang, 'upload.sub')}</p>
+      </section>
+
+      <section className="section-block">
+        <div className="v3-editor-sheet" style={{ maxInlineSize: 560 }}>
+          {cover && (
+            <img
+              src={coverUrl(cover)}
+              alt="Current cover"
+              style={{ inlineSize: 160, blockSize: 160, objectFit: 'cover', borderRadius: 16, background: 'var(--surface-soft)' }}
+            />
+          )}
+
+          <form
+            ref={formRef}
+            action={IMG_HOST}
+            method="post"
+            encType="multipart/form-data"
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            onSubmit={(e) =>
+              onUpyunSubmit(e, {
+                form: formRef.current,
+                file,
+                signParams: { type: 2, sid: songId },
+                defaultHost: IMG_HOST,
+                onProgress: setProgress,
+                successUrl: songId > 0 ? URLS.song(songId) : URLS.index,
+              })
+            }
+          >
+            <div className="v3-field">
+              <label htmlFor="cover-file">{t('New cover')}</label>
+              <input
+                id="cover-file"
+                type="file"
+                name="file"
+                accept="image/png, image/jpeg"
+                onChange={onFile}
+              />
+            </div>
+            <input name="policy" type="hidden" value={policy} readOnly />
+            <input name="signature" type="hidden" value={signature} readOnly />
+            <UploadProgress percent={progress} />
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button type="submit" className="btn-ink" disabled={!isLoggedIn || progress !== null || !file}>
+                {t('Save')}
+              </button>
+              <BackLink
+                fallback={backHref}
+                fallbackLabel={t('Cancel')}
+                fixedLabel={t('Cancel')}
+                hideArrow
+                className="btn-white"
+              />
+            </div>
+          </form>
+        </div>
+      </section>
+    </PageShell>
   )
 }

@@ -1,12 +1,14 @@
 import { useEffect } from 'react'
 import { Navigate, useLocation, useParams } from 'react-router-dom'
 import { useSession } from '../components/SessionProvider'
+import { parsePositiveIntId } from '../utils/security'
 import EventDetail from '../pages/score/EventDetail'
 import EventList from '../pages/score/EventList'
 
 export function PageRedirect() {
   const { pageId } = useParams()
-  return <Navigate to={`/wiki/${pageId ?? ''}`} replace />
+  const validId = parsePositiveIntId(pageId)
+  return <Navigate to={validId ? `/wiki/${validId}` : '/404'} replace />
 }
 
 export function EventRoute() {

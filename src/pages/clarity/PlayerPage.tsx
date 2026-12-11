@@ -1,0 +1,1605 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  fetchPlayerAchievements,
+  fetchPlayerActivity,
+  fetchPlayerAllRank,
+  fetchPlayerCharts,
+  fetchPlayerInfo,
+  fetchPlayerLabels,
+  fetchPlayerRecentScores,
+  isAbortError,
+  type RespPlayerAchieveItem,
+  type RespPlayerActivityItem,
+  type RespPlayerAllRankItem,
+  type RespPlayerChartItem,
+  type RespPlayerInfoData,
+  type RespPlayerLabelItem,
+  type RespPlayerRecentScoreItem,
+} from '../../network/api'
+import { useI18n } from '../../i18n'
+import { Link, useRouter } from '../../context/RouterContext'
+import { useAuth } from '../../context/AuthContext'
+import {
+  achieveCoverUrl,
+  avatarUrl,
+  coverUrl,
+  modeLabel,
+  playerBannerUrl,
+  playerLabelUrl,
+} from '../../utils/formatters'
+import { regionMap } from '../../utils/profile'
+import { parsePositiveIntId, sanitizeHref } from '../../utils/security'
+import { ct } from '../../utils/clarityText'
+import { vt } from '../../utils/v3Text'
+import AvatarImage from '../../components/AvatarImage'
+import BackLink from '../../components/BackLink'
+import WikiViewer from '../../components/WikiViewer'
+import ClarityDialog from '../../components/ClarityDialog'
+import ModeIcon from '../../components/ModeIcon'
+import { ModIcons, decodeModKeys } from '../../components/ModIcons'
+import { BeatmapSkeletonGrid } from '../../components/Skeletons'
+
+type CollectionFilter = 'all' | 'milestones' | 'events' | 'puzzle'
+
+type NormalizedAchieve = {
+  key: string
+  id: number
+  name: string
+  desc: string
+  cover: string
+  type: number
+  time: number
+  count: number
+}
+
+const LABEL_STEP = 258 + 12
+const LABEL_INTERVAL_MS = 2800
+
+const parsePlayerId = (pathname: string, search: string): number | undefined => {
+  const achMatch = pathname.match(/\/accounts\/user\/achieve\/(\d+)/)
+  if (achMatch) return parsePositiveIntId(achMatch[1])
+  const match = pathname.match(/(?:\/player\/|\/accounts\/user\/)(\d+)/)
+  if (match) return parsePositiveIntId(match[1])
+  return parsePositiveIntId(new URLSearchParams(search).get('uid'))
+}
+
+const isAchieveRoute = (pathname: string) =>
+  /\/accounts\/user\/achieve\/\d+/.test(pathname)
+
+const GROUP_NAMES: Record<number, string> = {
+  2: 'Admin',
+  3: 'Publisher',
+  5: 'Editor',
+  6: 'Artist',
+  7: 'Architect',
+  8: 'Assistant',
+  9: 'Organization',
+  11: 'Sponsor',
+}
+
+const getGroupBadges = (info?: RespPlayerInfoData): string[] => {
+  if (!info) return []
+  const badges: string[] = []
+  if (info.group_list?.length) {
+    for (const g of info.group_list) {
+      if (g.id !== undefined && g.id <= 1) continue
+      const label = g.name?.trim() || (g.id !== undefined ? GROUP_NAMES[g.id] : undefined)
+      if (label && !badges.includes(label)) badges.push(label)
+    }
+    if (badges.length > 0) return badges
+  }
+  if (info.group?.length) {
+    const order = [2, 3, 8, 9, 5, 6, 7, 11]
+    for (const id of order) {
+      if (info.group.includes(id) && GROUP_NAMES[id]) {
+        badges.push(GROUP_NAMES[id])
+      }
+    }
+  }
+  return badges
+}
+
+const normalizeAchievements = (rawList: RespPlayerAchieveItem[]): NormalizedAchieve[] => {
+  const map = new Map<string, NormalizedAchieve>()
+  for (const item of rawList) {
+    const meta = item.achieve
+    const id = Number(item.achieve_id ?? meta?.id ?? item.id ?? 0)
+    const name = (meta?.name ?? item.name ?? '').trim() || `#${id}`
+    const desc = (meta?.desc ?? item.desc ?? '').trim()
+    const cover = achieveCoverUrl(meta?.cover ?? item.cover)
+    const type = Number(meta?.type ?? item.type ?? 3)
+    const time = Number(item.time ?? 0)
+    const key = id > 0 ? `${id}` : `${name}-${type}`
+    const existing = map.get(key)
+    if (existing) {
+      existing.count += 1
+      if (time > existing.time) existing.time = time
+    } else {
+      map.set(key, { key, id, name, desc, cover, type, time, count: 1 })
+    }
+  }
+  return Array.from(map.values())
+}
+
+const extractRecentScores = (
+  data?: RespPlayerRecentScoreItem[] | { data?: RespPlayerRecentScoreItem[]; list?: RespPlayerRecentScoreItem[] }
+): RespPlayerRecentScoreItem[] => {
+  if (!data) return []
+  if (Array.isArray(data)) return data
+  return data.data ?? data.list ?? []
+}
+
+const toDateValue = (raw?: number | string): Date | undefined => {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  if (typeof raw === 'number') {
+    if (raw <= 0) return undefined
+    const ms = raw <= 10_000_000_000 ? raw * 1000 : raw
+    const d = new Date(ms)
+    return Number.isNaN(d.getTime()) ? undefined : d
+  }
+  const num = Number(raw)
+  if (Number.isFinite(num)) {
+    if (num <= 0) return undefined
+    const ms = num <= 10_000_000_000 ? num * 1000 : num
+    const d = new Date(ms)
+    return Number.isNaN(d.getTime()) ? undefined : d
+  }
+  const d = new Date(raw)
+  return Number.isNaN(d.getTime()) ? undefined : d
+}
+
+const formatAge = (birth?: number | string): number | undefined => {
+  const d = toDateValue(birth)
+  if (!d) return undefined
+  const now = new Date()
+  let age = now.getFullYear() - d.getFullYear()
+  const monthDiff = now.getMonth() - d.getMonth()
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < d.getDate())) {
+    age -= 1
+  }
+  return age >= 0 ? age : undefined
+}
+
+const TREND_COLS = 68
+const TREND_MIN_CELLS = 2
+const TREND_MAX_CELLS = 9
+
+const buildAutoTrendColumns = (values: number[]): number[] | null => {
+  const clean = values.filter((v) => Number.isFinite(v))
+  if (clean.length < 2) return null
+
+  const minV = Math.min(...clean)
+  const maxV = Math.max(...clean)
+  const span = maxV - minV
+  const n = clean.length
+
+  if (span < 1e-4) {
+    return new Array(TREND_COLS).fill(Math.round((TREND_MIN_CELLS + TREND_MAX_CELLS) / 2))
+  }
+
+  const norm = clean.map((v) => (v - minV) / span)
+
+  // Fritsch-Carlson monotone cubic Hermite interpolation in index space (dx = 1)
+  const slopes: number[] = []
+  for (let i = 0; i < n - 1; i++) {
+    slopes.push(norm[i + 1] - norm[i])
+  }
+  const tangents: number[] = new Array(n).fill(0)
+  tangents[0] = slopes[0]
+  tangents[n - 1] = slopes[n - 2]
+  for (let i = 1; i < n - 1; i++) {
+    if (slopes[i - 1] * slopes[i] <= 0) {
+      tangents[i] = 0
+    } else {
+      tangents[i] = 2 / (1 / slopes[i - 1] + 1 / slopes[i])
+    }
+  }
+
+  const cols: number[] = []
+  for (let c = 0; c < TREND_COLS; c++) {
+    const pos = (c / (TREND_COLS - 1)) * (n - 1)
+    const i = Math.min(n - 2, Math.floor(pos))
+    const s = pos - i
+    const s2 = s * s
+    const s3 = s2 * s
+    const h00 = 2 * s3 - 3 * s2 + 1
+    const h10 = s3 - 2 * s2 + s
+    const h01 = -2 * s3 + 3 * s2
+    const h11 = s3 - s2
+    const val = Math.max(
+      0,
+      Math.min(1, h00 * norm[i] + h10 * tangents[i] + h01 * norm[i + 1] + h11 * tangents[i + 1])
+    )
+    cols.push(Math.round(TREND_MIN_CELLS + val * (TREND_MAX_CELLS - TREND_MIN_CELLS)))
+  }
+  return cols
+}
+
+export function PlayerPage() {
+  const { lang, t } = useI18n()
+  const { location } = useRouter()
+  const { isLoggedIn, uid: sessionUid } = useAuth()
+
+  const playerId = useMemo(
+    () => parsePlayerId(location.pathname, location.search),
+    [location.pathname, location.search]
+  )
+  const openedViaAchieveRoute = useMemo(
+    () => isAchieveRoute(location.pathname),
+    [location.pathname]
+  )
+
+  const [info, setInfo] = useState<RespPlayerInfoData | undefined>()
+  const [infoLoading, setInfoLoading] = useState(false)
+  const [infoError, setInfoError] = useState('')
+  const [bannerBroken, setBannerBroken] = useState(false)
+  const [bannerLightboxOpen, setBannerLightboxOpen] = useState(false)
+
+  const [ranks, setRanks] = useState<RespPlayerAllRankItem[]>([])
+  const [rankLoading, setRankLoading] = useState(false)
+  const [rankError, setRankError] = useState('')
+  const [selectedMode, setSelectedMode] = useState<number | undefined>(undefined)
+
+  const [recentScores, setRecentScores] = useState<RespPlayerRecentScoreItem[]>([])
+  const [recentLoading, setRecentLoading] = useState(false)
+  const [recentExpanded, setRecentExpanded] = useState(false)
+
+  const [activities, setActivities] = useState<RespPlayerActivityItem[]>([])
+  const [activityLoading, setActivityLoading] = useState(false)
+  const [activityError, setActivityError] = useState('')
+  const [activityExpanded, setActivityExpanded] = useState(false)
+
+  const [charts, setCharts] = useState<RespPlayerChartItem[]>([])
+  const [chartLoading, setChartLoading] = useState(false)
+  const [chartError, setChartError] = useState('')
+  const [chartsExpanded, setChartsExpanded] = useState(false)
+
+  const [labels, setLabels] = useState<RespPlayerLabelItem[]>([])
+  const [labelOffset, setLabelOffset] = useState(0)
+  const [labelAnimate, setLabelAnimate] = useState(true)
+  const [labelExpanded, setLabelExpanded] = useState(false)
+  const [labelPaused, setLabelPaused] = useState(false)
+  const [labelVisibleCount, setLabelVisibleCount] = useState(4)
+  const [selectedLabel, setSelectedLabel] = useState<RespPlayerLabelItem | null>(null)
+  const [renderedLabel, setRenderedLabel] = useState<RespPlayerLabelItem | null>(null)
+  const labelViewportRef = useRef<HTMLDivElement>(null)
+
+  const [achievements, setAchievements] = useState<NormalizedAchieve[]>([])
+  const [achieveLoading, setAchieveLoading] = useState(false)
+  const [collectionFilter, setCollectionFilter] = useState<CollectionFilter>('all')
+  const [achieveExpanded, setAchieveExpanded] = useState(() => openedViaAchieveRoute)
+  const [selectedAchieve, setSelectedAchieve] = useState<NormalizedAchieve | null>(null)
+  const [renderedAchieve, setRenderedAchieve] = useState<NormalizedAchieve | null>(null)
+
+  const [bioState, setBioState] = useState({ loading: true, hasContent: false })
+  const [bioExpanded, setBioExpanded] = useState(false)
+  const [metaExpanded, setMetaExpanded] = useState(false)
+
+  const handleBioStatus = useCallback((status: { loading: boolean; hasContent: boolean }) => {
+    setBioState((prev) =>
+      prev.loading === status.loading && prev.hasContent === status.hasContent ? prev : status
+    )
+  }, [])
+
+  useEffect(() => {
+    setLabelOffset(0)
+    setLabelExpanded(false)
+    setBannerBroken(false)
+    setBannerLightboxOpen(false)
+    setCollectionFilter('all')
+    setSelectedMode(undefined)
+    setRecentExpanded(false)
+    setActivityExpanded(false)
+    setChartsExpanded(false)
+    setBioExpanded(false)
+    setMetaExpanded(false)
+    setBioState({ loading: true, hasContent: false })
+    setAchieveExpanded(openedViaAchieveRoute)
+
+    if (!playerId || Number.isNaN(playerId)) {
+      setInfoError(t('player.error.missingId'))
+      setInfo(undefined)
+      setActivities([])
+      setCharts([])
+      setRanks([])
+      setRecentScores([])
+      setLabels([])
+      setAchievements([])
+      return
+    }
+
+    let cancelled = false
+    const controller = new AbortController()
+    const { signal } = controller
+    setInfoLoading(true)
+    setActivityLoading(true)
+    setChartLoading(true)
+    setRankLoading(true)
+    setRecentLoading(true)
+    setAchieveLoading(true)
+    setInfoError('')
+    setActivityError('')
+    setChartError('')
+    setRankError('')
+
+    fetchPlayerInfo({ uid: playerId }, { priority: 'high', signal })
+      .then((resp) => {
+        if (cancelled) return
+        if (resp.code !== 0) {
+          setInfoError(t('player.error.info'))
+          setInfo(undefined)
+          return
+        }
+        const raw = resp.data ?? (resp as unknown as RespPlayerInfoData)
+        setInfo({ ...raw, uid: raw.uid ?? playerId })
+      })
+      .catch((err) => {
+        if (cancelled || isAbortError(err)) return
+        console.error(err)
+        setInfoError(t('player.error.info'))
+      })
+      .finally(() => {
+        if (!cancelled) setInfoLoading(false)
+      })
+
+    fetchPlayerAllRank({ uid: playerId }, { priority: 'high', signal })
+      .then((resp) => {
+        if (cancelled) return
+        if (resp.code !== 0) {
+          setRankError(t('player.error.rank'))
+          setRanks([])
+        } else {
+          const list = resp.data ?? []
+          setRanks(list)
+          if (list.length > 0) {
+            const best = [...list].sort(
+              (a, b) => (b.exp ?? b.value ?? 0) - (a.exp ?? a.value ?? 0)
+            )[0]
+            setSelectedMode(best?.mode)
+          }
+        }
+      })
+      .catch((err) => {
+        if (cancelled || isAbortError(err)) return
+        console.error(err)
+        setRankError(t('player.error.rank'))
+      })
+      .finally(() => {
+        if (!cancelled) setRankLoading(false)
+      })
+
+    fetchPlayerLabels({ uid: playerId }, { priority: 'normal', signal })
+      .then((resp) => {
+        if (!cancelled) setLabels(resp.code === 0 ? (resp.data ?? []) : [])
+      })
+      .catch(() => {
+        if (!cancelled) setLabels([])
+      })
+
+    fetchPlayerRecentScores({ uid: playerId }, { priority: 'normal', signal })
+      .then((resp) => {
+        if (!cancelled) {
+          setRecentScores(resp.code === 0 ? extractRecentScores(resp.data) : [])
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRecentScores([])
+      })
+      .finally(() => {
+        if (!cancelled) setRecentLoading(false)
+      })
+
+    fetchPlayerAchievements({ uid: playerId }, { priority: 'normal', signal })
+      .then((resp) => {
+        if (cancelled) return
+        const rawList = resp.code === 0
+          ? (resp.data?.list ?? resp.data?.achievements ?? [])
+          : []
+        setAchievements(normalizeAchievements(rawList))
+      })
+      .catch(() => {
+        if (!cancelled) setAchievements([])
+      })
+      .finally(() => {
+        if (!cancelled) setAchieveLoading(false)
+      })
+
+    fetchPlayerActivity({ uid: playerId }, { priority: 'normal', signal })
+      .then((resp) => {
+        if (cancelled) return
+        if (resp.code !== 0) {
+          setActivityError(t('player.error.activity'))
+          setActivities([])
+        } else {
+          setActivities(resp.data ?? [])
+        }
+      })
+      .catch((err) => {
+        if (cancelled || isAbortError(err)) return
+        console.error(err)
+        setActivityError(t('player.error.activity'))
+      })
+      .finally(() => {
+        if (!cancelled) setActivityLoading(false)
+      })
+
+    fetchPlayerCharts({ uid: playerId }, { priority: 'normal', signal })
+      .then((resp) => {
+        if (cancelled) return
+        if (resp.code !== 0) {
+          setChartError(t('player.error.charts'))
+          setCharts([])
+        } else {
+          setCharts(resp.data ?? [])
+        }
+      })
+      .catch((err) => {
+        if (cancelled || isAbortError(err)) return
+        console.error(err)
+        setChartError(t('player.error.charts'))
+      })
+      .finally(() => {
+        if (!cancelled) setChartLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [openedViaAchieveRoute, playerId, t])
+
+  // Auto-scroll straight to Achievements when opened via /accounts/user/achieve/:uid
+  useEffect(() => {
+    if (!openedViaAchieveRoute || achieveLoading) return
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById('sec-collection')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [achieveLoading, openedViaAchieveRoute])
+
+  // Measure visible badge slots dynamically
+  useEffect(() => {
+    const el = labelViewportRef.current
+    if (!el) return
+    const measure = () => {
+      const innerWidth = Math.max(0, el.clientWidth - 16)
+      const count = Math.max(1, Math.floor((innerWidth + 12) / LABEL_STEP))
+      setLabelVisibleCount(count)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [labels.length])
+
+  const canScrollLabels = labels.length > labelVisibleCount
+
+  useEffect(() => {
+    if (!canScrollLabels || labelExpanded || labelPaused) return
+    const timer = window.setInterval(() => {
+      setLabelAnimate(true)
+      setLabelOffset((prev) => (prev >= labels.length ? 1 : prev + 1))
+    }, LABEL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [canScrollLabels, labelExpanded, labelPaused, labels.length])
+
+  useEffect(() => {
+    if (labelExpanded || !canScrollLabels || labelOffset < labels.length) return
+    let raf1 = 0
+    let raf2 = 0
+    const resetTimer = window.setTimeout(() => {
+      setLabelAnimate(false)
+      setLabelOffset(0)
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setLabelAnimate(true)
+        })
+      })
+    }, 560)
+    return () => {
+      window.clearTimeout(resetTimer)
+      if (raf1) window.cancelAnimationFrame(raf1)
+      if (raf2) window.cancelAnimationFrame(raf2)
+    }
+  }, [canScrollLabels, labelExpanded, labelOffset, labels.length])
+
+  const sortedRanks = useMemo(
+    () =>
+      [...ranks].sort((a, b) => (b.exp ?? b.value ?? 0) - (a.exp ?? a.value ?? 0)),
+    [ranks]
+  )
+
+  const activeRank = useMemo(() => {
+    if (sortedRanks.length === 0) return undefined
+    return sortedRanks.find((r) => r.mode === selectedMode) ?? sortedRanks[0]
+  }, [selectedMode, sortedRanks])
+
+  const canEditProfile = Boolean(isLoggedIn && playerId && sessionUid === playerId)
+  const showBioSection = bioState.loading || bioState.hasContent || canEditProfile
+  const showChartsSection = chartLoading || charts.length > 0
+
+  const formatDuration = (seconds?: number, compact = false) => {
+    if (seconds === undefined || seconds === null || !Number.isFinite(seconds) || seconds <= 0) {
+      return t('player.time.zero')
+    }
+    const days = Math.floor(seconds / 86400)
+    const hours = Math.floor((seconds % 86400) / 3600)
+    const mins = Math.floor((seconds % 3600) / 60)
+    const parts: string[] = []
+    if (days > 0) parts.push(t('player.time.days', { value: days }))
+    if (hours > 0) parts.push(t('player.time.hours', { value: hours }))
+    if (!compact && (mins > 0 || (days === 0 && hours === 0))) {
+      parts.push(t('player.time.minutes', { value: mins }))
+    }
+    if (parts.length === 0) parts.push(t('player.time.minutes', { value: mins }))
+    return parts.join(' ')
+  }
+
+  const formatGender = (gender?: number) => {
+    if (gender === 1) return t('player.gender.male')
+    if (gender === 2) return t('player.gender.female')
+    if (gender === 3) return t('player.gender.other')
+    return t('player.gender.unknown')
+  }
+
+  const formatRegion = (area?: number) => {
+    const meta = regionMap[area ?? 0] ?? regionMap[0]
+    const translated = t(meta.labelKey)
+    return translated === meta.labelKey ? meta.fallback : translated
+  }
+
+  const achieveTypeLabel = (type: number) => {
+    if (type === 100) return ct(lang, 'player.achieve.typeEvent')
+    if (type === 1) return ct(lang, 'player.achieve.typeHonor')
+    return ct(lang, 'player.achieve.typeMilestone')
+  }
+
+  const openAchieveModal = (item: NormalizedAchieve) => {
+    setRenderedAchieve(item)
+    setSelectedAchieve(item)
+  }
+
+  const openLabelModal = (item: RespPlayerLabelItem) => {
+    setRenderedLabel(item)
+    setSelectedLabel(item)
+  }
+
+  const displayName = info?.name || info?.username || t('player.placeholder.name')
+  const groupBadges = useMemo(() => getGroupBadges(info), [info])
+  const bannerSrc = useMemo(
+    () => playerBannerUrl(info?.banner ?? info?.banner_url ?? info?.bannerUrl),
+    [info?.banner, info?.bannerUrl, info?.banner_url]
+  )
+  const hasBanner = Boolean(bannerSrc && !bannerBroken)
+
+  const milestoneAchieves = useMemo(
+    () => achievements.filter((a) => a.type !== 100),
+    [achievements]
+  )
+  const eventAchieves = useMemo(
+    () => achievements.filter((a) => a.type === 100),
+    [achievements]
+  )
+  const filteredAchieves = useMemo(() => {
+    if (collectionFilter === 'milestones') return milestoneAchieves
+    if (collectionFilter === 'events') return eventAchieves
+    return achievements
+  }, [achievements, collectionFilter, eventAchieves, milestoneAchieves])
+
+  const displayLabels = useMemo(() => {
+    if (labelExpanded || !canScrollLabels) return labels
+    const cloneCount = Math.min(labels.length, labelVisibleCount + 1)
+    return [...labels, ...labels.slice(0, cloneCount)]
+  }, [canScrollLabels, labelExpanded, labelVisibleCount, labels])
+
+  const lastPlayValue = info?.lastPlay ?? info?.last_play
+  const playTimeValue = info?.playTime ?? info?.play_time
+  const playedTimeValue = info?.playedTime ?? info?.played_time
+  const goldIncomeValue = info?.goldD ?? info?.gold_d
+  const areaValue = info?.area ?? info?.country
+  const stableChartsValue = info?.stableCharts ?? info?.stableCount ?? info?.count_2 ?? 0
+  const unstableChartsValue = info?.unstableCharts ?? info?.unstableCount ?? info?.count_1 ?? 0
+  const chartSlotValue = info?.chartSlot ?? info?.slot ?? info?.count_0
+
+  const joinedDate = toDateValue(info?.regtime)
+  const lastPlayDate = toDateValue(lastPlayValue)
+  const ageVal = formatAge(info?.birth)
+  const chartKeyword = info?.username || displayName
+
+  const visibleRecentScores = recentExpanded ? recentScores : recentScores.slice(0, 5)
+  const visibleActivities = activityExpanded ? activities : activities.slice(0, 6)
+  const visibleAchieves = achieveExpanded ? filteredAchieves : filteredAchieves.slice(0, 6)
+  const visibleCharts = chartsExpanded ? charts : charts.slice(0, 4)
+
+  const numFmt = useMemo(() => new Intl.NumberFormat(lang), [lang])
+
+  // Auto-scaled chronological accuracy trend rendered as spaced square-tile columns
+  const perfTrendColumns = useMemo(() => {
+    const modeMatches =
+      activeRank?.mode !== undefined
+        ? recentScores.filter(
+            (s) => s.mode === activeRank.mode && typeof s.acc === 'number' && Number.isFinite(s.acc)
+          )
+        : []
+    const scoreSource =
+      modeMatches.length >= 2
+        ? modeMatches
+        : recentScores.filter((s) => typeof s.acc === 'number' && Number.isFinite(s.acc))
+
+    if (scoreSource.length >= 2) {
+      // API returns newest-first; reverse to chronological left-to-right
+      const chronological = [...scoreSource].reverse().map((s) => s.acc as number)
+      return buildAutoTrendColumns(chronological)
+    }
+
+    const modeAccs = sortedRanks
+      .map((r) => r.acc)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    if (modeAccs.length >= 2) {
+      return buildAutoTrendColumns(modeAccs.reverse())
+    }
+    return null
+  }, [activeRank?.mode, recentScores, sortedRanks])
+
+  return (
+    <>
+      {/* ===================================================================
+          1. UNIFIED SINGLE-PIECE CLARITY PROFILE HEADER CARD
+             (Optional Top Banner + Identity + Mode Tabs + Open Metrics)
+         =================================================================== */}
+      <section className="player-head-wrap">
+        <div className="detail-crumb-row">
+          <BackLink fallback="/page/all/player" fallbackLabel={t('nav.players')} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {playerId && (
+              <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+                UID {playerId}
+              </span>
+            )}
+            {canEditProfile && playerId && (
+              <>
+                <Link href={`/page/userpage/edit/${playerId}`} className="btn-white btn-sm">
+                  {vt(lang, 'player.action.editBio')}
+                </Link>
+                <Link href="/accounts/config/profile" className="btn-white btn-sm">
+                  {t('player.edit.open')}
+                </Link>
+              </>
+            )}
+            {isLoggedIn && sessionUid && playerId && sessionUid !== playerId && (
+              <Link href={`/talk/user/${sessionUid}/${playerId}`} className="btn-white btn-sm">
+                {ct(lang, 'player.action.message')}
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {infoError ? (
+          <div className="clarity-notice is-error">{infoError}</div>
+        ) : (
+          <div className={`surface-sheet player-master-card${hasBanner ? ' has-banner' : ''}`}>
+            {/* Optional Seamless Edge-to-Edge Top Banner */}
+            {hasBanner && bannerSrc && (
+              <button
+                type="button"
+                className="player-master-banner"
+                onClick={() => setBannerLightboxOpen(true)}
+                aria-label={ct(lang, 'player.banner.preview')}
+              >
+                <img
+                  src={bannerSrc}
+                  alt={`${displayName} banner`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setBannerBroken(true)}
+                />
+                <span className="player-master-banner-fade" aria-hidden="true" />
+              </button>
+            )}
+
+            <div className="player-master-body">
+              {/* Top Band: Identity + Non-Duplicated Lifetime Counters */}
+              <header className={`player-master-identity${hasBanner ? ' has-banner' : ''}`}>
+                <div className="player-identity">
+                  <div className={`player-avatar-wrap${hasBanner ? ' has-banner' : ''}`}>
+                    <AvatarImage
+                      src={avatarUrl(info?.avatar, playerId ?? info?.uid)}
+                      seed={playerId ?? info?.uid}
+                      alt={displayName}
+                      className="avatar-img avatar-xl"
+                      width={76}
+                      height={76}
+                    />
+                  </div>
+                  <div style={{ minInlineSize: 0 }}>
+                    {infoLoading ? (
+                      <div className="skel-block" style={{ inlineSize: 200, blockSize: 32 }} />
+                    ) : (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <h1 className="player-display-name">{displayName}</h1>
+                          {groupBadges.map((badge) => (
+                            <span key={badge} className="pill-tag is-ink">
+                              {badge}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="player-subline">
+                          <span>{formatRegion(areaValue)}</span>
+                          {joinedDate && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="num">
+                                {t('player.profile.joinedLabel')} {joinedDate.toLocaleDateString()}
+                              </span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span className="num">
+                            {lastPlayDate
+                              ? `${t('player.profile.lastPlayLabel')} ${lastPlayDate.toLocaleDateString()}`
+                              : `${t('player.profile.lastPlayLabel')} ${t('player.profile.lastPlay.never')}`}
+                          </span>
+                        </div>
+                        {info?.sign && <p className="player-sign-line">{info.sign}</p>}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {!infoLoading && info && (
+                  <div className="player-headline-metrics">
+                    <div className="player-headline-item">
+                      <span>{t('player.profile.playTimeLabel')}</span>
+                      <strong className="num">{formatDuration(playTimeValue, true)}</strong>
+                    </div>
+                    <div className="player-headline-item">
+                      <span>{ct(lang, 'player.hero.achievements')}</span>
+                      <strong className="num">{achievements.length}</strong>
+                    </div>
+                  </div>
+                )}
+              </header>
+
+              {/* Collapsible Detailed Profile Metadata Drawer (Default Collapsed) */}
+              {!infoLoading && info && (
+                <>
+                  <div
+                    id="player-meta-drawer"
+                    className={`player-meta-drawer${metaExpanded ? ' is-open' : ''}`}
+                    aria-hidden={!metaExpanded}
+                  >
+                    <div className="player-meta-drawer-inner">
+                      <dl className="player-master-meta-grid">
+                        <div className="player-master-meta-item">
+                          <dt>{ct(lang, 'player.meta.region')}</dt>
+                          <dd>{formatRegion(areaValue)}</dd>
+                        </div>
+                        <div className="player-master-meta-item">
+                          <dt>{t('player.profile.joinedLabel')}</dt>
+                          <dd className="num">
+                            {joinedDate ? joinedDate.toLocaleDateString() : t('player.profile.unknown')}
+                          </dd>
+                        </div>
+                        <div className="player-master-meta-item">
+                          <dt>{t('player.profile.lastPlayLabel')}</dt>
+                          <dd className="num">
+                            {lastPlayDate
+                              ? lastPlayDate.toLocaleDateString()
+                              : t('player.profile.lastPlay.never')}
+                          </dd>
+                        </div>
+                        <div className="player-master-meta-item">
+                          <dt>{t('player.profile.goldLabel')}</dt>
+                          <dd className="num">
+                            {numFmt.format(info.gold ?? 0)}
+                            {Boolean(goldIncomeValue) && (
+                              <em className="player-kv-extra">+{numFmt.format(goldIncomeValue ?? 0)}</em>
+                            )}
+                          </dd>
+                        </div>
+                        <div className="player-master-meta-item">
+                          <dt>{t('player.profile.genderLabel')}</dt>
+                          <dd>{formatGender(info.gender)}</dd>
+                        </div>
+                        {ageVal !== undefined && (
+                          <div className="player-master-meta-item">
+                            <dt>{t('player.profile.ageLabel')}</dt>
+                            <dd className="num">{ageVal}</dd>
+                          </div>
+                        )}
+                        {Boolean(playedTimeValue) && (
+                          <div className="player-master-meta-item">
+                            <dt>{t('player.profile.chartsPlayedLabel')}</dt>
+                            <dd className="num">{formatDuration(playedTimeValue)}</dd>
+                          </div>
+                        )}
+                        {chartSlotValue !== undefined && chartSlotValue !== null && (
+                          <div className="player-master-meta-item">
+                            <dt>{t('player.profile.chartSlotLabel')}</dt>
+                            <dd className="num">{chartSlotValue}</dd>
+                          </div>
+                        )}
+                      </dl>
+                    </div>
+                  </div>
+
+                  {/* Broken Horizontal Divider with Centered Rounded Triangle Toggle */}
+                  <button
+                    type="button"
+                    className={`player-meta-divider${metaExpanded ? ' is-open' : ''}`}
+                    aria-expanded={metaExpanded}
+                    aria-controls="player-meta-drawer"
+                    aria-label={ct(lang, 'player.meta.title')}
+                    onClick={() => setMetaExpanded((prev) => !prev)}
+                  >
+                    <span className="player-divider-line" aria-hidden="true" />
+                    <span className="player-divider-caret" aria-hidden="true">
+                      <svg width="13" height="8" viewBox="0 0 13 8" fill="none">
+                        <path
+                          d="M1.6 1.6 L6.5 6.1 L11.4 1.6 Z"
+                          fill="currentColor"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinejoin="round"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </span>
+                    <span className="player-divider-line" aria-hidden="true" />
+                  </button>
+                </>
+              )}
+
+              {/* Integrated Bottom Band: Mode Switcher + 5 Open Metrics + Faint Square-Bar Backdrop */}
+              {!infoLoading && info && (
+                <div className="player-master-perf">
+                  {perfTrendColumns && (
+                    <div className="player-perf-grid-bg" aria-hidden="true">
+                      {perfTrendColumns.map((count, colIdx) => (
+                        <div key={colIdx} className="player-perf-grid-col">
+                          {Array.from({ length: count }, (_, cellIdx) => (
+                            <span key={cellIdx} className="player-perf-grid-cell" />
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {rankError && <div className="clarity-notice is-error">{rankError}</div>}
+
+                  {rankLoading ? (
+                    <div className="player-perf-tabs-row">
+                      <div className="skel-block" style={{ inlineSize: 260, blockSize: 24 }} />
+                    </div>
+                  ) : (
+                    sortedRanks.length > 0 && (
+                      <div className="player-perf-tabs-row">
+                        <div
+                          className="player-perf-tabs"
+                          role="tablist"
+                          aria-label={ct(lang, 'player.aria.modes')}
+                        >
+                          {sortedRanks.map((r) => {
+                            const isActive = activeRank?.mode === r.mode
+                            return (
+                              <button
+                                key={r.mode}
+                                type="button"
+                                role="tab"
+                                className={`player-perf-tab${isActive ? ' is-active' : ''}`}
+                                aria-selected={isActive}
+                                onClick={() => setSelectedMode(r.mode)}
+                              >
+                                <ModeIcon mode={r.mode} size={14} />
+                                <span>{modeLabel(r.mode)}</span>
+                                {r.rank && r.rank > 0 && (
+                                  <em className="num">#{numFmt.format(r.rank)}</em>
+                                )}
+                              </button>
+                            )
+                          })}
+                        </div>
+                        {activeRank?.level !== undefined && (
+                          <span className="player-perf-level mono num">Lv.{activeRank.level}</span>
+                        )}
+                      </div>
+                    )
+                  )}
+
+                  <div className="player-perf-metrics">
+                    <div className="player-perf-cell">
+                      <span className="player-perf-label">{ct(lang, 'player.hero.expRank')}</span>
+                      <strong className="player-perf-val num">
+                        {activeRank?.rank && activeRank.rank > 0
+                          ? `#${numFmt.format(activeRank.rank)}`
+                          : ct(lang, 'player.hero.unranked')}
+                      </strong>
+                      <span className="player-perf-sub num">
+                        {activeRank?.exp !== undefined ? `${numFmt.format(activeRank.exp)} EXP` : '—'}
+                      </span>
+                    </div>
+
+                    <div className="player-perf-cell">
+                      <span className="player-perf-label">{ct(lang, 'player.hero.mmRank')}</span>
+                      <strong className="player-perf-val num">
+                        {activeRank?.gradeRank && activeRank.gradeRank > 0
+                          ? `#${numFmt.format(activeRank.gradeRank)}`
+                          : '—'}
+                      </strong>
+                      <span className="player-perf-sub num">
+                        {activeRank?.grade && activeRank.grade > 0
+                          ? `${numFmt.format(activeRank.grade)} MM`
+                          : '—'}
+                      </span>
+                    </div>
+
+                    <div className="player-perf-cell">
+                      <span className="player-perf-label">{t('player.stat.acc')}</span>
+                      <strong className="player-perf-val num">
+                        {activeRank?.acc !== undefined ? `${activeRank.acc.toFixed(2)}%` : '—'}
+                      </strong>
+                      <span className="player-perf-sub num">
+                        {activeRank?.combo !== undefined
+                          ? `${t('player.stat.combo')} ${numFmt.format(activeRank.combo)}`
+                          : '—'}
+                      </span>
+                    </div>
+
+                    <div className="player-perf-cell">
+                      <span className="player-perf-label">{t('player.stat.playcount')}</span>
+                      <strong className="player-perf-val num">
+                        {activeRank?.pc !== undefined ? numFmt.format(activeRank.pc) : '—'}
+                      </strong>
+                    </div>
+
+                    <div className="player-perf-cell">
+                      <span className="player-perf-label">{ct(lang, 'player.hero.chartsSummary')}</span>
+                      <strong className="player-perf-val num">
+                        {stableChartsValue} / {unstableChartsValue}
+                      </strong>
+                      <span className="player-perf-sub num">
+                        {playedTimeValue
+                          ? formatDuration(playedTimeValue, true)
+                          : chartSlotValue !== undefined && chartSlotValue !== null
+                            ? `${t('player.profile.chartSlotLabel')} ${chartSlotValue}`
+                            : '—'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ===================================================================
+          3. FULL-WIDTH PERSONAL BIO / WIKI (TOP OF DETAIL AREA)
+         =================================================================== */}
+      {!infoError && playerId && showBioSection && (
+        <section className="section-block">
+          <div className="section-bar">
+            <h2>{ct(lang, 'player.nav.bio')}</h2>
+            {bioState.hasContent && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setBioExpanded((prev) => !prev)}
+              >
+                {bioExpanded
+                  ? ct(lang, 'player.bio.collapse')
+                  : ct(lang, 'player.bio.expand')}
+              </button>
+            )}
+          </div>
+          <WikiViewer
+            touid={playerId}
+            passLang
+            emptyText={t('player.wiki.empty')}
+            maxHeight={bioExpanded ? undefined : 360}
+            hideIfEmpty={!canEditProfile}
+            className="player-bio-body"
+            onStatusChange={handleBioStatus}
+          />
+        </section>
+      )}
+
+      {/* ===================================================================
+          4. SINGLE-COLUMN CLARITY EDITORIAL STREAM
+             Recent Scores -> Compact Recent Activity -> Badges -> Achievements -> Charts
+         =================================================================== */}
+      {!infoError && (
+        <div className="player-detail-stream">
+            {/* A. Recent High Scores (Single Hairline-Divided Surface) */}
+            <section className="section-block">
+              <div className="section-bar">
+                <h2>
+                  {ct(lang, 'player.recent.title')}
+                  {recentScores.length > 0 && (
+                    <span className="section-count-num num">({recentScores.length})</span>
+                  )}
+                </h2>
+                {recentScores.length > 5 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setRecentExpanded((prev) => !prev)}
+                  >
+                    {recentExpanded
+                      ? ct(lang, 'player.section.showLess')
+                      : `${ct(lang, 'player.section.showMore')} (+${recentScores.length - 5})`}
+                  </button>
+                )}
+              </div>
+
+              {recentLoading ? (
+                <div className="score-feed-sheet">
+                  {[1, 2, 3].map((k) => (
+                    <div key={k} className="score-feed-row" style={{ pointerEvents: 'none' }}>
+                      <div className="skel-block" style={{ inlineSize: 48, blockSize: 48, borderRadius: 8 }} />
+                      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <div className="skel-block" style={{ inlineSize: '52%', blockSize: 13 }} />
+                        <div className="skel-block" style={{ inlineSize: '32%', blockSize: 11 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : recentScores.length === 0 ? (
+                <p className="player-empty-line">{ct(lang, 'player.recent.empty')}</p>
+              ) : (
+                <div className="score-feed-sheet">
+                  {visibleRecentScores.map((item, idx) => {
+                    const cid = item.chart_id ?? item.chart?.id
+                    const song = item.chart?.song
+                    const title = song?.title || (cid ? `Chart #${cid}` : 'Chart')
+                    const version = item.chart?.display_version || item.chart?.version || ''
+                    const cover = coverUrl(song?.cover_url || song?.cover)
+                    const dateObj = toDateValue(item.time)
+                    const timeText =
+                      item.time_from_now || (dateObj ? dateObj.toLocaleDateString() : '')
+                    const judgeLevel =
+                      item.judge !== undefined && item.judge >= 0 && item.judge <= 4
+                        ? item.judge
+                        : undefined
+                    const modSource =
+                      item.mod !== undefined && item.mod > 0 ? item.mod : item.mod_str
+                    const modKeys = decodeModKeys(modSource)
+                    const hasModDisplay =
+                      modKeys.length > 0 ||
+                      (typeof modSource === 'string' &&
+                        modSource.trim() !== '' &&
+                        !/^(none|no mod|nomod|0|无|無|无 mod|無 mod|mod なし|-|—)$/i.test(
+                          modSource.trim()
+                        ))
+
+                    return (
+                      <div
+                        key={`${cid ?? 0}-${item.time ?? idx}-${idx}`}
+                        className="score-feed-row"
+                      >
+                        <img
+                          src={cover}
+                          alt={title}
+                          className="score-feed-thumb"
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="score-feed-info">
+                          <div className="score-feed-title-line">
+                            {cid ? (
+                              <Link href={`/chart/${cid}`} className="score-row-title">
+                                {title}
+                              </Link>
+                            ) : (
+                              <span className="score-row-title">{title}</span>
+                            )}
+                            {item.mode !== undefined && (
+                              <span className="score-feed-mode">
+                                <ModeIcon mode={item.mode} size={12} />
+                                {modeLabel(item.mode)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="score-row-sub">
+                            {version && <span>{version}</span>}
+                            {version && timeText && <span aria-hidden="true">·</span>}
+                            {timeText && <span className="num">{timeText}</span>}
+                            {hasModDisplay && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <ModIcons
+                                  value={modSource}
+                                  size={17}
+                                  variant="badge"
+                                  className="score-feed-mods"
+                                />
+                              </>
+                            )}
+                            {item.judge_str && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="score-feed-judge">
+                                  {judgeLevel !== undefined && (
+                                    <span className={`judge-dot is-j${judgeLevel}`} />
+                                  )}
+                                  Judge {item.judge_str}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <div className="score-feed-nums num">
+                          <strong className="score-feed-score">
+                            {item.score !== undefined ? numFmt.format(item.score) : '—'}
+                          </strong>
+                          <span className="score-feed-acc">
+                            {item.acc !== undefined ? `${item.acc.toFixed(2)}%` : '—'}
+                            {item.combo !== undefined ? ` · ${numFmt.format(item.combo)}x` : ''}
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* B. Compact Recent Activity (Slim Single-Line Rows Below High Scores) */}
+            <section className="section-block">
+              <div className="section-bar">
+                <h2>
+                  {ct(lang, 'player.nav.activity')}
+                  {activities.length > 0 && (
+                    <span className="section-count-num num">({activities.length})</span>
+                  )}
+                </h2>
+                {activities.length > 6 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setActivityExpanded((prev) => !prev)}
+                  >
+                    {activityExpanded
+                      ? ct(lang, 'player.section.showLess')
+                      : `${ct(lang, 'player.section.showMore')} (+${activities.length - 6})`}
+                  </button>
+                )}
+              </div>
+
+              {activityError && <div className="clarity-notice is-error">{activityError}</div>}
+              {activityLoading ? (
+                <div className="player-activity-feed">
+                  {[1, 2, 3].map((k) => (
+                    <div key={k} className="player-activity-row" style={{ pointerEvents: 'none' }}>
+                      <div className="skel-block" style={{ inlineSize: '64%', blockSize: 12 }} />
+                      <div className="skel-block" style={{ inlineSize: 96, blockSize: 11, marginInlineStart: 'auto' }} />
+                    </div>
+                  ))}
+                </div>
+              ) : activities.length === 0 ? (
+                <p className="player-empty-line">{t('player.activity.empty')}</p>
+              ) : (
+                <ol className="player-activity-feed">
+                  {visibleActivities.map((item, idx) => {
+                    const titleText = item.msg || item.text || t('player.activity.unknown')
+                    const timeDate = item.time ? new Date(item.time * 1000) : undefined
+                    const timeText = timeDate
+                      ? `${timeDate.toLocaleDateString()} ${timeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : ''
+                    const safeLink = sanitizeHref(item.link, { allowExternal: true, allowHash: false })
+                    return (
+                      <li key={`${item.time ?? 0}-${idx}`} className="player-activity-row">
+                        <span className="player-activity-dot" aria-hidden="true" />
+                        <div className="player-activity-main">
+                          {safeLink ? (
+                            <Link href={safeLink.href} className="player-activity-title is-link">
+                              {titleText}
+                            </Link>
+                          ) : (
+                            <span className="player-activity-title">{titleText}</span>
+                          )}
+                          {item.desc && item.desc !== titleText && (
+                            <span className="player-activity-desc">{item.desc}</span>
+                          )}
+                        </div>
+                        {timeText && <span className="player-activity-time num">{timeText}</span>}
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+            </section>
+
+            {/* C. Badges (2.8s Seamless Loop) */}
+            {labels.length > 0 && (
+              <section className="section-block">
+                <div className="section-bar">
+                  <h2>
+                    {ct(lang, 'player.badges.title')}
+                    <span className="section-count-num num">({labels.length})</span>
+                  </h2>
+                  {canScrollLabels && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      aria-expanded={labelExpanded}
+                      onClick={() => {
+                        if (labelExpanded) {
+                          setLabelOffset(0)
+                          setLabelAnimate(false)
+                          setLabelExpanded(false)
+                          window.requestAnimationFrame(() => setLabelAnimate(true))
+                        } else {
+                          setLabelOffset(0)
+                          setLabelExpanded(true)
+                        }
+                      }}
+                    >
+                      {labelExpanded
+                        ? ct(lang, 'player.badges.collapse')
+                        : ct(lang, 'player.badges.expand')}
+                    </button>
+                  )}
+                </div>
+                <div
+                  ref={labelViewportRef}
+                  className="label-viewport"
+                  onPointerEnter={() => setLabelPaused(true)}
+                  onPointerLeave={() => setLabelPaused(false)}
+                >
+                  <div
+                    className={`label-track${labelAnimate ? ' is-animated' : ''}${labelExpanded ? ' is-expanded' : ''}`}
+                    style={{
+                      transform:
+                        labelExpanded || !canScrollLabels
+                          ? undefined
+                          : `translateX(-${labelOffset * LABEL_STEP}px)`,
+                    }}
+                  >
+                    {displayLabels.map((item, idx) => (
+                      <button
+                        key={`${item.item}-${idx}`}
+                        type="button"
+                        className="label-card"
+                        onClick={() => openLabelModal(item)}
+                      >
+                        <img
+                          src={playerLabelUrl(item.item)}
+                          alt={`Badge ${item.item}`}
+                          width={258}
+                          height={120}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                        {item.count > 1 && (
+                          <span className="label-count-pill">×{item.count}</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* C. Achievements & Collection (Quiet Inline Filters, No Extra Icon Shelf) */}
+            <section id="sec-collection" className="section-block">
+              <div className="section-bar">
+                <h2>
+                  {ct(lang, 'player.achieve.title')}
+                  {achievements.length > 0 && (
+                    <span className="section-count-num num">({achievements.length})</span>
+                  )}
+                </h2>
+                <div
+                  className="player-inline-filters"
+                  role="group"
+                  aria-label={ct(lang, 'player.aria.collection')}
+                >
+                  {(
+                    [
+                      ['all', `${ct(lang, 'player.achieve.all')} (${achievements.length})`],
+                      ['milestones', `${ct(lang, 'player.achieve.milestones')} (${milestoneAchieves.length})`],
+                      ['events', `${ct(lang, 'player.achieve.events')} (${eventAchieves.length})`],
+                      ['puzzle', ct(lang, 'player.achieve.puzzle')],
+                    ] as Array<[CollectionFilter, string]>
+                  ).map(([filterId, label]) => (
+                    <button
+                      key={filterId}
+                      type="button"
+                      className={`player-inline-filter${collectionFilter === filterId ? ' is-active' : ''}`}
+                      aria-pressed={collectionFilter === filterId}
+                      onClick={() => setCollectionFilter(filterId)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {collectionFilter === 'puzzle' ? (
+                <div className="surface-sheet player-puzzle-box">
+                  <strong>{ct(lang, 'player.puzzle.title')}</strong>
+                  <p>{ct(lang, 'player.puzzle.notice')}</p>
+                  <Link href="/wiki/2247" className="btn-white btn-sm">
+                    {ct(lang, 'player.puzzle.wikiLink')}
+                  </Link>
+                </div>
+              ) : achieveLoading ? (
+                <div className="player-ach-grid">
+                  {[1, 2, 3, 4].map((k) => (
+                    <div key={k} className="player-ach-tile" style={{ pointerEvents: 'none' }}>
+                      <div className="skel-block" style={{ inlineSize: 72, blockSize: 72, borderRadius: 12 }} />
+                      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        <div className="skel-block" style={{ inlineSize: '65%', blockSize: 13 }} />
+                        <div className="skel-block" style={{ inlineSize: '42%', blockSize: 11 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : filteredAchieves.length === 0 ? (
+                <p className="player-empty-line">{ct(lang, 'player.achieve.empty')}</p>
+              ) : (
+                <>
+                  <div className="player-ach-grid">
+                    {visibleAchieves.map((item) => {
+                      const unlockedDate = toDateValue(item.time)
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          className="player-ach-tile"
+                          onClick={() => openAchieveModal(item)}
+                        >
+                          <div className="player-ach-thumb">
+                            <img
+                              src={item.cover}
+                              alt={item.name}
+                              width={72}
+                              height={72}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                            />
+                            {item.count > 1 && (
+                              <span className="ach-mini-count num">×{item.count}</span>
+                            )}
+                          </div>
+                          <div className="ach-card-body">
+                            <div className="ach-card-title">{item.name}</div>
+                            <div className="ach-card-desc">
+                              {item.desc || ct(lang, 'player.achieve.noDesc')}
+                            </div>
+                            <div className="player-ach-foot">
+                              <span>{achieveTypeLabel(item.type)}</span>
+                              {unlockedDate && (
+                                <span className="num">{unlockedDate.toLocaleDateString()}</span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {filteredAchieves.length > 6 && (
+                    <div className="player-list-more">
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => setAchieveExpanded((prev) => !prev)}
+                      >
+                        {achieveExpanded
+                          ? ct(lang, 'player.section.showLess')
+                          : `${ct(lang, 'player.section.showMore')} (+${filteredAchieves.length - 6})`}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+
+            {/* D. Authored Beatmaps */}
+            {showChartsSection && (
+              <section className="section-block">
+                <div className="section-bar">
+                  <h2>
+                    {ct(lang, 'player.nav.charts')}
+                    {charts.length > 0 && (
+                      <span className="section-count-num num">({charts.length})</span>
+                    )}
+                  </h2>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    {charts.length > 4 && (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => setChartsExpanded((prev) => !prev)}
+                      >
+                        {chartsExpanded
+                          ? ct(lang, 'player.section.showLess')
+                          : `${ct(lang, 'player.section.showMore')} (+${charts.length - 4})`}
+                      </button>
+                    )}
+                    {charts.length === 15 && (
+                      <Link
+                        href={
+                          chartKeyword
+                            ? `/all_chart?word=${encodeURIComponent(chartKeyword)}`
+                            : '/all_chart'
+                        }
+                        className="btn-ghost"
+                      >
+                        {t('player.charts.viewAll')} →
+                      </Link>
+                    )}
+                  </div>
+                </div>
+
+                {chartError && <div className="clarity-notice is-error">{chartError}</div>}
+                {chartLoading ? (
+                  <BeatmapSkeletonGrid count={4} />
+                ) : (
+                  <div className="beatmap-grid stagger-list">
+                    {visibleCharts.map((c) => (
+                      <Link
+                        key={c.cid}
+                        href={`/chart/${c.cid}`}
+                        className="bm-card stagger-item"
+                      >
+                        <div className="bm-thumb">
+                          <img
+                            src={coverUrl(c.cover)}
+                            alt={c.title ?? ''}
+                            width={92}
+                            height={92}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <div className="bm-body">
+                          <div className="bm-title">
+                            {c.title || t('player.charts.untitled')}
+                          </div>
+                          <div className="bm-sub">
+                            {c.artist || t('player.charts.unknown')}
+                          </div>
+                          <div className="bm-meta">
+                            <span className="pill-tag">
+                              <ModeIcon mode={c.mode} size={12} />
+                              {modeLabel(c.mode)}
+                            </span>
+                            {c.version && <span className="bm-meta-num">{c.version}</span>}
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+        </div>
+      )}
+
+      {/* Profile Banner Lightbox */}
+      <ClarityDialog
+        open={Boolean(bannerLightboxOpen && hasBanner && bannerSrc)}
+        wide
+        onClose={() => setBannerLightboxOpen(false)}
+      >
+        {bannerSrc && (
+          <>
+            <div className="dlg-head">
+              <h2>{displayName}</h2>
+              <button
+                type="button"
+                className="circle-pill"
+                style={{ inlineSize: 32, blockSize: 32, boxShadow: 'none', background: 'var(--canvas)' }}
+                onClick={() => setBannerLightboxOpen(false)}
+                aria-label={ct(lang, 'common.close')}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="dlg-body">
+              <img
+                src={bannerSrc}
+                alt={`${displayName} banner`}
+                style={{ inlineSize: '100%', borderRadius: 16 }}
+                referrerPolicy="no-referrer"
+              />
+            </div>
+          </>
+        )}
+      </ClarityDialog>
+
+      {/* Achievement Detail Dialog */}
+      <ClarityDialog
+        open={Boolean(selectedAchieve)}
+        className="ach-detail-dialog"
+        onClose={() => setSelectedAchieve(null)}
+        onExited={() => setRenderedAchieve(null)}
+      >
+        {renderedAchieve && (
+          <>
+            <div className="dlg-head">
+              <h2>{renderedAchieve.name}</h2>
+              <button
+                type="button"
+                className="circle-pill"
+                style={{ inlineSize: 32, blockSize: 32, boxShadow: 'none', background: 'var(--canvas)' }}
+                onClick={() => setSelectedAchieve(null)}
+                aria-label={ct(lang, 'common.close')}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="dlg-body">
+              <div className="ach-modal-cover">
+                <img
+                  src={renderedAchieve.cover}
+                  alt={renderedAchieve.name}
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <p style={{ color: 'var(--ink-700)', fontSize: 14, lineHeight: 1.65 }}>
+                {renderedAchieve.desc || ct(lang, 'player.achieve.noDesc')}
+              </p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="pill-tag is-ink">{achieveTypeLabel(renderedAchieve.type)}</span>
+                {renderedAchieve.count > 1 && (
+                  <span className="pill-tag num">×{renderedAchieve.count}</span>
+                )}
+                {toDateValue(renderedAchieve.time) && (
+                  <span className="num" style={{ fontSize: 12.5, color: 'var(--ink-400)', marginInlineStart: 'auto' }}>
+                    {ct(lang, 'player.achieve.unlockedAt')} {toDateValue(renderedAchieve.time)?.toLocaleDateString()}
+                  </span>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </ClarityDialog>
+
+      {/* Badge / Collector Plate Lightbox */}
+      <ClarityDialog
+        open={Boolean(selectedLabel)}
+        onClose={() => setSelectedLabel(null)}
+        onExited={() => setRenderedLabel(null)}
+      >
+        {renderedLabel && (
+          <>
+            <div className="dlg-head">
+              <h2>{ct(lang, 'player.badges.title')} #{renderedLabel.item}</h2>
+              <button
+                type="button"
+                className="circle-pill"
+                style={{ inlineSize: 32, blockSize: 32, boxShadow: 'none', background: 'var(--canvas)' }}
+                onClick={() => setSelectedLabel(null)}
+                aria-label={ct(lang, 'common.close')}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="dlg-body">
+              <img
+                src={playerLabelUrl(renderedLabel.item)}
+                alt={`Badge ${renderedLabel.item}`}
+                style={{ inlineSize: '100%', borderRadius: 16 }}
+                referrerPolicy="no-referrer"
+              />
+              {renderedLabel.count > 1 && (
+                <p style={{ color: 'var(--ink-500)', fontSize: 13 }}>×{renderedLabel.count}</p>
+              )}
+            </div>
+          </>
+        )}
+      </ClarityDialog>
+    </>
+  )
+}
+
+export default PlayerPage
