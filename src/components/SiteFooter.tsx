@@ -1,7 +1,6 @@
 import { Link } from '../context/RouterContext'
 import { useI18n } from '../i18n'
 import {
-  DARK_MODE_ENABLED,
   useTheme,
   type ThemePreference,
 } from '../context/ThemeContext'
@@ -11,7 +10,7 @@ const THEME_OPTIONS: ThemePreference[] = ['light', 'dark', 'system']
 
 export function SiteFooter() {
   const { lang, setLang, t, locales } = useI18n()
-  const { preference, setPreference } = useTheme()
+  const { preference, setPreference, darkModeEnabled } = useTheme()
 
   return (
     <footer className="site-footer">
@@ -90,7 +89,7 @@ export function SiteFooter() {
             ))}
           </div>
 
-          {DARK_MODE_ENABLED && (
+          {darkModeEnabled && (
             <div className="footer-switch-group" role="group" aria-label={t('footer.theme')}>
               {THEME_OPTIONS.map((opt) => (
                 <button

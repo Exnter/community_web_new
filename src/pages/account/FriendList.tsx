@@ -42,6 +42,8 @@ export default function FriendList() {
     FALLBACK,
   )
 
+  const displayItems: Rec[] = data.items
+
   const goNext = () => {
     if (data.hasMore && data.next > 0) setCursors((c) => [...c, data.next])
   }
@@ -80,13 +82,13 @@ export default function FriendList() {
               </div>
             ))}
           </div>
-        ) : data.items.length === 0 ? (
+        ) : displayItems.length === 0 ? (
           <div className="empty-state">
             <p>{vt(lang, 'friends.empty')}</p>
           </div>
         ) : (
           <div className="v3-player-grid">
-            {data.items.map((item: Rec, i: number) => {
+            {displayItems.map((item: Rec, i: number) => {
               const u: Rec = (item.user ?? item.to_user ?? item) as Rec
               const targetUid = num(item.uid ?? item.user_id ?? u.id, 0)
               const name = s(u.username ?? item.username) || `UID ${targetUid}`

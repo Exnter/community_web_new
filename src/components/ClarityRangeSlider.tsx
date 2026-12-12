@@ -7,6 +7,8 @@ type RangeSliderProps = {
   min: number
   max: number
   step?: number
+  /** Allow typing uncommon values beyond the slider's visual `max` (adds `+` to max placeholder) */
+  allowExceedMax?: boolean
   minValue: string
   maxValue: string
   onMinChange: (value: string) => void
@@ -20,6 +22,7 @@ export function RangeSlider({
   min,
   max,
   step = 1,
+  allowExceedMax = true,
   minValue,
   maxValue,
   onMinChange,
@@ -59,8 +62,13 @@ export function RangeSlider({
     const a = minValue.trim() === '' ? undefined : Number(minValue)
     const b = maxValue.trim() === '' ? undefined : Number(maxValue)
     if (a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b) && a > b) {
-      onMinChange(String(Math.min(max, Math.max(min, b))))
-      onMaxChange(String(Math.min(max, Math.max(min, a))))
+      if (allowExceedMax) {
+        onMinChange(String(Math.max(0, b)))
+        onMaxChange(String(Math.max(0, a)))
+      } else {
+        onMinChange(String(Math.min(max, Math.max(min, b))))
+        onMaxChange(String(Math.min(max, Math.max(min, a))))
+      }
     }
   }
 
@@ -70,7 +78,7 @@ export function RangeSlider({
       if (!rect || rect.width === 0) return min
       const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
       const raw = min + ratio * (max - min)
-      const snapped = Math.round(raw / step) * step
+      const snapped = min + Math.round((raw - min) / step) * step
       return Math.min(max, Math.max(min, snapped))
     },
     [max, min, step]
@@ -90,19 +98,24 @@ export function RangeSlider({
 
     const onMouseMove = (e: MouseEvent) => update(e.clientX)
     const onTouchMove = (e: TouchEvent) => {
-      if (e.touches[0]) update(e.touches[0].clientX)
+      if (e.touches[0]) {
+        e.preventDefault()
+        update(e.touches[0].clientX)
+      }
     }
     const onEnd = () => setDragging(null)
 
     document.addEventListener('mousemove', onMouseMove)
     document.addEventListener('mouseup', onEnd)
-    document.addEventListener('touchmove', onTouchMove, { passive: true })
+    document.addEventListener('touchmove', onTouchMove, { passive: false })
     document.addEventListener('touchend', onEnd)
+    document.addEventListener('touchcancel', onEnd)
     return () => {
       document.removeEventListener('mousemove', onMouseMove)
       document.removeEventListener('mouseup', onEnd)
       document.removeEventListener('touchmove', onTouchMove)
       document.removeEventListener('touchend', onEnd)
+      document.removeEventListener('touchcancel', onEnd)
     }
   }, [currentMax, currentMin, dragging, onMaxChange, onMinChange, valueFromClientX])
 
@@ -128,9 +141,9 @@ export function RangeSlider({
         <div className="clarity-range-inputs">
           <input
             type="number"
-            min={min}
-            max={max}
-            step={step}
+            min={0}
+            max={allowExceedMax ? undefined : max}
+            step={1}
             value={minValue}
             placeholder={minPlaceholder ?? String(min)}
             onChange={(e) => onMinChange(e.target.value)}
@@ -140,11 +153,11 @@ export function RangeSlider({
           <span className="clarity-range-dash" aria-hidden="true">–</span>
           <input
             type="number"
-            min={min}
-            max={max}
-            step={step}
+            min={0}
+            max={allowExceedMax ? undefined : max}
+            step={1}
             value={maxValue}
-            placeholder={maxPlaceholder ?? String(max)}
+            placeholder={maxPlaceholder ?? (allowExceedMax ? `${max}+` : String(max))}
             onChange={(e) => onMaxChange(e.target.value)}
             onBlur={normalizePairOnBlur}
             aria-label={maxAria}

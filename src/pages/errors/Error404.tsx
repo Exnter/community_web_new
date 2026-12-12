@@ -14,19 +14,21 @@ export default function Error404() {
 
   return (
     <PageShell>
-      <div className="v3-status-wrap">
-        <span className="v3-status-code">404</span>
-        <h1>{vt(lang, 'error.404.title')}</h1>
-        <p>{vt(lang, 'error.404.desc')}</p>
+      <section className="v3-notfound-hero" aria-labelledby="v3-notfound-title">
+        <div className="v3-notfound-code" aria-hidden="true">404</div>
+        <h1 id="v3-notfound-title" className="v3-notfound-title">
+          {vt(lang, 'error.404.title')}
+        </h1>
+        <p className="v3-notfound-desc">{vt(lang, 'error.404.desc')}</p>
         <div className="v3-status-actions">
-          <Link href="/" className="btn-ink btn-sm">
+          <Link href="/" className="btn-ink">
             {vt(lang, 'error.goHome')}
           </Link>
-          <button type="button" className="btn-white btn-sm" onClick={() => goBack('/')}>
+          <button type="button" className="btn-white" onClick={() => goBack('/')}>
             {vt(lang, 'error.goBack')}
           </button>
         </div>
-      </div>
+      </section>
     </PageShell>
   )
 }

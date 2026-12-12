@@ -1,18 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   fetchWiki,
-  fetchWikiTemplate,
-  fetchWikiTemplateBatch,
   isAbortError,
-  type WikiTemplateQuery,
+  type RespWikiTemplate,
 } from '../network/api'
-import { bindHiddenToggles, renderWiki, type WikiTemplate } from '../utils/wiki'
-import { applyTemplateHtml, renderTemplateHtml } from '../utils/wikiTemplates'
+import {
+  bindHiddenToggles,
+  looksLikeLegacyHtml,
+  renderWiki,
+  type WikiTemplate,
+} from '../utils/wiki'
 import { avatarFallbackUrl } from '../utils/formatters'
 import { sanitizeHref, sanitizeHtml } from '../utils/security'
-import { getOrgParam } from '../utils/locale'
 import { useI18n, type Locale } from '../i18n'
 import { useRouter } from '../context/RouterContext'
+import WikiContent, {
+  extractFeishuWikiUrl,
+  hydrateWikiTemplateList,
+} from './WikiContent'
 
 type WikiViewerProps = {
   sid?: number
@@ -30,8 +35,8 @@ type WikiViewerProps = {
 const localeToApiLang: Record<Locale, number> = {
   en: 0,
   'zh-hans': 1,
-  'zh-hant': 1,
-  ja: 2,
+  'zh-hant': 2,
+  ja: 3,
 }
 
 export function WikiViewer({
@@ -49,13 +54,16 @@ export function WikiViewer({
   const { lang, t } = useI18n()
   const { navigate } = useRouter()
   const contentRef = useRef<HTMLDivElement>(null)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const prevMaxHeightRef = useRef<number | undefined>(maxHeight)
 
   const [loading, setLoading] = useState(false)
   const [templateLoading, setTemplateLoading] = useState(false)
   const [error, setError] = useState('')
   const [baseHtml, setBaseHtml] = useState('')
+  const [feishuUrl, setFeishuUrl] = useState<string | null>(null)
   const [templates, setTemplates] = useState<WikiTemplate[]>([])
-  const [html, setHtml] = useState('')
+  const [templateResps, setTemplateResps] = useState<Array<RespWikiTemplate | null> | undefined>()
 
   const renderOptions = useMemo(
     () => ({
@@ -91,30 +99,39 @@ export function WikiViewer({
         if (resp.code === -1000) {
           setError(t('common.loginRequired'))
           setBaseHtml('')
+          setFeishuUrl(null)
           setTemplates([])
-          setHtml('')
+          setTemplateResps(undefined)
           return
         }
         if (resp.code !== 0 || !resp.wiki) {
           setBaseHtml('')
+          setFeishuUrl(null)
           setTemplates([])
-          setHtml('')
+          setTemplateResps(undefined)
           return
         }
-        if (resp.raw === false) {
+        const feishu = extractFeishuWikiUrl(resp.wiki)
+        if (feishu) {
+          setFeishuUrl(feishu)
+          setBaseHtml('')
+          setTemplates([])
+          setTemplateResps(undefined)
+          return
+        }
+        setFeishuUrl(null)
+        if (resp.raw === false || looksLikeLegacyHtml(resp.wiki)) {
           const clean = sanitizeHtml(resp.wiki)
           setBaseHtml(clean)
           setTemplates([])
-          setHtml(clean)
+          setTemplateResps(undefined)
           return
         }
         const rendered = renderWiki(resp.wiki, renderOptions)
         const cleanHtml = sanitizeHtml(rendered.html)
         setBaseHtml(cleanHtml)
         setTemplates(rendered.templates)
-        if (!rendered.templates.length) {
-          setHtml(cleanHtml)
-        }
+        setTemplateResps(undefined)
       } catch (err) {
         if (cancelled || isAbortError(err)) return
         console.error(err)
@@ -134,85 +151,24 @@ export function WikiViewer({
   useEffect(() => {
     if (!baseHtml || !templates.length) return
     let cancelled = false
-    const controller = new AbortController()
 
     const hydrate = async () => {
       setTemplateLoading(true)
       try {
-        const queries: WikiTemplateQuery[] = templates.map((tmpl) => {
-          const params: Record<string, string | number | undefined> = {}
-          Object.entries(tmpl.params).forEach(([k, v]) => {
-            if (k === 'key' || k === '__proto__' || k === 'constructor' || k === 'prototype') return
-            if (k === 'uid') {
-              if (tmpl.name === '_eventsum') params._uid = v
-              return
-            }
-            params[k] = v
-          })
-          if (
-            tmpl.name === '_chart' ||
-            tmpl.name === '_activity' ||
-            tmpl.name === '_event'
-          ) {
-            params.org = getOrgParam(lang)
-          }
-          return { name: tmpl.name, ...params }
-        })
-
-        let blocks: string[] | undefined
-        if (queries.length > 1) {
-          try {
-            const batchResp = await fetchWikiTemplateBatch(queries, {
-              priority: 'low',
-              signal: controller.signal,
-            })
-            if (
-              !cancelled &&
-              batchResp.code === 0 &&
-              Array.isArray(batchResp.items) &&
-              batchResp.items.length === templates.length
-            ) {
-              blocks = templates.map((tmpl, idx) =>
-                renderTemplateHtml(t, tmpl, batchResp.items[idx])
-              )
-            }
-          } catch (err) {
-            if (cancelled || isAbortError(err)) return
-          }
-        }
-
-        if (!blocks) {
-          blocks = await Promise.all(
-            templates.map(async (tmpl, idx) => {
-              try {
-                const resp = await fetchWikiTemplate(queries[idx], {
-                  priority: 'low',
-                  signal: controller.signal,
-                })
-                return renderTemplateHtml(t, tmpl, resp)
-              } catch (err) {
-                if (cancelled || isAbortError(err)) return ''
-                return `<div class="wiki-template-placeholder wiki-template-warning">${t(
-                  'wiki.template.error'
-                )}</div>`
-              }
-            })
-          )
-        }
+        const resps = await hydrateWikiTemplateList(templates, lang)
         if (!cancelled) {
-          setHtml(sanitizeHtml(applyTemplateHtml(baseHtml, blocks)))
+          setTemplateResps(resps)
         }
       } finally {
         if (!cancelled) setTemplateLoading(false)
       }
     }
 
-    hydrate()
+    void hydrate()
     return () => {
       cancelled = true
-      controller.abort()
     }
-  }, [baseHtml, lang, t, templates])
+  }, [baseHtml, lang, templates])
 
   useEffect(() => {
     const el = contentRef.current
@@ -220,7 +176,7 @@ export function WikiViewer({
     const unbindToggles = bindHiddenToggles(el)
     const onLinkClick = (ev: MouseEvent) => {
       const anchor = (ev.target as HTMLElement | null)?.closest('a')
-      if (!anchor) return
+      if (!anchor || !anchor.closest('.wiki-html-seg')) return
       const href = anchor.getAttribute('href')
       if (!href) return
       const safe = sanitizeHref(href, { allowExternal: false, allowHash: false })
@@ -244,14 +200,101 @@ export function WikiViewer({
       el.removeEventListener('click', onLinkClick)
       el.removeEventListener('error', onImgError, true)
     }
-  }, [html, navigate])
+  }, [baseHtml, templateResps, navigate])
+
+  const hasContent = Boolean(baseHtml || feishuUrl)
+
+  // Smooth measured max-block-size glide when toggling bounded <-> expanded (e.g. PlayerPage bio)
+  useLayoutEffect(() => {
+    const el = sheetRef.current
+    const prev = prevMaxHeightRef.current
+    prevMaxHeightRef.current = maxHeight
+    if (!el) return
+
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+    // Initial mount or unchanged maxHeight: sync directly without animation
+    if (prev === maxHeight || reduced) {
+      el.style.transition = ''
+      el.style.overflow = ''
+      el.style.maxBlockSize = maxHeight ? `${maxHeight}px` : ''
+      return
+    }
+
+    let timer: number | null = null
+    let finished = false
+    const finish = () => {
+      if (finished) return
+      finished = true
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
+      el.removeEventListener('transitionend', onEnd)
+      el.style.transition = ''
+      el.style.overflow = ''
+      el.style.maxBlockSize = maxHeight ? `${maxHeight}px` : ''
+    }
+    const onEnd = (ev: TransitionEvent) => {
+      if (ev.target === el && ev.propertyName === 'max-block-size') finish()
+    }
+
+    if (prev !== undefined && maxHeight === undefined) {
+      // Expanding: bounded -> natural full height
+      el.style.transition = 'none'
+      el.style.maxBlockSize = `${prev}px`
+      const startH = el.getBoundingClientRect().height
+      el.style.maxBlockSize = 'none'
+      const targetH = el.getBoundingClientRect().height
+      if (targetH <= startH + 2) {
+        el.style.transition = ''
+        el.style.maxBlockSize = ''
+        return
+      }
+      el.style.maxBlockSize = `${startH}px`
+      el.style.overflow = 'hidden'
+      void el.offsetHeight
+      el.addEventListener('transitionend', onEnd)
+      el.style.transition = 'max-block-size 380ms var(--ease-apple-sheet)'
+      el.style.maxBlockSize = `${targetH}px`
+      timer = window.setTimeout(finish, 410)
+    } else if (prev === undefined && maxHeight !== undefined) {
+      // Collapsing: natural full height -> bounded
+      el.style.transition = 'none'
+      el.style.maxBlockSize = 'none'
+      const startH = el.getBoundingClientRect().height
+      if (startH <= maxHeight + 2) {
+        el.style.transition = ''
+        el.style.maxBlockSize = `${maxHeight}px`
+        return
+      }
+      el.style.maxBlockSize = `${startH}px`
+      el.style.overflow = 'hidden'
+      void el.offsetHeight
+      el.addEventListener('transitionend', onEnd)
+      el.style.transition = 'max-block-size 380ms var(--ease-apple-sheet)'
+      el.style.maxBlockSize = `${maxHeight}px`
+      timer = window.setTimeout(finish, 410)
+    } else {
+      el.style.transition = ''
+      el.style.overflow = ''
+      el.style.maxBlockSize = maxHeight ? `${maxHeight}px` : ''
+    }
+
+    return () => {
+      if (timer !== null) window.clearTimeout(timer)
+      el.removeEventListener('transitionend', onEnd)
+    }
+  }, [maxHeight, loading, templateLoading, hasContent])
 
   useEffect(() => {
     onStatusChange?.({
       loading: loading || templateLoading,
-      hasContent: Boolean(html),
+      hasContent,
     })
-  }, [html, loading, onStatusChange, templateLoading])
+  }, [hasContent, loading, onStatusChange, templateLoading])
 
   if (loading || templateLoading) {
     return (
@@ -268,7 +311,7 @@ export function WikiViewer({
     return <div className="clarity-notice is-error">{error}</div>
   }
 
-  if (!html) {
+  if (!hasContent) {
     if (hideIfEmpty) return null
     return (
       <div className="surface-sheet" style={{ textAlign: 'center', color: 'var(--ink-400)', paddingBlock: 32 }}>
@@ -279,13 +322,15 @@ export function WikiViewer({
 
   return (
     <div
+      ref={sheetRef}
       className={`surface-sheet${maxHeight ? ' wiki-bounded' : ''}${className ? ` ${className}` : ''}`}
-      style={maxHeight ? { maxBlockSize: maxHeight } : undefined}
     >
-      <div
-        ref={contentRef}
-        className="wiki-body"
-        dangerouslySetInnerHTML={{ __html: html }}
+      <WikiContent
+        contentRef={contentRef}
+        baseHtml={baseHtml}
+        templates={templates}
+        templateResps={templateResps}
+        feishuUrl={feishuUrl}
       />
     </div>
   )

@@ -141,21 +141,17 @@ export default function SubmitAll() {
               const title = String(m.title ?? m.song?.title ?? `Chart #${cid}`)
               const version = String(m.version ?? m.display_version ?? '')
 
-              return (
-                <article className="v3-daily-card" key={`${cid}-${idx}`}>
-                  <Link href={cid > 0 ? `/chart/${cid}` : '#'}>
-                    <img
-                      className="v3-daily-cover"
-                      src={coverUrl(cover)}
-                      alt={title}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                    />
-                  </Link>
+              const cardInner = (
+                <>
+                  <img
+                    className="v3-daily-cover"
+                    src={coverUrl(cover)}
+                    alt={title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
                   <div className="v3-daily-body">
-                    <Link href={cid > 0 ? `/chart/${cid}` : '#'} className="v3-daily-title">
-                      {title}
-                    </Link>
+                    <div className="v3-daily-title">{title}</div>
                     <div className="v3-daily-meta">
                       <span className="pill-tag">
                         <ModeIcon mode={modeId} size={12} />
@@ -164,6 +160,15 @@ export default function SubmitAll() {
                       {version && <span>{version}</span>}
                     </div>
                   </div>
+                </>
+              )
+              return cid > 0 ? (
+                <Link href={`/chart/${cid}`} className="v3-daily-card" key={`${cid}-${idx}`}>
+                  {cardInner}
+                </Link>
+              ) : (
+                <article className="v3-daily-card" key={`submit-${idx}`}>
+                  {cardInner}
                 </article>
               )
             })}

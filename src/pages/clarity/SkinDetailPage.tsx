@@ -15,6 +15,7 @@ import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
 import { useDialog } from '../../context/DialogContext'
 import { useToast } from '../../context/ToastContext'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { coverUrl, modeLabelsFromMask } from '../../utils/formatters'
 import { parsePositiveIntId, sanitizeExternalUrl } from '../../utils/security'
 import { ct } from '../../utils/clarityText'
@@ -165,6 +166,11 @@ export function SkinDetailPage() {
   }, [skin?.preview])
 
   const modeLabels = useMemo(() => modeLabelsFromMask(skin?.mode), [skin?.mode])
+
+  usePageAmbient({
+    imageUrl: skin?.cover ? coverUrl(skin.cover) : undefined,
+    tone: 'skin',
+  })
   const isFree = !skin?.price
   const priceText = isFree
     ? t('skins.price.free')
@@ -233,8 +239,8 @@ export function SkinDetailPage() {
                 )}
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <div className="skin-detail-cta" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
+                <div className="skin-detail-cta-row" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
                     className="btn-ink"

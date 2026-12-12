@@ -532,7 +532,7 @@ export function ModIcons({
     (key: ModKey, el: HTMLElement) => {
       if (!enablePopover || typeof window === 'undefined') return
       const rect = el.getBoundingClientRect()
-      const estHalfWidth = 98
+      const estHalfWidth = window.innerWidth <= 640 ? 128 : 98
       const x = Math.min(
         Math.max(rect.left + rect.width / 2, estHalfWidth + 12),
         window.innerWidth - estHalfWidth - 12
@@ -547,11 +547,18 @@ export function ModIcons({
   useEffect(() => {
     if (!hoverTip) return
     const dismiss = () => setHoverTip(null)
+    const onPointerDown = (e: globalThis.PointerEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('.mod-icon-item')) return
+      setHoverTip(null)
+    }
     window.addEventListener('scroll', dismiss, true)
     window.addEventListener('resize', dismiss)
+    document.addEventListener('pointerdown', onPointerDown)
     return () => {
       window.removeEventListener('scroll', dismiss, true)
       window.removeEventListener('resize', dismiss)
+      document.removeEventListener('pointerdown', onPointerDown)
     }
   }, [hoverTip])
 
@@ -606,6 +613,19 @@ export function ModIcons({
               onMouseLeave={enablePopover ? closeTip : undefined}
               onFocus={enablePopover ? (e) => openTip(key, e.currentTarget) : undefined}
               onBlur={enablePopover ? closeTip : undefined}
+              onClick={
+                enablePopover
+                  ? (e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      if (hoverTip?.key === key) {
+                        closeTip()
+                      } else {
+                        openTip(key, e.currentTarget)
+                      }
+                    }
+                  : undefined
+              }
             >
               <ModIcon mod={key} size={size} />
               {withLabel && <span className="mod-icon-label">{label}</span>}

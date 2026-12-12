@@ -13,6 +13,8 @@ import { sanitizeExternalUrl, sanitizeHref } from '../../utils/security'
 import { ct } from '../../utils/clarityText'
 import type { NewsItem } from '../../types/content'
 import BeatmapHoverCard, { type BeatmapCardItem } from '../../components/BeatmapHoverCard'
+import { pickBeatmapBgUrl } from '../../components/BeatmapCardBg'
+import ExpandableRegion, { ExpandChevron } from '../../components/ExpandableRegion'
 import { BeatmapSkeletonGrid, CardSkeletonGrid3 } from '../../components/Skeletons'
 
 type VisualNewsCard = {
@@ -131,6 +133,7 @@ export function HomePage() {
               title: item.title,
               artist: item.artist,
               cover: coverUrl(item.cover),
+              bg: pickBeatmapBgUrl(item),
               length: item.length,
               bpm: item.bpm,
               modeLabels: labels.length ? labels : [modeLabel(item.mode)],
@@ -305,7 +308,8 @@ export function HomePage() {
 
   const currentLead = leadSlides[activeLeadIdx]
   const visibleArrivals = arrivalItems.slice(0, 6)
-  const visibleTextNews = showAllTextNews ? textNews : textNews.slice(0, 4)
+  const headTextNews = textNews.slice(0, 4)
+  const tailTextNews = textNews.slice(4)
 
   return (
     <>
@@ -363,7 +367,7 @@ export function HomePage() {
             <p>{t('home.empty.arrival')}</p>
           </div>
         ) : (
-          <div className="beatmap-grid stagger-list">
+          <div className="beatmap-grid home-beatmap-grid stagger-list">
             {visibleArrivals.map((item) => (
               <BeatmapHoverCard
                 key={item.sid}
@@ -467,58 +471,74 @@ export function HomePage() {
               </div>
             )}
 
-            {visibleTextNews.length > 0 && (
-              <div className="news-compact-list">
-                {visibleTextNews.map((item, idx) => {
-                  const dateText = formatNewsDate(item.time)
-                  return (
-                    <Link
-                      key={`${item.link}-${idx}`}
-                      href={item.link}
-                      className="news-row-card"
+            {headTextNews.length > 0 && (() => {
+              const renderNewsRow = (item: NewsItem, idx: number) => {
+                const dateText = formatNewsDate(item.time)
+                return (
+                  <Link
+                    key={`${item.link}-${idx}`}
+                    href={item.link}
+                    className="news-row-card"
+                  >
+                    <div style={{ minInlineSize: 0 }}>
+                      <div className="news-row-title">
+                        {item.title || ct(lang, 'home.news.untitled')}
+                      </div>
+                      {item.desc && !item.desc.trim().startsWith('http') && (
+                        <div className="news-row-desc">{item.desc}</div>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
+                      {item.tag && (
+                        <span className="pill-tag">
+                          {item.tag === 'news' ? t('tag.news') : item.tag}
+                        </span>
+                      )}
+                      {dateText && (
+                        <span className="num" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+                          {dateText}
+                        </span>
+                      )}
+                      <span style={{ color: 'var(--ink-400)' }} aria-hidden="true">›</span>
+                    </div>
+                  </Link>
+                )
+              }
+              return (
+                <div className="expand-stack">
+                  <div className="news-compact-list">
+                    {headTextNews.map((item, idx) => renderNewsRow(item, idx))}
+                  </div>
+                  {tailTextNews.length > 0 && (
+                    <ExpandableRegion
+                      expanded={showAllTextNews}
+                      bleed
+                      bodyClassName="news-compact-list is-expand-tail"
                     >
-                      <div style={{ minInlineSize: 0 }}>
-                        <div className="news-row-title">
-                          {item.title || ct(lang, 'home.news.untitled')}
-                        </div>
-                        {item.desc && !item.desc.trim().startsWith('http') && (
-                          <div className="news-row-desc">{item.desc}</div>
-                        )}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
-                        {item.tag && (
-                          <span className="pill-tag">
-                            {item.tag === 'news' ? t('tag.news') : item.tag}
-                          </span>
-                        )}
-                        {dateText && (
-                          <span className="num" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-                            {dateText}
-                          </span>
-                        )}
-                        <span style={{ color: 'var(--ink-400)' }} aria-hidden="true">›</span>
-                      </div>
-                    </Link>
-                  )
-                })}
-              </div>
-            )}
+                      {tailTextNews.map((item, idx) => renderNewsRow(item, idx + 4))}
+                    </ExpandableRegion>
+                  )}
+                </div>
+              )
+            })()}
 
-            {textNews.length > 4 && (
+            {tailTextNews.length > 0 && (
               <div className="load-more-bar">
                 <button
                   type="button"
-                  className="btn-white btn-sm"
+                  className="btn-white btn-sm expand-toggle-btn"
+                  aria-expanded={showAllTextNews}
                   onClick={() => setShowAllTextNews((v) => !v)}
                 >
                   {showAllTextNews
                     ? ct(lang, 'home.news.lessToggle')
                     : ct(lang, 'home.news.moreToggle')}
+                  <ExpandChevron expanded={showAllTextNews} />
                 </button>
               </div>
             )}
 
-            {!currentLead && visualCards.length === 0 && visibleTextNews.length === 0 && (
+            {!currentLead && visualCards.length === 0 && headTextNews.length === 0 && (
               <div className="empty-state">
                 <p>{t('home.empty.news')}</p>
               </div>

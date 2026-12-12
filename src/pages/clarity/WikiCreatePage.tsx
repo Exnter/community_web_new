@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { createWikiPage, getSession } from '../../network/api'
 import { useI18n } from '../../i18n'
 import { useRouter } from '../../context/RouterContext'
@@ -20,6 +20,10 @@ export function WikiCreatePage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [helper, setHelper] = useState('')
+
+  useEffect(() => {
+    document.title = `${t('wiki.create.title')} · Malody V`
+  }, [t])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()

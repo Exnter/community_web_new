@@ -391,6 +391,7 @@ export default function AuthPage() {
               <BackLink
                 fallback="/accounts/config/profile"
                 fallbackLabel={vt(lang, 'notify.page.backProfile')}
+                showParent={false}
                 className=""
               />
             )}
