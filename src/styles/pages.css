@@ -1851,6 +1851,10 @@ a.first5-card:hover {
   line-height: 1.12;
   color: var(--ink-900);
 }
+/* 红名：沿用旧 V3 UserPage 的 #ef6666，active/active_type 非 0 时生效 */
+.player-display-name.is-red-name {
+  color: #ef6666;
+}
 .player-subline {
   margin-block-start: 5px;
   display: flex;
@@ -3949,19 +3953,14 @@ dialog.clarity-dialog.ach-detail-dialog {
   line-height: 1.4;
   white-space: nowrap;
 }
-.bm-pop-status.is-stable {
-  background: var(--ink-900);
-  color: var(--surface);
-}
-.bm-pop-status.is-beta {
-  background: rgba(15, 23, 42, 0.08);
-  color: var(--ink-800);
-}
+.bm-pop-status.is-stable,
+.bm-pop-status.is-beta,
 .bm-pop-status.is-alpha {
-  background: transparent;
-  color: var(--ink-500);
-  box-shadow: inset 0 0 0 1px var(--hairline-mid);
+  color: #fff;
 }
+.bm-pop-status.is-stable { background: var(--chart-type-stable); }
+.bm-pop-status.is-beta   { background: var(--chart-type-beta); }
+.bm-pop-status.is-alpha  { background: var(--chart-type-alpha); }
 
 .bm-pop-skel {
   display: flex;

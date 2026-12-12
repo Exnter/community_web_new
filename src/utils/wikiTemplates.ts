@@ -1,4 +1,4 @@
-import { avatarUidUrl, avatarUrl, coverUrl } from "./formatters";
+import { avatarUidUrl, avatarUrl, coverUrl, modeLabel } from "./formatters";
 import { URLS } from "../lib/urls";
 import type { RespWikiTemplate } from "../network/api";
 import {
@@ -40,10 +40,11 @@ const cssUrl = (v: string) => sanitizeCssUrl(v);
 const chartLink = (id: string) => sanitizeUrl(URLS.chartPage(id));
 const userLink = (uid: string) => sanitizeUrl(URLS.user(uid));
 
-const avatarImg = (uid: string, username: string, avatar?: string): string => {
+const avatarImg = (uid: string, username: string, avatar?: string, className = ""): string => {
   if (!uid) return "";
   const src = avatar && avatar.length ? avatarUrl(avatar, uid) : avatarUidUrl(n2(uid));
-  return `<img src="${sanitizeUrl(src)}" alt="${escapeHtml(username)}"/>`;
+  const cls = className ? ` class="${className}"` : "";
+  return `<img${cls} src="${sanitizeUrl(src)}" alt="${escapeHtml(username)}"/>`;
 };
 
 const buildTemplateHtml = (
@@ -73,6 +74,27 @@ const buildTemplateHtml = (
       condition: g("condition"),
       description: g("description"),
     };
+  };
+
+  // 直接沿用 SongPage 的 .song-chart-card 结构（同名同类，不另写一套样式）。
+  const eventChartCard = (searchText: boolean, fallbackCover: boolean): string => {
+    const c = chart();
+    const coverRaw = c.cover ? coverUrl(c.cover) : fallbackCover ? "/static/img/cover.png" : "";
+    const coverImg = coverRaw
+      ? `<img class="avatar-img avatar-xs" src="${sanitizeUrl(coverRaw)}" width="24" height="24" alt=""/>`
+      : "";
+    const modePill = `<span class="pill-tag"><img class="mode-icon" src="/static/img/mode/mode-${c.mode}.svg" width="12" height="12" alt=""/>${escapeHtml(
+      modeLabel(c.mode)
+    )}</span>`;
+    const statusPill = c.finish ? `<span class="pill-tag is-ink">Complete</span>` : "";
+    const footText = searchText ? "Search in game to download" : "In-game chart";
+    return `<div class="g_tmpl_event song-chart-card"><div class="song-chart-head"><strong class="song-chart-title">${escapeHtml(
+      c.title
+    )}-${escapeHtml(
+      c.version
+    )}</strong><div style="display: flex; gap: 6px; flex: none">${modePill}${statusPill}</div></div><div class="song-chart-foot"><span class="song-creator-inline">${coverImg}<span class="song-creator-name">${footText}</span></span><span class="num" style="flex:none">c${escapeHtml(
+      c.id
+    )}</span></div></div>`;
   };
 
   if (n === "action") {
@@ -127,30 +149,11 @@ const buildTemplateHtml = (
   }
 
   if (n === "event") {
-    const c = chart();
-    const cover = c.cover ? cssUrl(coverUrl(c.cover)) : "";
-    const a = cover
-      ? `<a href="${chartLink(c.id)}" style="background-image: url(${cover})"></a>`
-      : `<a href="${chartLink(c.id)}"></a>`;
-    const fin = c.finish ? `<span class="fin">Complete</span>` : "";
-    return `<div class="g_tmpl_event">${a}<div class="right"><p class="title textfix"><img src="/static/img/mode/mode-${c.mode}.png"/><span class="textfix" style="max-width: 150px;">${escapeHtml(
-      c.title
-    )}</span>-${escapeHtml(
-      c.version
-    )}</p><p>Search c${escapeHtml(
-      c.id
-    )} in game to download</p>${fin}</div></div>`;
+    return eventChartCard(true, false);
   }
 
   if (n === "event_chart") {
-    const c = chart();
-    const cover = cssUrl(c.cover ? coverUrl(c.cover) : "/static/img/cover.png");
-    const fin = c.finish ? `<span class="fin">Complete</span>` : "";
-    return `<div class="g_tmpl_event"><a href="${chartLink(
-      c.id
-    )}" style="background-image: url(${cover})"></a><div class="right"><p class="title textfix"><img src="/static/img/mode/mode-${c.mode}.png"/><span class="textfix" style="max-width: 150px;">${escapeHtml(
-      c.title
-    )}</span>-${escapeHtml(c.version)}</p>${fin}</div></div>`;
+    return eventChartCard(false, true);
   }
 
   if (n === "event3") {
@@ -178,29 +181,39 @@ const buildTemplateHtml = (
 
   if (n === "eventsum") {
     const items = arr.length ? arr : asArr(obj.list ?? obj.items);
-    const lis = items
+    const totals = items.map((it) => {
+      const o = asObj(it);
+      return n2(o.total ?? o.score ?? 0);
+    });
+    const max = Math.max(1, ...totals);
+    const rows = items
       .map((it, i) => {
         const o = asObj(it);
         const uid = s(o.uid ?? o.user ?? o.id);
         const username = s(o.username ?? o.name);
-        const total = s(o.total ?? o.score ?? 0);
+        const total = totals[i];
         const rank = i + 1;
-        const head =
-          rank <= 3
-            ? `<li class="top"><span class="rank">${avatarImg(
-                uid,
-                username,
-                s(o.avatar)
-              )}</span><i class="label top-${rank}"></i>`
-            : `<li><span class="rank">${rank}</span>`;
-        return `${head}<span class="name textfix"><a href="${userLink(
+        const top = rank <= 3;
+        const circle = `<span class="rank-circle${top ? " is-top is-podium" : ""}">${rank}</span>`;
+        const player = `<div class="table-player-cell">${avatarImg(
+          uid,
+          username,
+          s(o.avatar),
+          "avatar-img avatar-sm"
+        )}<a class="rank-player-name${top ? " is-top3" : ""}" href="${userLink(
           uid
-        )}">${escapeHtml(username)}</a></span><span class="score">${escapeHtml(
-          total
-        )}</span></li>`;
+        )}">${escapeHtml(username)}</a></div>`;
+        const bar = `<div class="ranking-bar-track" aria-hidden="true"><div class="ranking-bar-fill" style="inline-size: ${Math.round(
+          (total / max) * 100
+        )}%"></div></div>`;
+        return `<div class="rank-row event-rank-row${
+          top ? " is-top3" : ""
+        }"><div class="event-rank-main"><div class="rank-cell-col">${circle}</div><div class="rank-cell-col">${player}</div><div class="rank-cell-col event-rank-bar-col">${bar}</div><div class="rank-cell-col"><span class="table-score-val num">${escapeHtml(
+          s(o.total ?? o.score ?? 0)
+        )}</span></div></div></div>`;
       })
       .join("");
-    return `<span class="clear"></span><div class="score_area" style="display: inline-block"><div class="list_head"><span class="rank">Rank</span><span class="name">Player</span><span class="score">Score</span></div><ul class="list">${lis}</ul></div>`;
+    return `<div class="rank-board rank-board-event score_area"><div class="rank-board-body stagger-rows">${rows}</div></div>`;
   }
 
   if (n === "first") {
@@ -238,6 +251,7 @@ const buildTemplateHtml = (
       .map((it) => {
         const u = asObj(it);
         const uid = s(u.uid ?? u.id);
+        if (!uid || n2(uid) <= 0) return "";
         const username = s(u.username ?? u.name);
         return `<div class="g_tmpl_user"><span class="avatar">${avatarImg(
           uid,
@@ -279,6 +293,7 @@ const buildTemplateHtml = (
 
   if (n === "user") {
     const uid = g("uid") || g("id");
+    if (!uid || n2(uid) <= 0) return ""; // 无业务 uid 时不渲染空卡片
     const username = g("username");
     return `<div class="g_tmpl_user"><span class="avatar">${avatarImg(
       uid,
@@ -327,17 +342,24 @@ export const renderTemplateHtml = (
   resp: RespWikiTemplate
 ): string => sanitizeRenderedHtml(buildTemplateHtml(t, tmpl, resp));
 
+// 连续的活动谱面卡片复用 SongPage 的 .beatmap-grid（两列），不改卡片内部结构。
+const wrapTemplateCardGrids = (html: string): string =>
+  html.replace(
+    /((?:<div class="g_tmpl_event song-chart-card">[\s\S]*?<\/div><\/div>\s*){2,})/g,
+    (block) => `<div class="beatmap-grid stagger-list">${block.trim()}</div>`
+  );
+
 export const applyTemplateHtml = (
   html: string,
   templateBlocks: Array<string | undefined>
 ): string => {
   if (!templateBlocks.length) return html;
-  return html.replace(
+  return wrapTemplateCardGrids(html.replace(
     /<div class="wiki-template-placeholder"([^>]*)>[\s\S]*?<\/div>/g,
     (_match, attrs: string) => {
       const m = /data-template-idx="(\d+)"/.exec(attrs);
       if (!m) return "";
       return templateBlocks[Number(m[1])] ?? "";
     }
-  );
+  ));
 };

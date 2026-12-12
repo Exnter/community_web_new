@@ -21,6 +21,7 @@ import { parsePositiveIntId, resolveSafeTopicLink } from '../utils/security'
 import { stripMessageSnippet } from '../utils/snippet'
 import { FEATURES } from '../config/features'
 import AvatarImage from './AvatarImage'
+import BrandMark from './BrandMark'
 import ClarityDialog from './ClarityDialog'
 import ModeIcon from './ModeIcon'
 import OverlayScrollbar from './OverlayScrollbar'
@@ -651,8 +652,7 @@ export function SiteHeader() {
             aria-label="Malody V"
             onClick={() => closeFlyout()}
           >
-            <span className="brand-dot" aria-hidden="true" />
-            <span className="brand-mark" aria-hidden="true">M</span>
+            <BrandMark className="brand-logo" />
             <span className="brand-word">Malody</span>
           </Link>
 
@@ -1375,9 +1375,11 @@ export function SiteHeader() {
                   </div>
                   <div className="nav-flyout-col">
                     <div className="nav-flyout-eyebrow">{vt(lang, 'nav.wikiExplore')}</div>
-                    <button type="button" className="flyout-link-sm" onClick={() => goTo('/page/all/cate')}>
-                      {vt(lang, 'nav.cate')}
-                    </button>
+                    {FEATURES.wikiCategories && (
+                      <button type="button" className="flyout-link-sm" onClick={() => goTo('/page/all/cate')}>
+                        {vt(lang, 'nav.cate')}
+                      </button>
+                    )}
                     <button type="button" className="flyout-link-sm" onClick={() => goTo('/page/latest')}>
                       {vt(lang, 'nav.latest')}
                     </button>

@@ -462,7 +462,7 @@ export function EventDetailPage() {
                         <span className="pill-tag mono">Lv.{c.level}</span>
                       )}
                       {badge && (
-                        <span className={`pill-tag${c.type === 2 ? ' is-ink' : ''}`}>
+                        <span className={badge.className}>
                           {badge.label}
                         </span>
                       )}

@@ -313,7 +313,7 @@ export function HomePage() {
       <section className="home-hero" aria-label="Malody V">
         <h1>
           {t('home.hero.title')}{' '}
-          <span style={{ color: 'var(--ink-500)', fontWeight: 700 }}>
+          <span style={{ color: 'var(--ink-500)', fontWeight: 700, marginInlineStart: '0.2em' }}>
             {t('home.hero.subtitle')}
           </span>
         </h1>

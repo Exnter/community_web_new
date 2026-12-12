@@ -21,6 +21,7 @@ import { asString as s, num as n, asArray, floatFormat } from '../../utils/data'
 import type { AnyRec as Rec } from '../../utils/data'
 import type { WebResp } from '../../network/pageBase'
 import { vt } from '../../utils/v3Text'
+import { ct } from '../../utils/clarityText'
 import { parsePositiveIntId } from '../../utils/security'
 import { formatGradePill, normalizeJudgeLevel, resolveMGrade } from '../../utils/scoreGrade'
 import { scoreOperationErrorKey, SCORE_OP_FALLBACK_KEY } from './scoreMessages'
@@ -49,17 +50,18 @@ export default function ScorePage() {
   const { pathname, search } = useLocation()
   const m = pathname.match(/^\/score\/(\d+)\/?$/)
   const chartId = parsePositiveIntId(m?.[1]) ?? 0
-  const qFrom = new URLSearchParams(search).get('from')
-  const normalizedFrom = qFrom === '2' ? 2 : 0
+  // 这里的分段是判定模式：常规（iOS/Android, pro=0）与 Pro（Windows & Mac, pro=1），默认常规。
+  // /api/score/chart 仍按 from 过滤平台：常规=2、Pro=0。
+  const qPro = new URLSearchParams(search).get('pro')
+  const normalizedPro: 0 | 1 = qPro === '1' ? 1 : 0
+  const from = normalizedPro === 1 ? 0 : 2
 
   const [page, setPage] = useState(1)
-  const [from, setFrom] = useState<number>(normalizedFrom)
   const pageSizeRef = useRef<number>(20)
 
   useEffect(() => {
-    setFrom(normalizedFrom)
     setPage(1)
-  }, [chartId, normalizedFrom])
+  }, [chartId, normalizedPro])
 
   const { data, loading, reload } = useLoad<ScoreData>(
     async () => {
@@ -238,26 +240,24 @@ export default function ScorePage() {
           <button
             type="button"
             className="chip"
-            aria-pressed={from === 0}
+            aria-pressed={normalizedPro === 0}
             onClick={() => {
-              setFrom(0)
               setPage(1)
               replace(`/score/${chartId}`)
             }}
           >
-            Windows &amp; Mac
+            {ct(lang, 'chart.ranking.default')}
           </button>
           <button
             type="button"
             className="chip"
-            aria-pressed={from === 2}
+            aria-pressed={normalizedPro === 1}
             onClick={() => {
-              setFrom(2)
               setPage(1)
-              replace(`/score/${chartId}?from=2`)
+              replace(`/score/${chartId}?pro=1`)
             }}
           >
-            iOS &amp; Android
+            {ct(lang, 'chart.ranking.pro')}
           </button>
         </div>
       </section>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="170 230 684 626" width="342" height="313" role="img" aria-label="Malody">
+  <defs>
+    <linearGradient id="brandMOuter" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c55a3"/><stop offset="0.5" stop-color="#b6c7ee"/><stop offset="1" stop-color="#ece0f5"/>
+    </linearGradient>
+    <linearGradient id="brandMBlueL" x1="0" y1="0" x2="1" y2="0.35">
+      <stop offset="0" stop-color="#0b357f"/><stop offset="0.55" stop-color="#0757c8"/><stop offset="1" stop-color="#00a9f2"/>
+    </linearGradient>
+    <linearGradient id="brandMBlueR" x1="1" y1="0" x2="0" y2="0.35">
+      <stop offset="0" stop-color="#08316f"/><stop offset="0.55" stop-color="#075bc7"/><stop offset="1" stop-color="#04a2ec"/>
+    </linearGradient>
+    <linearGradient id="brandMVLeft" x1="0.1" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#2fd0c9"/><stop offset="0.32" stop-color="#ffdf9b"/><stop offset="0.62" stop-color="#fff2cd"/><stop offset="1" stop-color="#0ec4ea"/>
+    </linearGradient>
+    <linearGradient id="brandMVRight" x1="1" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#ffdfa0"/><stop offset="0.35" stop-color="#fff4d4"/><stop offset="0.7" stop-color="#28cfda"/><stop offset="1" stop-color="#05aeee"/>
+    </linearGradient>
+    <linearGradient id="brandMVTip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff0c9"/><stop offset="0.4" stop-color="#3cd6e6"/><stop offset="1" stop-color="#00b4f0"/>
+    </linearGradient>
+  </defs>
+  <path d="M182 243 H230 V750 L182 750 Z" fill="url(#brandMOuter)"/>
+  <path d="M795 243 H842 V750 L795 750 Z" fill="url(#brandMOuter)"/>
+  <path d="M230 243 L330 495 V843 L230 750 Z" fill="url(#brandMBlueL)"/>
+  <path d="M795 243 L695 495 V843 L795 750 Z" fill="url(#brandMBlueR)"/>
+  <path d="M230 243 L512 780 L512 607 L325 243 Z" fill="url(#brandMVLeft)"/>
+  <path d="M795 243 L700 243 L512 607 L512 780 Z" fill="url(#brandMVRight)"/>
+  <path d="M512 607 L512 780 L470 700 Z" fill="url(#brandMVTip)" opacity="0.55"/>
+  <path d="M325 243 L512 607 L700 243" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="4"/>
+  <path d="M512 607 L512 780" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="3"/>
+</svg>

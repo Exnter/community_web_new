@@ -339,7 +339,7 @@ export function SongPage() {
                           {modeLabel(c.mode)}
                         </span>
                         {badge && (
-                          <span className={`pill-tag${c.type === 2 ? ' is-ink' : ''}`}>
+                          <span className={badge.className}>
                             {badge.label}
                           </span>
                         )}
@@ -416,7 +416,7 @@ export function SongPage() {
                           </Link>
                         </td>
                         <td>
-                          <span className={`pill-tag${c.type === 2 ? ' is-ink' : ''}`}>
+                          <span className={badge?.className ?? 'pill-tag'}>
                             {badge ? badge.label : t('song.charts.type.unknown', { value: c.type ?? '-' })}
                           </span>
                         </td>

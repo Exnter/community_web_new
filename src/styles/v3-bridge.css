@@ -463,6 +463,7 @@
   background: var(--ink-200);
 }
 .v3-clarity-page .g_tmpl_event > a {
+  display: block;
   inline-size: 64px;
   block-size: 64px;
   border-radius: 10px;
@@ -694,6 +695,235 @@
   text-decoration: none !important;
   font-size: 13px;
   font-weight: 500;
+}
+
+/* V3 Wiki 动态模板：活动谱面卡片 g_tmpl_event（沿用 g_tmpl_activity 的 Clarity 卡片语言） */
+.wiki-body .g_tmpl_event:not(.song-chart-card) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-block: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+  transition: background var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .g_tmpl_event:not(.song-chart-card):hover {
+  background: var(--ink-200);
+}
+.wiki-body .g_tmpl_event:not(.song-chart-card) > a {
+  display: block; /* a 默认 inline，宽高不生效 */
+  inline-size: 64px;
+  block-size: 64px;
+  border-radius: 10px;
+  background-color: var(--ink-200);
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+.wiki-body .g_tmpl_event:not(.song-chart-card) .right {
+  min-inline-size: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wiki-body .g_tmpl_event:not(.song-chart-card) .right p {
+  margin: 0;
+  line-height: 1.4;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+.wiki-body .g_tmpl_event:not(.song-chart-card) .right p.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* mode sprite 必须锁尺寸，否则 .wiki-body img 的 height:auto 会把原图放大 */
+.wiki-body .g_tmpl_event:not(.song-chart-card) .right p.title img {
+  inline-size: 20px;
+  block-size: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 0;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.wiki-body .g_tmpl_event:not(.song-chart-card) .textfix {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+.wiki-body .g_tmpl_event:not(.song-chart-card) .fin {
+  align-self: flex-start;
+  display: inline-flex;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: var(--ink-900);
+  color: var(--surface);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* 活动谱面卡片：只用 SongPage 的 .song-chart-card 结构与样式；
+   下面仅抵消 .wiki-body img 的通用装饰并给连续卡片留间距。 */
+.wiki-body .g_tmpl_event.song-chart-card {
+  margin-block: 10px;
+}
+.wiki-body .beatmap-grid .g_tmpl_event.song-chart-card {
+  margin-block: 0;
+}
+.wiki-body .g_tmpl_event.song-chart-card img.avatar-img {
+  margin: 0;
+}
+.wiki-body .g_tmpl_event.song-chart-card img.mode-icon {
+  margin: 0;
+  border-radius: 0;
+  height: 12px;
+}
+
+/* score_area 直接复用 /score/event 的 rank-board / event-rank-row 结构，
+   不另写一套榜单样式；仅抵消 .wiki-body img 的通用装饰。 */
+.wiki-body .score_area.rank-board {
+  margin-block: 14px;
+}
+.wiki-body .score_area img.avatar-img,
+.wiki-body .g_tmpl_event.song-chart-card img.avatar-img {
+  inline-size: 28px;
+  block-size: 28px;
+  height: 28px;
+  margin: 0;
+  border-radius: 50%;
+  color: transparent; /* 破图时不显示 alt 文字 */
+  font-size: 0;
+  object-fit: cover;
+  background: var(--surface-soft) url('/static/img/avatar-fallback.svg') center / cover no-repeat;
+}
+.wiki-body .g_tmpl_event.song-chart-card img.avatar-img {
+  inline-size: 24px;
+  block-size: 24px;
+  height: 24px;
+}
+/* 榜单名字与 /score/event 的 rank-player-name 一致：深色无下划线 */
+.wiki-body .score_area .rank-player-name {
+  color: var(--ink-900);
+  text-decoration: none;
+}
+
+/* 其它动态模板的基础容器：与 Clarity 卡片一致，避免完全无样式 */
+.wiki-body .g_tmpl_login,
+.wiki-body .g_tmpl_first,
+.wiki-body .g_normallist,
+.wiki-body .g_tmpl_votedlist {
+  margin-block: 12px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--ink-700);
+  font-size: 13px;
+}
+.wiki-body .g_tmpl_first img.logo {
+  inline-size: 48px;
+  block-size: 48px;
+  height: 48px;
+  margin: 0 10px 0 0;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.wiki-body .g_normallist .list_head,
+.wiki-body .g_normallist .list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 32px;
+}
+.wiki-body .g_normallist .list_head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-500);
+}
+.wiki-body .g_normallist .list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 其它动态模板：用户卡片、组列表、投票 */
+.wiki-body .g_tmpl_grouplist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+  margin-block: 12px;
+}
+.wiki-body .g_tmpl_user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  min-inline-size: 0;
+}
+.wiki-body .g_tmpl_user .avatar,
+.wiki-body .g_tmpl_user .avatar img {
+  inline-size: 40px;
+  block-size: 40px;
+  height: 40px;
+  margin: 0;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.wiki-body .g_tmpl_user .avatar img {
+  color: transparent;
+  font-size: 0;
+  object-fit: cover;
+  background: var(--surface-soft) url('/static/img/avatar-fallback.svg') center / cover no-repeat;
+}
+.wiki-body .g_tmpl_user a {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-900);
+  text-decoration: none;
+  font-weight: 500;
+}
+.wiki-body .g_tmpl_vote {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: var(--r-pill);
+  background: var(--ink-900);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.wiki-body .g_tmpl_vote.g_tmpl_voted {
+  background: var(--surface-soft);
+  color: var(--ink-700);
+}
+.wiki-body .g_tmpl_votedlist > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.wiki-body .g_tmpl_votedlist > div i {
+  display: block;
+  block-size: 8px;
+  border-radius: var(--r-pill);
+  background: var(--ink-900);
 }
 
 /* Upload Progress Bar in V3 Upload Pages */

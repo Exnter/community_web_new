@@ -11,11 +11,9 @@ import WikiSearch from '../pages/wiki/WikiSearch'
 import WikiCreate from '../pages/wiki/WikiCreate'
 import UserpageEdit from '../pages/wiki/UserpageEdit'
 import WikiChange from '../pages/wiki/WikiChange'
-import WikiCate from '../pages/wiki/WikiCate'
 import WikiLatest from '../pages/wiki/WikiLatest'
 import AllChart from '../pages/wiki/AllChart'
 import AllPlayer from '../pages/wiki/AllPlayer'
-import AllCate from '../pages/wiki/AllCate'
 import AllQuest from '../pages/wiki/AllQuest'
 import AllDaily from '../pages/wiki/AllDaily'
 import AllPage from '../pages/wiki/AllPage'
@@ -48,11 +46,9 @@ export const wikiPageRoutes: RouteDef[] = [
   { path: '/page/create', component: WikiCreate },
   { path: '/page/userpage/edit/:id', component: UserpageEdit },
   { path: '/page/change', component: WikiChange },
-  { path: '/page/cate/:id', component: WikiCate },
   { path: '/page/latest', component: WikiLatest },
   { path: '/page/all/chart', component: AllChart },
   { path: '/page/all/player', component: AllPlayer },
-  { path: '/page/all/cate', component: AllCate },
   { path: '/page/all/quest', component: AllQuest },
   { path: '/page/all/daily', component: AllDaily },
   { path: '/page/all', component: AllPage },

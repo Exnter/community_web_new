@@ -134,8 +134,8 @@ export const modeLabelsFromMask = (mask?: number) => {
 }
 
 export const chartTypeBadge = (type?: number) => {
-  if (type === 0) return { label: 'Alpha', className: 'pill type-alpha' }
-  if (type === 1) return { label: 'Beta', className: 'pill type-beta' }
-  if (type === 2) return { label: 'Stable', className: 'pill type-stable' }
+  if (type === 0) return { label: 'Alpha', className: 'pill-tag type-alpha' }
+  if (type === 1) return { label: 'Beta', className: 'pill-tag type-beta' }
+  if (type === 2) return { label: 'Stable', className: 'pill-tag type-stable' }
   return undefined
 }

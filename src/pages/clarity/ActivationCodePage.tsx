@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { getSession, submitActivationCode } from '../../network/api'
+import { getSession, submitActivationCode, BizError, CODE_NOT_LOGIN } from '../../network/api'
 import { useI18n } from '../../i18n'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
@@ -29,17 +29,26 @@ export function ActivationCodePage() {
       return
     }
 
+    const showLoginRequired = () => {
+      const msg = t('code.error.login')
+      toast(msg, 'warning')
+      setFeedback({ text: msg, tone: 'err' })
+      openAuth('signin')
+    }
+
     const session = getSession()
     if (!session || session.uid === 1) {
-      toast(t('code.error.login'), 'warning')
-      setFeedback({ text: t('code.error.login'), tone: 'err' })
-      openAuth('signin')
+      showLoginRequired()
       return
     }
 
     setLoading(true)
     try {
       const resp = await submitActivationCode({ code: value })
+      if (resp.code === CODE_NOT_LOGIN) {
+        showLoginRequired()
+        return
+      }
       if (resp.code === -1) {
         const msg = t('code.error.notFound')
         toast(msg, 'error')
@@ -67,6 +76,11 @@ export function ActivationCodePage() {
       setFeedback({ text: msg, tone: 'err' })
     } catch (err) {
       console.error(err)
+      // handleBizCode 对 -1000 统一抛 BizError；这里必须识别它，否则会被当成网络错误。
+      if (err instanceof BizError && err.code === CODE_NOT_LOGIN) {
+        showLoginRequired()
+        return
+      }
       const msg = t('code.error.network')
       toast(msg, 'error')
       setFeedback({ text: msg, tone: 'err' })

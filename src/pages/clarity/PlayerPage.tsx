@@ -27,7 +27,7 @@ import {
   playerBannerUrl,
   playerLabelUrl,
 } from '../../utils/formatters'
-import { regionMap } from '../../utils/profile'
+import { chartStatsForMode, groupBadgeTone, isRedName, regionMap } from '../../utils/profile'
 import { parsePositiveIntId, sanitizeHref } from '../../utils/security'
 import { ct } from '../../utils/clarityText'
 import { vt } from '../../utils/v3Text'
@@ -568,6 +568,8 @@ export function PlayerPage() {
   }
 
   const displayName = info?.name || info?.username || t('player.placeholder.name')
+  // 旧 V3 个人主页的「红名」特性（active/active_type 非 0），Clarity 改造时漏掉了。
+  const redName = isRedName((info ?? {}) as unknown as Record<string, unknown>)
   const groupBadges = useMemo(() => getGroupBadges(info), [info])
   const bannerSrc = useMemo(
     () => playerBannerUrl(info?.banner ?? info?.banner_url ?? info?.bannerUrl),
@@ -600,8 +602,11 @@ export function PlayerPage() {
   const playedTimeValue = info?.playedTime ?? info?.played_time
   const goldIncomeValue = info?.goldD ?? info?.gold_d
   const areaValue = info?.area ?? info?.country
-  const stableChartsValue = info?.stableCharts ?? info?.stableCount ?? info?.count_2 ?? 0
-  const unstableChartsValue = info?.unstableCharts ?? info?.unstableCount ?? info?.count_1 ?? 0
+  // 「上架 / 未上架」联动当前选中的 mode（见 utils/profile.chartStatsForMode）。
+  const { stable: stableChartsValue, unstable: unstableChartsValue } = chartStatsForMode(
+    info as unknown as Record<string, unknown> | undefined,
+    activeRank?.mode,
+  )
   const chartSlotValue = info?.chartSlot ?? info?.slot ?? info?.count_0
 
   const joinedDate = toDateValue(info?.regtime)
@@ -719,9 +724,9 @@ export function PlayerPage() {
                     ) : (
                       <>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <h1 className="player-display-name">{displayName}</h1>
+                          <h1 className={`player-display-name${redName ? ' is-red-name' : ''}`}>{displayName}</h1>
                           {groupBadges.map((badge) => (
-                            <span key={badge} className="pill-tag is-ink">
+                            <span key={badge} className={`pill-tag role-badge role-${groupBadgeTone(badge)}`}>
                               {badge}
                             </span>
                           ))}

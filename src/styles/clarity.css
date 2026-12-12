@@ -46,6 +46,11 @@
   --warn-ink:      #8A5A12;
   --warn-bg:       #FDF8EC;
 
+  /* Chart type pills: low-saturation semantic tones (Stable/Beta/Alpha) */
+  --chart-type-stable: #68886D;
+  --chart-type-beta:   #857140;
+  --chart-type-alpha:  #956165;
+
   /* Glass surfaces */
   --glass-pill:      rgba(255, 255, 255, 0.92);
   --glass-nav:       rgba(255, 255, 255, 0.88);
@@ -725,17 +730,12 @@ img { display: block; max-inline-size: 100%; }
 @media (prefers-reduced-motion: no-preference) {
   .brand-pill:active { scale: 0.965; }
 }
-.brand-dot {
-  inline-size: 8px;
-  block-size: 8px;
-  border-radius: 50%;
-  background: var(--ink-900);
-}
-.brand-mark {
-  display: none;
-  font-weight: 800;
-  font-size: 15px;
-  line-height: 1;
+/* 彩色 M 标志（BrandMark.tsx 内联 SVG），尺寸与主题无关 */
+.brand-logo {
+  flex: none;
+  display: block;
+  inline-size: 26px;
+  block-size: 24px;
 }
 
 /* Clean Floating Navigation Pill Strip (Apple Segmented Control Glider) */
@@ -1608,6 +1608,32 @@ img { display: block; max-inline-size: 100%; }
   background: var(--ink-900);
   color: var(--surface);
 }
+/* 权限角色胶囊：不同角色用低饱和莫兰迪底色异化，白字保证小字号对比度 */
+.pill-tag.role-badge {
+  color: #fff;
+  font-weight: 600;
+}
+.pill-tag.role-admin { background: #8a6068; }
+.pill-tag.role-publisher { background: #567187; }
+.pill-tag.role-editor { background: #62765d; }
+.pill-tag.role-artist { background: #7a6c8c; }
+.pill-tag.role-architect { background: #557775; }
+.pill-tag.role-assistant { background: #7e6d51; }
+.pill-tag.role-organization { background: #8a6553; }
+.pill-tag.role-sponsor { background: #8c6471; }
+.pill-tag.role-neutral { background: #6f7478; }
+
+/* 谱面状态胶囊：低饱和绿/黄/红做底，白字保证小字号对比度 */
+.pill-tag.type-stable,
+.pill-tag.type-beta,
+.pill-tag.type-alpha {
+  color: #fff;
+  font-weight: 600;
+}
+.pill-tag.type-stable { background: var(--chart-type-stable); }
+.pill-tag.type-beta   { background: var(--chart-type-beta); }
+.pill-tag.type-alpha  { background: var(--chart-type-alpha); }
+
 .pill-tag.is-clickable {
   cursor: pointer;
   border: 0;
@@ -3111,9 +3137,8 @@ dialog.clarity-dialog[data-state="closing"]::backdrop {
     block-size: 36px;
     padding: 0;
   }
-  .brand-dot,
   .brand-word { display: none; }
-  .brand-mark { display: inline; }
+  .brand-logo { inline-size: 24px; block-size: 22px; }
   .portal-nav {
     flex: 1 1 0;
     min-inline-size: 0;

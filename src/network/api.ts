@@ -511,12 +511,14 @@ const expireSessionIfNeeded = (requiresAuth: boolean) => {
 const handleBizCode = (text: string, opts: { requiresAuth: boolean; allowBizError?: boolean }) => {
   const pack = parseBizPack(text)
   if (!pack || pack.code >= 0) return
-  if (pack.code === CODE_NOT_LOGIN) expireSessionIfNeeded(opts.requiresAuth)
+  if (pack.code === CODE_NOT_LOGIN) {
+    expireSessionIfNeeded(opts.requiresAuth)
+    // 登录态失效统一在此终止，不受 allowBizError 影响：否则 -1000 会被交回页面
+    // 自行兜底，出现全局「Please login」与「激活失败/网络错误」双重且误导的提示。
+    throw new BizError(pack.code, 'Please login')
+  }
   if (!opts.allowBizError) {
-    throw new BizError(
-      pack.code,
-      pack.code === CODE_NOT_LOGIN ? 'Please login' : pack.message,
-    )
+    throw new BizError(pack.code, pack.message)
   }
 }
 
@@ -790,6 +792,9 @@ export type RespPlayerInfoData = {
   played_time?: number
   stableCharts?: number
   unstableCharts?: number
+  // 上游按 temp_data_chart.mode 拆分的上架/未上架统计（key 为模式编号字符串）
+  stableChartsByMode?: Record<string, number>
+  unstableChartsByMode?: Record<string, number>
   chartSlot?: number
   stableCount?: number
   unstableCount?: number

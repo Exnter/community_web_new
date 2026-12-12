@@ -8,6 +8,7 @@ import { useLoad } from '../../lib/useLoad'
 import { fetchAllPages } from '../../network/pageWeb'
 import { listOf, pageCountOf } from '../../utils/response'
 import { vt } from '../../utils/v3Text'
+import { FEATURES } from '../../config/features'
 
 type PageItem = { id: number | string; title?: string }
 type Model = { items: PageItem[]; total: number }
@@ -52,9 +53,11 @@ export default function AllPage() {
         <div className="detail-crumb-row">
           <BackLink fallback="/wiki/2147" fallbackLabel="Wiki" />
           <div style={{ display: 'flex', gap: 8 }}>
-            <Link href="/page/all/cate" className="btn-white btn-sm">
-              {vt(lang, 'nav.cate')}
-            </Link>
+            {FEATURES.wikiCategories && (
+              <Link href="/page/all/cate" className="btn-white btn-sm">
+                {vt(lang, 'nav.cate')}
+              </Link>
+            )}
             <Link href="/page/latest" className="btn-white btn-sm">
               {vt(lang, 'nav.latest')}
             </Link>

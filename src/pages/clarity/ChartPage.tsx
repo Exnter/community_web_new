@@ -841,7 +841,7 @@ export function ChartPage() {
                     {modeLabel(info?.mode)}
                   </span>
                   {typeBadge && (
-                    <span className={`pill-tag${info?.type === 2 ? ' is-ink' : ''}`}>
+                    <span className={typeBadge.className}>
                       {typeBadge.label}
                     </span>
                   )}

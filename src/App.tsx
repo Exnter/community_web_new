@@ -58,9 +58,7 @@ const V3WikiEdit = lazy(() => import('./pages/wiki/WikiEdit'))
 const V3WikiMeta = lazy(() => import('./pages/wiki/WikiMeta'))
 const V3UserpageEdit = lazy(() => import('./pages/wiki/UserpageEdit'))
 const V3WikiChange = lazy(() => import('./pages/wiki/WikiChange'))
-const V3WikiCate = lazy(() => import('./pages/wiki/WikiCate'))
 const V3WikiLatest = lazy(() => import('./pages/wiki/WikiLatest'))
-const V3AllCate = lazy(() => import('./pages/wiki/AllCate'))
 const V3AllDaily = lazy(() => import('./pages/wiki/AllDaily'))
 const V3AllPage = lazy(() => import('./pages/wiki/AllPage'))
 const V3SpecialList = lazy(() => import('./pages/wiki/SpecialList'))
@@ -172,9 +170,7 @@ export default function App() {
       <Route path="/visit/:key" element={<V3Route Component={V3Visit} />} />
       <Route path="/page/userpage/edit/:id" element={<V3Route Component={V3UserpageEdit} />} />
       <Route path="/page/change" element={<V3Route Component={V3WikiChange} />} />
-      <Route path="/page/cate/:id" element={<V3Route Component={V3WikiCate} />} />
       <Route path="/page/latest" element={<V3Route Component={V3WikiLatest} />} />
-      <Route path="/page/all/cate" element={<V3Route Component={V3AllCate} />} />
       <Route path="/page/all/quest" element={<V3Route Component={V3AllDaily} />} />
       <Route path="/page/all/daily" element={<V3Route Component={V3AllDaily} />} />
       <Route path="/daily" element={<V3Route Component={V3AllDaily} />} />

@@ -10,6 +10,7 @@ import { num } from '../../utils/data'
 import { listOf } from '../../utils/response'
 import { sanitizeHref } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
+import { FEATURES } from '../../config/features'
 import AvatarImage from '../../components/AvatarImage'
 import { changeKeyOf, nameOf, uidOf, type ChangeItem } from './wikiChangeModel'
 
@@ -36,9 +37,11 @@ export default function WikiLatest() {
         <div className="detail-crumb-row">
           <BackLink fallback="/wiki/2147" fallbackLabel="Wiki" />
           <div style={{ display: 'flex', gap: 8 }}>
-            <Link href="/page/all/cate" className="btn-white btn-sm">
-              {vt(lang, 'nav.cate')}
-            </Link>
+            {FEATURES.wikiCategories && (
+              <Link href="/page/all/cate" className="btn-white btn-sm">
+                {vt(lang, 'nav.cate')}
+              </Link>
+            )}
             <Link href="/page/all" className="btn-white btn-sm">
               {vt(lang, 'nav.allPages')}
             </Link>

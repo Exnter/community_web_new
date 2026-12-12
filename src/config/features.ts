@@ -38,6 +38,15 @@ export const FEATURES = {
   dailyLounge: false,
 
   /**
+   * [DISABLED — 产品决定隐藏]
+   * Wiki「分类目录」入口与对应页面（`/page/all/cate`、`/page/cate/:id`）。
+   * 顶栏 Wiki flyout 里的「分类目录」以及 WikiLatest / AllPage / clarity WikiPage
+   * 中指向分类目录的按钮均由该开关隔离；App.tsx 里两条路由已移除，访问会落到
+   * `/page/*` 的 Abandoned 废弃页。重新启用需同时恢复入口与路由，不能只翻开关。
+   */
+  wikiCategories: false,
+
+  /**
    * [ENABLED — upstream `POST /account/msg/read` now exists]
    * Non-destructive "Mark all as read" action in the topbar notification
    * popover (`src/components/SiteHeader.tsx`).

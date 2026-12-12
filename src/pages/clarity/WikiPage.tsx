@@ -22,6 +22,7 @@ import { bindHiddenToggles, renderWiki, type WikiTemplate } from '../../utils/wi
 import { applyTemplateHtml, renderTemplateHtml } from '../../utils/wikiTemplates'
 import { avatarFallbackUrl } from '../../utils/formatters'
 import { parsePositiveIntId, sanitizeHref, sanitizeHtml } from '../../utils/security'
+import { FEATURES } from '../../config/features'
 import { getOrgParam } from '../../utils/locale'
 import { isEditor, isOrgMember } from '../../utils/auth'
 import { ct } from '../../utils/clarityText'
@@ -279,7 +280,10 @@ export function WikiPage() {
         Object.entries(tmpl.params).forEach(([k, v]) => {
           if (k === 'key' || k === '__proto__' || k === 'constructor' || k === 'prototype') return
           if (k === 'uid') {
+            // uid 是 token 中间件的全局鉴权参数；后端 WikiTemplate 的业务 uid
+            // 走 touid（user/first/grouplist/eventsum），_eventsum 沿用 _uid 兼容口径。
             if (tmpl.name === '_eventsum') tplParams._uid = v
+            else tplParams.touid = v
             return
           }
           tplParams[k] = v
@@ -598,9 +602,11 @@ export function WikiPage() {
                 {vt(lang, 'wiki.action.history')}
               </Link>
             )}
-            <Link href="/page/all/cate" className="btn-ghost">
-              {vt(lang, 'nav.cate')}
-            </Link>
+            {FEATURES.wikiCategories && (
+              <Link href="/page/all/cate" className="btn-ghost">
+                {vt(lang, 'nav.cate')}
+              </Link>
+            )}
             <Link href="/page/latest" className="btn-ghost">
               {vt(lang, 'nav.latest')}
             </Link>

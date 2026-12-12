@@ -46,6 +46,47 @@ export const regionMap: Record<number, RegionMeta> = {
   39: { labelKey: 'player.region.39', fallback: 'Macau' },
 }
 
+/** 权限角色胶囊的莫兰迪底色档位（低饱和、白字，明暗主题通用）。 */
+const GROUP_TONES: Record<string, string> = {
+  admin: 'admin',
+  publisher: 'publisher',
+  editor: 'editor',
+  artist: 'artist',
+  architect: 'architect',
+  assistant: 'assistant',
+  organization: 'organization',
+  org: 'organization',
+  sponsor: 'sponsor',
+}
+
+export const groupBadgeTone = (label: string): string => {
+  const key = label.trim().toLowerCase().replace(/[\s_-]+/g, '')
+  return GROUP_TONES[key] ?? 'neutral'
+}
+
+/**
+ * 个人主页「上架 / 未上架」按当前 mode 取值。
+ * 上游提供 `stableChartsByMode`/`unstableChartsByMode` 时按模式拆分（缺失视为 0），
+ * 旧后端只有汇总字段时保持原行为。
+ */
+export const chartStatsForMode = (
+  info: Record<string, unknown> | undefined,
+  mode: number | undefined,
+): { stable: number; unstable: number } => {
+  const asNum = (v: unknown): number => {
+    const n = Number(v ?? 0)
+    return Number.isFinite(n) && n >= 0 ? n : 0
+  }
+  const totalStable = asNum(info?.stableCharts ?? info?.stableCount ?? info?.count_2)
+  const totalUnstable = asNum(info?.unstableCharts ?? info?.unstableCount ?? info?.count_1)
+  const byModeStable = info?.stableChartsByMode as Record<string, number> | undefined
+  const byModeUnstable = info?.unstableChartsByMode as Record<string, number> | undefined
+  if (!byModeStable && !byModeUnstable) return { stable: totalStable, unstable: totalUnstable }
+  if (mode === undefined) return { stable: totalStable, unstable: totalUnstable }
+  const key = String(mode)
+  return { stable: asNum(byModeStable?.[key]), unstable: asNum(byModeUnstable?.[key]) }
+}
+
 export const isRedName = (info: Record<string, unknown>): boolean => {
   if (info.red_name ?? info.redName) return true
   const active = Number(info.active ?? info.active_type ?? 0)

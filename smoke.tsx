@@ -40,6 +40,9 @@ const ROUTES = [
   '/talk/group', '/talk/group/1', '/talk/topic/1', '/accounts/config',
 ]
 
+// 产品屏蔽的页面：仍要能渲染（废弃页），但不能再出现「分类目录」入口。
+const BLOCKED_ROUTES = new Set(['/page/cate/1', '/page/all/cate'])
+
 async function main() {
   const React = await import('react')
   const { renderToStaticMarkup } = await import('react-dom/server')
@@ -56,6 +59,7 @@ async function main() {
       )
       const pureRedirect = route.startsWith('/visit/')
       if (!pureRedirect && (!html || html.length < 40)) throw new Error('empty render output')
+      if (BLOCKED_ROUTES.has(route) && html.includes('分类目录')) throw new Error('blocked route is exposed again')
       console.log('OK  ', route, html.length)
     } catch (e) {
       failed++
