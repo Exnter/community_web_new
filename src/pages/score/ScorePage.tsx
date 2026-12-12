@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useLocation } from 'react-router-dom'
 import { PageShell } from '../../components/PageShell'
 import { Link, useRouter } from '../../context/RouterContext'
@@ -12,9 +12,11 @@ import Error404 from '../errors/Error404'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import AvatarImage from '../../components/AvatarImage'
 import ModeIcon from '../../components/ModeIcon'
+import FloatingPageRail from '../../components/FloatingPageRail'
+import LoadMoreButton from '../../components/LoadMoreButton'
 import { RankBoardSkeletonRows } from '../../components/Skeletons'
 import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
-import { useLoad } from '../../lib/useLoad'
+import { useAdaptiveInfiniteScroll, type AdaptiveLoadPlan } from '../../hooks/useAdaptiveInfiniteScroll'
 import { fetchScorePage, operateScore } from '../../network/pageContent'
 import { avatarUidUrl, avatarUrl, coverUrl, modeLabel } from '../../utils/formatters'
 import { asString as s, num as n, asArray, floatFormat } from '../../utils/data'
@@ -23,17 +25,21 @@ import type { WebResp } from '../../network/pageBase'
 import { vt } from '../../utils/v3Text'
 import { ct } from '../../utils/clarityText'
 import { parsePositiveIntId } from '../../utils/security'
+import { handleInteractiveRowClick } from '../../utils/rowClick'
 import { formatGradePill, normalizeJudgeLevel, resolveMGrade } from '../../utils/scoreGrade'
 import { scoreOperationErrorKey, SCORE_OP_FALLBACK_KEY } from './scoreMessages'
 
-type ScoreData = {
+type ScoreMeta = {
   chart: Rec
-  list: Rec[]
   backId: string
   isAdmin: boolean
   total: number
 }
-const FALLBACK: ScoreData = { chart: {}, list: [], backId: '', isAdmin: false, total: 1 }
+type LoadedScorePage = {
+  page: number
+  items: Rec[]
+}
+const EMPTY_META: ScoreMeta = { chart: {}, backId: '', isAdmin: false, total: 1 }
 
 const parseOptionalNum = (v: unknown): number | undefined => {
   if (v === undefined || v === null || v === '') return undefined
@@ -41,57 +47,313 @@ const parseOptionalNum = (v: unknown): number | undefined => {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const parseScoreResponse = (res: Rec) => {
+  const d: Rec =
+    res?.data && !Array.isArray(res.data) && typeof res.data === 'object'
+      ? (res.data as Rec)
+      : {}
+  const list = asArray<Rec>(d.data ?? d.list ?? d.items ?? res.data ?? res.list ?? res)
+  // 上游 Phase 1 已内联 banner（未设为空串），预置后榜单不再逐条点查 /player/info
+  seedPlayerBanners(list)
+  return {
+    list,
+    meta: {
+      chart: (d.chart ?? res.chart ?? {}) as Rec,
+      backId: s(d.back_id ?? res.back_id),
+      isAdmin: Boolean(d.isAdmin ?? res.isAdmin),
+      total: Math.max(1, n(d.total ?? res.total, 1)),
+    } as ScoreMeta,
+  }
+}
+
 export default function ScorePage() {
   const { lang, t } = useI18n()
   const { isLoggedIn, uid: sessionUid } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
-  const { replace } = useRouter()
+  const { navigate, replace } = useRouter()
   const { pathname, search } = useLocation()
   const m = pathname.match(/^\/score\/(\d+)\/?$/)
   const chartId = parsePositiveIntId(m?.[1]) ?? 0
   // 这里的分段是判定模式：常规（iOS/Android, pro=0）与 Pro（Windows & Mac, pro=1），默认常规。
   // /api/score/chart 仍按 from 过滤平台：常规=2、Pro=0。
-  const qPro = new URLSearchParams(search).get('pro')
+  const sp = new URLSearchParams(search)
+  const qPro = sp.get('pro')
   const normalizedPro: 0 | 1 = qPro === '1' ? 1 : 0
   const from = normalizedPro === 1 ? 0 : 2
+  const initialPageParam = Math.max(1, n(sp.get('page'), 1))
 
-  const [page, setPage] = useState(1)
-  const pageSizeRef = useRef<number>(20)
+  const [meta, setMeta] = useState<ScoreMeta>(EMPTY_META)
+  const [pages, setPages] = useState<LoadedScorePage[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadingPrev, setLoadingPrev] = useState(false)
+  const [loadMoreError, setLoadMoreError] = useState(false)
+  const [visiblePage, setVisiblePage] = useState(initialPageParam)
+  const [resetNonce, setResetNonce] = useState(0)
 
-  useEffect(() => {
-    setPage(1)
-  }, [chartId, normalizedPro])
+  const pageSizeRef = useRef<number>(25)
+  const reqTokenRef = useRef(0)
+  const inFlightMoreRef = useRef(false)
+  const pagesRef = useRef<LoadedScorePage[]>([])
+  const totalRef = useRef<number>(1)
+  const boardBodyRef = useRef<HTMLDivElement | null>(null)
 
-  const { data, loading, reload } = useLoad<ScoreData>(
-    async () => {
-      if (chartId <= 0) return FALLBACK
-      const res = (await fetchScorePage(chartId, page, from)) as Rec
-      const d: Rec =
-        res?.data && !Array.isArray(res.data) && typeof res.data === 'object'
-          ? (res.data as Rec)
-          : {}
-      const list = asArray<Rec>(d.data ?? d.list ?? d.items ?? res.data ?? res.list ?? res)
-      // 上游 Phase 1 已内联 banner（未设为空串），预置后榜单不再逐条点查 /player/info
-      seedPlayerBanners(list)
-      if (page === 1 && list.length > 0) {
-        pageSizeRef.current = list.length
+  pagesRef.current = pages
+  totalRef.current = meta.total
+
+  const loadFromPage = useCallback(
+    async (targetPage: number, opts?: { scrollTop?: boolean }) => {
+      const safePage = Math.max(1, Math.trunc(targetPage))
+      const token = ++reqTokenRef.current
+      inFlightMoreRef.current = false
+      setLoading(true)
+      setLoadingMore(false)
+      setLoadingPrev(false)
+      setLoadMoreError(false)
+      setVisiblePage(safePage)
+
+      if (opts?.scrollTop && typeof window !== 'undefined') {
+        window.scrollTo({
+          top: 0,
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        })
       }
-      return {
-        chart: (d.chart ?? res.chart ?? {}) as Rec,
-        list,
-        backId: s(d.back_id ?? res.back_id),
-        isAdmin: Boolean(d.isAdmin ?? res.isAdmin),
-        total: Math.max(1, n(d.total ?? res.total, 1)),
+
+      if (chartId <= 0) {
+        setMeta(EMPTY_META)
+        setPages([])
+        setLoading(false)
+        return
+      }
+
+      try {
+        const res = (await fetchScorePage(chartId, safePage, from)) as Rec
+        if (token !== reqTokenRef.current) return
+        const parsed = parseScoreResponse(res)
+        if (safePage === 1 && parsed.list.length > 0) {
+          pageSizeRef.current = parsed.list.length
+        }
+        setMeta(parsed.meta)
+        setPages([{ page: safePage, items: parsed.list }])
+        setVisiblePage(Math.min(safePage, parsed.meta.total))
+        setResetNonce((v) => v + 1)
+      } catch {
+        if (token !== reqTokenRef.current) return
+        setPages([])
+      } finally {
+        if (token === reqTokenRef.current) {
+          setLoading(false)
+        }
       }
     },
-    [chartId, page, from],
-    FALLBACK,
+    [chartId, from],
   )
 
-  const chart = data.chart
+  useEffect(() => {
+    void loadFromPage(initialPageParam)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartId, from])
+
+  const loadMorePages = useCallback(
+    async (plan?: AdaptiveLoadPlan) => {
+      if (chartId <= 0 || inFlightMoreRef.current) return
+      const currentPages = pagesRef.current
+      if (currentPages.length === 0) return
+      const lastPage = currentPages[currentPages.length - 1].page
+      if (lastPage >= totalRef.current) return
+
+      const token = reqTokenRef.current
+      const pagesToFetch = Math.max(1, Math.min(plan?.pages ?? 1, 2))
+      inFlightMoreRef.current = true
+      setLoadingMore(true)
+      setLoadMoreError(false)
+
+      try {
+        let cursor = lastPage
+        let latestTotal = totalRef.current
+        const appended: LoadedScorePage[] = []
+
+        for (let step = 0; step < pagesToFetch; step += 1) {
+          const nextPage = cursor + 1
+          if (nextPage > latestTotal) break
+          const res = (await fetchScorePage(chartId, nextPage, from)) as Rec
+          if (token !== reqTokenRef.current) return
+          const parsed = parseScoreResponse(res)
+          latestTotal = parsed.meta.total
+          totalRef.current = latestTotal
+          setMeta((prev) => ({
+            ...prev,
+            total: parsed.meta.total,
+            isAdmin: prev.isAdmin || parsed.meta.isAdmin,
+            backId: prev.backId || parsed.meta.backId,
+          }))
+          if (parsed.list.length === 0) break
+          appended.push({ page: nextPage, items: parsed.list })
+          cursor = nextPage
+        }
+
+        if (token !== reqTokenRef.current) return
+        if (appended.length > 0) {
+          setPages((prev) => {
+            const seen = new Set(prev.map((p) => p.page))
+            const fresh = appended.filter((p) => !seen.has(p.page))
+            return fresh.length > 0 ? [...prev, ...fresh] : prev
+          })
+        }
+      } catch {
+        if (token !== reqTokenRef.current) return
+        setLoadMoreError(true)
+      } finally {
+        if (token === reqTokenRef.current) {
+          inFlightMoreRef.current = false
+          setLoadingMore(false)
+        }
+      }
+    },
+    [chartId, from],
+  )
+
+  const handleLoadPrevPage = useCallback(async () => {
+    const currentPages = pagesRef.current
+    if (chartId <= 0 || loadingPrev || currentPages.length === 0) return
+    const firstPage = currentPages[0].page
+    if (firstPage <= 1) return
+
+    const token = reqTokenRef.current
+    const prevPage = firstPage - 1
+    setLoadingPrev(true)
+    try {
+      const res = (await fetchScorePage(chartId, prevPage, from)) as Rec
+      if (token !== reqTokenRef.current) return
+      const parsed = parseScoreResponse(res)
+      if (prevPage === 1 && parsed.list.length > 0) {
+        pageSizeRef.current = parsed.list.length
+      }
+      setMeta((prev) => ({ ...prev, total: parsed.meta.total }))
+      setPages((prev) =>
+        prev.some((p) => p.page === prevPage)
+          ? prev
+          : [{ page: prevPage, items: parsed.list }, ...prev],
+      )
+      setVisiblePage(prevPage)
+    } catch {
+      toast(t(SCORE_OP_FALLBACK_KEY), 'error')
+    } finally {
+      if (token === reqTokenRef.current) setLoadingPrev(false)
+    }
+  }, [chartId, from, loadingPrev, t, toast])
+
+  const handleJumpToPage = useCallback(
+    (targetPage: number) => {
+      const clamped = Math.max(1, Math.min(totalRef.current, Math.trunc(targetPage)))
+      const loaded = pagesRef.current
+      if (loaded.length === 1 && loaded[0].page === clamped) {
+        if (typeof window !== 'undefined') {
+          window.scrollTo({
+            top: 0,
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          })
+        }
+        return
+      }
+      if (loaded.some((p) => p.page === clamped) && boardBodyRef.current) {
+        const marker = boardBodyRef.current.querySelector<HTMLElement>(
+          `[data-score-page="${clamped}"]`,
+        )
+        if (marker) {
+          const top = Math.max(0, marker.getBoundingClientRect().top + window.scrollY - 96)
+          window.scrollTo({
+            top,
+            behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          })
+          setVisiblePage(clamped)
+          return
+        }
+      }
+      void loadFromPage(clamped, { scrollTop: true })
+    },
+    [loadFromPage],
+  )
+
+  const startPage = pages.length > 0 ? pages[0].page : 1
+  const lastLoadedPage = pages.length > 0 ? pages[pages.length - 1].page : 0
+  const hasMore = pages.length > 0 && lastLoadedPage < meta.total
+
+  const { sentinelRef } = useAdaptiveInfiniteScroll({
+    hasMore,
+    loading: loading || loadingMore,
+    paused: loadMoreError,
+    baseBatchSize: pageSizeRef.current,
+    maxPages: 2,
+    resetKey: `${chartId}|${from}|${resetNonce}`,
+    onLoadMore: (plan) => {
+      void loadMorePages(plan)
+    },
+  })
+
+  // Track which loaded page chunk is currently in view so the right-side page pill stays live
+  useEffect(() => {
+    if (typeof window === 'undefined' || pages.length === 0) return
+    let rafId = 0
+
+    const syncVisiblePage = () => {
+      rafId = 0
+      const body = boardBodyRef.current
+      if (!body) return
+      const markers = body.querySelectorAll<HTMLElement>('[data-score-page]')
+      if (markers.length === 0) return
+      const threshold = Math.max(180, window.innerHeight * 0.36)
+      let active = Number(markers[0].dataset.scorePage) || startPage
+      for (let i = 0; i < markers.length; i += 1) {
+        const rect = markers[i].getBoundingClientRect()
+        if (rect.top <= threshold) {
+          active = Number(markers[i].dataset.scorePage) || active
+        } else {
+          break
+        }
+      }
+      setVisiblePage((prev) => (prev === active ? prev : active))
+    }
+
+    const onScroll = () => {
+      if (rafId) return
+      rafId = window.requestAnimationFrame(syncVisiblePage)
+    }
+
+    syncVisiblePage()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll, { passive: true })
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [pages, startPage])
+
+  const chart = meta.chart
   const song: Rec = (chart.song ?? {}) as Rec
-  const chartHref = `/chart/${data.backId || chartId}`
+  const chartHref = `/chart/${meta.backId || chartId}`
+  const pageSize = Math.max(1, pageSizeRef.current)
+
+  const flatRows = useMemo(
+    () =>
+      pages.flatMap((chunk) =>
+        chunk.items.map((item, idx) => ({
+          pageNum: chunk.page,
+          isPageStart: idx === 0,
+          item,
+          rankNo: parseOptionalNum(item.ranking) ?? (chunk.page - 1) * pageSize + idx + 1,
+          idxInPage: idx,
+        })),
+      ),
+    [pages, pageSize],
+  )
 
   useEffect(() => {
     document.title = `${s(song.title) || t('Ranking')} · Malody V`
@@ -117,20 +379,23 @@ export default function ScorePage() {
   )
 
   const top3Uids = useMemo(() => {
-    if (page !== 1) return []
-    return data.list
+    return flatRows
+      .filter((entry) => entry.rankNo <= 3)
       .slice(0, 3)
-      .map((item) => {
+      .map(({ item }) => {
         const u: Rec = (item.user ?? item) as Rec
         return n(item.user_id ?? item.uid ?? u.id, 0)
       })
       .filter((uid) => uid > 0)
-  }, [data.list, page])
+  }, [flatRows])
 
   const {
     handleRowPointerEnter,
     handleRowPointerLeave,
+    handleNamePointerEnter,
+    handleNamePointerLeave,
     getRowBannerState,
+    getPlayerNameColor,
     markBannerLoaded,
     markBannerFailed,
   } = usePlayerBanners(top3Uids, 220)
@@ -143,7 +408,7 @@ export default function ScorePage() {
   }
 
   const clearAll = async () => {
-    if (!data.isAdmin || chartId <= 0) return
+    if (!meta.isAdmin || chartId <= 0) return
     const ok = await confirm({
       title: t('Clear All Records'),
       message: 'Clear all scores on this chart? This cannot be undone.',
@@ -155,7 +420,7 @@ export default function ScorePage() {
       const res = await operateScore({ chart_id: chartId, type: 'clear' })
       if (notifyScoreError(res)) return
       toast('Cleared', 'success')
-      reload()
+      void loadFromPage(1)
     } catch {
       toast(t(SCORE_OP_FALLBACK_KEY), 'error')
     }
@@ -174,13 +439,11 @@ export default function ScorePage() {
       const res = await operateScore({ chart_id: chartId, from, type: 'delmy' })
       if (notifyScoreError(res)) return
       toast(vt(lang, 'chart.action.deleteScoreOk'), 'success')
-      reload()
+      void loadFromPage(startPage)
     } catch {
       toast(t(SCORE_OP_FALLBACK_KEY), 'error')
     }
   }
-
-  const pageSize = Math.max(1, pageSizeRef.current)
 
   if (chartId <= 0) return <Error404 />
 
@@ -198,7 +461,7 @@ export default function ScorePage() {
                 {vt(lang, 'chart.action.deleteMyScore')}
               </button>
             )}
-            {data.isAdmin && (
+            {meta.isAdmin && (
               <button type="button" className="btn-danger-soft" onClick={() => void clearAll()}>
                 {t('Clear All Records')}
               </button>
@@ -242,8 +505,8 @@ export default function ScorePage() {
             className="chip"
             aria-pressed={normalizedPro === 0}
             onClick={() => {
-              setPage(1)
-              replace(`/score/${chartId}`)
+              if (normalizedPro === 0) void loadFromPage(1, { scrollTop: true })
+              else replace(`/score/${chartId}`)
             }}
           >
             {ct(lang, 'chart.ranking.default')}
@@ -253,8 +516,8 @@ export default function ScorePage() {
             className="chip"
             aria-pressed={normalizedPro === 1}
             onClick={() => {
-              setPage(1)
-              replace(`/score/${chartId}?pro=1`)
+              if (normalizedPro === 1) void loadFromPage(1, { scrollTop: true })
+              else replace(`/score/${chartId}?pro=1`)
             }}
           >
             {ct(lang, 'chart.ranking.pro')}
@@ -263,6 +526,28 @@ export default function ScorePage() {
       </section>
 
       <section className="section-block">
+        {!loading && startPage > 1 && (
+          <div className="score-prev-bar">
+            <button
+              type="button"
+              className="btn-white btn-sm"
+              disabled={loadingPrev}
+              onClick={() => void handleLoadPrevPage()}
+            >
+              {loadingPrev && <span className="loading-spinner" aria-hidden="true" />}
+              ↑ {ct(lang, 'score.pageJump.loadPrev').replace('{{page}}', String(startPage - 1))}
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={loadingPrev}
+              onClick={() => void loadFromPage(1, { scrollTop: true })}
+            >
+              {ct(lang, 'score.pageJump.backFirst')}
+            </button>
+          </div>
+        )}
+
         <div className="table-scroll">
           <div
             className="rank-board rank-board-chart"
@@ -281,17 +566,16 @@ export default function ScorePage() {
               <div className="rank-head-col is-num" role="columnheader">{t('chart.ranking.time')}</div>
             </div>
 
-            <div className="rank-board-body" role="rowgroup">
+            <div ref={boardBodyRef} className="rank-board-body" role="rowgroup">
               {loading ? (
                 <RankBoardSkeletonRows rows={8} cols={8} />
-              ) : data.list.length === 0 ? (
+              ) : flatRows.length === 0 ? (
                 <div className="rank-board-empty">{t('No Score Currently')}</div>
               ) : (
-                data.list.map((item: Rec, idx: number) => {
+                flatRows.map(({ pageNum, isPageStart, item, rankNo, idxInPage }) => {
                   const u: Rec = (item.user ?? item) as Rec
                   const uid = n(item.user_id ?? item.uid ?? u.id, 0)
                   const name = s(u.username ?? item.username) || `UID ${uid}`
-                  const rankNo = parseOptionalNum(item.ranking) ?? (page - 1) * pageSize + idx + 1
                   const isTop3 = rankNo <= 3
                   const isMe = Boolean(sessionUid && uid > 0 && uid === sessionUid)
 
@@ -344,12 +628,14 @@ export default function ScorePage() {
 
                   return (
                     <div
-                      key={`${uid}-${rankNo}-${idx}`}
+                      key={`${pageNum}-${uid}-${rankNo}-${idxInPage}`}
                       role="row"
                       data-rank={rankNo}
                       data-uid={uid || undefined}
+                      data-score-page={isPageStart ? pageNum : undefined}
                       className={[
                         'rank-row',
+                        uid > 0 ? 'is-clickable' : '',
                         isTop3 ? 'is-top3' : '',
                         isMe ? 'is-me' : '',
                         banner.visible ? 'has-banner' : '',
@@ -362,7 +648,18 @@ export default function ScorePage() {
                       onPointerLeave={() => {
                         if (uid > 0) handleRowPointerLeave(uid)
                       }}
+                      onClick={(ev) => {
+                        if (uid > 0) handleInteractiveRowClick(ev, `/player/${uid}`, navigate)
+                      }}
                     >
+                      {uid > 0 && (
+                        <Link
+                          href={`/player/${uid}`}
+                          className="rank-row-hitarea"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                        />
+                      )}
                       {banner.url && (
                         <div
                           className={`rank-row-banner${banner.visible ? ' is-visible' : ''}`}
@@ -378,7 +675,7 @@ export default function ScorePage() {
                         </div>
                       )}
 
-                      <div className="rank-cell-col" role="cell">
+                      <div className="rank-cell-col" data-col="rank" role="cell">
                         <span
                           className={`rank-circle${rankNo === 1 ? ' is-top' : ''}${isTop3 ? ' is-podium' : ''}`}
                         >
@@ -386,7 +683,7 @@ export default function ScorePage() {
                         </span>
                       </div>
 
-                      <div className="rank-cell-col" role="cell">
+                      <div className="rank-cell-col" data-col="player" role="cell">
                         <div className="table-player-cell">
                           <AvatarImage
                             src={avatarSrc}
@@ -396,14 +693,24 @@ export default function ScorePage() {
                             width={isTop3 ? 52 : 28}
                             height={isTop3 ? 52 : 28}
                           />
-                          {uid > 0 ? (
-                            <Link
-                              href={`/player/${uid}`}
-                              className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}
-                            >
-                              {name}
-                            </Link>
-                          ) : (
+                          {uid > 0 ? (() => {
+                            const nameColor = getPlayerNameColor(uid)
+                            return (
+                              <Link
+                                href={`/player/${uid}`}
+                                className={`rank-player-name${isTop3 ? ' is-top3' : ''}${nameColor ? ' is-colored-name' : ''}`}
+                                style={
+                                  nameColor
+                                    ? ({ '--player-name-color': nameColor } as CSSProperties)
+                                    : undefined
+                                }
+                                onPointerEnter={(ev) => handleNamePointerEnter(uid, ev.pointerType)}
+                                onPointerLeave={() => handleNamePointerLeave(uid)}
+                              >
+                                {name}
+                              </Link>
+                            )
+                          })() : (
                             <span className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}>
                               {name}
                             </span>
@@ -411,11 +718,11 @@ export default function ScorePage() {
                         </div>
                       </div>
 
-                      <div className="rank-cell-col is-num rank-mod-cell" role="cell">
+                      <div className="rank-cell-col is-num rank-mod-cell" data-col="mod" role="cell">
                         {modKeys.length > 0 && <ModIcons value={modVal} size={24} />}
                       </div>
 
-                      <div className="rank-cell-col is-num" role="cell">
+                      <div className="rank-cell-col is-num" data-col="grade" role="cell">
                         <div className="grade-cell" tabIndex={hasTooltip ? 0 : undefined}>
                           {validJudge !== undefined && (
                             <span className={`judge-dot is-j${validJudge}`} />
@@ -445,15 +752,15 @@ export default function ScorePage() {
                         </div>
                       </div>
 
-                      <div className="rank-cell-col is-num table-score-val" role="cell">
+                      <div className="rank-cell-col is-num table-score-val" data-col="score" role="cell">
                         {scoreNum !== undefined ? scoreNum.toLocaleString() : '—'}
                       </div>
 
-                      <div className="rank-cell-col is-num" role="cell">
+                      <div className="rank-cell-col is-num" data-col="acc" role="cell">
                         {accNum !== undefined ? `${floatFormat(accNum, 2)}%` : '—'}
                       </div>
 
-                      <div className="rank-cell-col is-num table-combo-cell" role="cell">
+                      <div className="rank-cell-col is-num table-combo-cell" data-col="combo" role="cell">
                         <span style={{ fontWeight: isFc ? 700 : 400 }}>
                           {comboNum !== undefined ? comboNum.toLocaleString() : 0}x
                         </span>
@@ -466,6 +773,7 @@ export default function ScorePage() {
 
                       <div
                         className="rank-cell-col is-num table-time-cell"
+                        data-col="time"
                         role="cell"
                         title={timeTitle}
                       >
@@ -479,30 +787,34 @@ export default function ScorePage() {
           </div>
         </div>
 
-        {data.total > 1 && !loading && (
-          <div className="v3-pager">
-            <button
-              type="button"
-              className="btn-white btn-sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              {vt(lang, 'talk.inbox.prev')}
-            </button>
-            <span className="v3-pager-info num">
-              {page} / {data.total}
-            </span>
-            <button
-              type="button"
-              className="btn-white btn-sm"
-              disabled={page >= data.total}
-              onClick={() => setPage((p) => Math.min(data.total, p + 1))}
-            >
-              {vt(lang, 'talk.inbox.next')}
-            </button>
+        {!loading && flatRows.length > 0 && (hasMore || loadingMore) && (
+          <div ref={sentinelRef} className="auto-load-sentinel" aria-live="polite">
+            {loadingMore ? (
+              <div className="auto-load-indicator">
+                <span className="loading-spinner" aria-hidden="true" />
+                <span>{t('rank.table.loading')}</span>
+              </div>
+            ) : loadMoreError && hasMore ? (
+              <LoadMoreButton
+                label={t('rank.table.loadMore')}
+                loadingLabel={t('rank.table.loading')}
+                loading={false}
+                onClick={() => {
+                  setLoadMoreError(false)
+                  void loadMorePages()
+                }}
+              />
+            ) : null}
           </div>
         )}
       </section>
+
+      <FloatingPageRail
+        currentPage={visiblePage}
+        totalPages={meta.total}
+        loading={loading}
+        onJumpToPage={handleJumpToPage}
+      />
     </PageShell>
   )
 }

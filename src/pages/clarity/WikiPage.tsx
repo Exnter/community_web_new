@@ -2,45 +2,110 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   deleteWikiPage,
   fetchWiki,
-  fetchWikiTemplate,
-  fetchWikiTemplateBatch,
   getSession,
   isAbortError,
   lockWikiPage,
   saveWiki,
   toggleWikiNews,
   updateWikiTitle,
-  type WikiTemplateQuery,
+  type RespWikiTemplate,
 } from '../../network/api'
+import { submitVote } from '../../network/pageAccount'
+import { fetchWikiLang } from '../../network/pageWeb'
 import { useI18n, type Locale } from '../../i18n'
 import { Link, useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
+import WikiContent, {
+  extractFeishuWikiUrl,
+  hydrateWikiTemplateList,
+} from '../../components/WikiContent'
 import { useAuth } from '../../context/AuthContext'
 import { useDialog } from '../../context/DialogContext'
 import { useToast } from '../../context/ToastContext'
-import { bindHiddenToggles, renderWiki, type WikiTemplate } from '../../utils/wiki'
-import { applyTemplateHtml, renderTemplateHtml } from '../../utils/wikiTemplates'
+import {
+  bindHiddenToggles,
+  looksLikeLegacyHtml,
+  renderWiki,
+  type WikiLang,
+  type WikiTemplate,
+} from '../../utils/wiki'
 import { avatarFallbackUrl } from '../../utils/formatters'
 import { parsePositiveIntId, sanitizeHref, sanitizeHtml } from '../../utils/security'
-import { FEATURES } from '../../config/features'
-import { getOrgParam } from '../../utils/locale'
 import { isEditor, isOrgMember } from '../../utils/auth'
 import { ct } from '../../utils/clarityText'
 import { vt } from '../../utils/v3Text'
+import { useFeatureFlag } from '../../config/features'
 
-type DbLang = 1 | 2 | 4
+type DbLang = 1 | 2 | 3 | 4 | 5
+
+const ALL_DB_LANGS: Array<{ db: DbLang; code: WikiLang; label: string }> = [
+  { db: 1, code: 'en', label: 'EN' },
+  { db: 2, code: 'sc', label: '简中' },
+  { db: 3, code: 'tc', label: '繁中' },
+  { db: 4, code: 'jp', label: '日本語' },
+  { db: 5, code: 'kr', label: '한국어' },
+]
+
+const WIKI_LANG_CACHE_TTL_MS = 5 * 60_000
+const wikiLangCache = new Map<string, { langs: DbLang[]; at: number }>()
+const wikiLangInflight = new Map<string, Promise<DbLang[]>>()
+
+const probeAvailableWikiLangs = (wikiKey: string): Promise<DbLang[]> => {
+  const cached = wikiLangCache.get(wikiKey)
+  if (cached && Date.now() - cached.at < WIKI_LANG_CACHE_TTL_MS) {
+    return Promise.resolve(cached.langs)
+  }
+  const existing = wikiLangInflight.get(wikiKey)
+  if (existing) return existing
+
+  const task = Promise.all(
+    ALL_DB_LANGS.map(async ({ db, code }) => {
+      try {
+        const resp = (await fetchWikiLang(wikiKey, code, true)) as {
+          data?: unknown
+          strict?: boolean
+        } | null
+        const text = typeof resp?.data === 'string' ? resp.data : ''
+        const strict = resp?.strict === true
+        return { db, code, text, strict }
+      } catch {
+        return { db, code, text: '', strict: true }
+      }
+    })
+  )
+    .then((entries) => {
+      const enText = entries.find((e) => e.code === 'en')?.text ?? ''
+      const configured = entries
+        .filter((e) => {
+          if (e.text.trim() === '') return false
+          if (e.strict || e.code === 'en') return true
+          return e.text !== enText
+        })
+        .map((e) => e.db)
+      wikiLangCache.set(wikiKey, { langs: configured, at: Date.now() })
+      return configured
+    })
+    .finally(() => {
+      wikiLangInflight.delete(wikiKey)
+    })
+
+  wikiLangInflight.set(wikiKey, task)
+  return task
+}
 
 const LOCALE_TO_DB_LANG: Record<Locale, DbLang> = {
   en: 1,
   'zh-hans': 2,
-  'zh-hant': 2,
+  'zh-hant': 3,
   ja: 4,
 }
 
 const DB_LANG_TO_API: Record<DbLang, number> = {
   1: 0,
   2: 1,
+  3: 2,
   4: 3,
+  5: 4,
 }
 
 const DB_LANG_BY_CODE: Record<string, DbLang> = {
@@ -48,8 +113,15 @@ const DB_LANG_BY_CODE: Record<string, DbLang> = {
   sc: 2,
   zh: 2,
   'zh-cn': 2,
+  'zh-hans': 2,
+  tc: 3,
+  'zh-tw': 3,
+  'zh-hk': 3,
+  'zh-hant': 3,
   jp: 4,
   ja: 4,
+  kr: 5,
+  ko: 5,
 }
 
 const parseDbLang = (raw: string | null): DbLang | undefined => {
@@ -57,10 +129,8 @@ const parseDbLang = (raw: string | null): DbLang | undefined => {
   const lower = raw.trim().toLowerCase()
   if (DB_LANG_BY_CODE[lower]) return DB_LANG_BY_CODE[lower]
   const n = Number(lower)
-  if (n === 1 || n === 2 || n === 4) return n
-  if (Number.isInteger(n) && n >= 0 && n <= 2) {
-    return ([1, 2, 4] as DbLang[])[n]
-  }
+  if (n === 1 || n === 2 || n === 3 || n === 4 || n === 5) return n
+  if (n === 0) return 1
   return undefined
 }
 
@@ -102,6 +172,7 @@ export function WikiPage() {
     [location.pathname, location.search]
   )
 
+  const showWikiCategories = useFeatureFlag('wikiCategories')
   const isSkinKey = Boolean(params.prefix?.startsWith('skin_'))
   const context = params.cid
     ? 'chart'
@@ -115,6 +186,12 @@ export function WikiPage() {
   const hasTarget = Boolean(
     params.pid || params.sid || params.cid || params.touid || params.prefix
   )
+  const wikiKey = useMemo(() => {
+    if (params.cid) return `chart_${params.cid}`
+    if (params.sid) return `song_${params.sid}`
+    if (params.pid) return `wiki_${params.pid}`
+    return ''
+  }, [params.cid, params.sid, params.pid])
   const canManageWiki = useMemo(
     () => isLoggedIn && context === 'page' && Boolean(params.pid) && isOrgMember(groups),
     [isLoggedIn, context, groups, params.pid]
@@ -127,6 +204,11 @@ export function WikiPage() {
   const [langValue, setLangValue] = useState<DbLang>(
     () => params.lang ?? LOCALE_TO_DB_LANG[lang] ?? 1
   )
+  const [availableLangs, setAvailableLangs] = useState<DbLang[] | null>(() => {
+    if (!wikiKey) return []
+    const hit = wikiLangCache.get(wikiKey)
+    return hit && Date.now() - hit.at < WIKI_LANG_CACHE_TTL_MS ? hit.langs : null
+  })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
@@ -136,8 +218,9 @@ export function WikiPage() {
     [isLoggedIn, locked, canManageWiki, groups]
   )
   const [baseHtml, setBaseHtml] = useState('')
+  const [feishuUrl, setFeishuUrl] = useState<string | null>(null)
   const [templates, setTemplates] = useState<WikiTemplate[]>([])
-  const [wikiHtml, setWikiHtml] = useState('')
+  const [templateResps, setTemplateResps] = useState<Array<RespWikiTemplate | null> | undefined>()
   const [draft, setDraft] = useState('')
   const [editMode, setEditMode] = useState(false)
 
@@ -152,13 +235,50 @@ export function WikiPage() {
   const contentRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (params.lang) setLangValue(params.lang)
+    if (params.lang) {
+      setLangValue(params.lang)
+    } else {
+      setLangValue(LOCALE_TO_DB_LANG[lang] ?? 1)
+    }
     setEditMode(false)
     setSaveError('')
     setSaveSuccess('')
     setManageError('')
     setManageSuccess('')
-  }, [params])
+  }, [params, lang])
+
+  useEffect(() => {
+    if (!wikiKey) {
+      setAvailableLangs([])
+      return
+    }
+    const cached = wikiLangCache.get(wikiKey)
+    if (cached && Date.now() - cached.at < WIKI_LANG_CACHE_TTL_MS) {
+      setAvailableLangs(cached.langs)
+      return
+    }
+    let cancelled = false
+    setAvailableLangs(null)
+    void probeAvailableWikiLangs(wikiKey).then((configured) => {
+      if (cancelled) return
+      setAvailableLangs(configured)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [wikiKey])
+
+  useEffect(() => {
+    if (editMode || params.lang || !availableLangs || availableLangs.length === 0) return
+    if (availableLangs.includes(langValue)) return
+    const preferred = LOCALE_TO_DB_LANG[lang] ?? 1
+    const fallback = availableLangs.includes(preferred)
+      ? preferred
+      : availableLangs.includes(1)
+        ? 1
+        : availableLangs[0]
+    setLangValue(fallback)
+  }, [availableLangs, editMode, lang, langValue, params.lang])
 
   const renderOptions = useMemo(
     () => ({
@@ -183,12 +303,18 @@ export function WikiPage() {
   }, [context, params, t])
 
   useEffect(() => {
+    const label = title || fallbackTitle
+    document.title = label ? `${label} · Malody V` : 'Wiki · Malody V'
+  }, [title, fallbackTitle])
+
+  useEffect(() => {
     if (!hasTarget) {
       setError(t('wiki.error.missingId'))
       setTitle(fallbackTitle)
       setBaseHtml('')
+      setFeishuUrl(null)
       setTemplates([])
-      setWikiHtml('')
+      setTemplateResps(undefined)
       setDraft('')
       return
     }
@@ -219,8 +345,9 @@ export function WikiPage() {
           setError(t('common.loginRequired'))
           setLocked(false)
           setBaseHtml('')
+          setFeishuUrl(null)
           setTemplates([])
-          setWikiHtml('')
+          setTemplateResps(undefined)
           setDraft('')
           return
         }
@@ -228,24 +355,34 @@ export function WikiPage() {
         if (resp.code !== 0 || !resp.wiki) {
           setError(t('wiki.error.notFound'))
           setBaseHtml('')
+          setFeishuUrl(null)
           setTemplates([])
-          setWikiHtml('')
+          setTemplateResps(undefined)
           setDraft('')
           return
         }
         setDraft(resp.wiki)
-        if (resp.raw === false) {
+        const feishu = extractFeishuWikiUrl(resp.wiki)
+        if (feishu) {
+          setFeishuUrl(feishu)
+          setBaseHtml('')
+          setTemplates([])
+          setTemplateResps(undefined)
+          return
+        }
+        setFeishuUrl(null)
+        if (resp.raw === false || looksLikeLegacyHtml(resp.wiki)) {
           const clean = sanitizeHtml(resp.wiki)
           setBaseHtml(clean)
           setTemplates([])
-          setWikiHtml(clean)
+          setTemplateResps(undefined)
           return
         }
         const rendered = renderWiki(resp.wiki, renderOptions)
         const cleanHtml = sanitizeHtml(rendered.html)
         setBaseHtml(cleanHtml)
         setTemplates(rendered.templates)
-        if (!rendered.templates.length) setWikiHtml(cleanHtml)
+        setTemplateResps(undefined)
       })
       .catch((err) => {
         if (cancelled || isAbortError(err)) return
@@ -263,100 +400,63 @@ export function WikiPage() {
   }, [fallbackTitle, hasTarget, langValue, params, renderOptions, t])
 
   useEffect(() => {
-    if (!baseHtml) {
-      setWikiHtml('')
-      return
-    }
-    if (editMode || !templates.length) {
-      setWikiHtml(baseHtml)
+    if (!baseHtml || editMode || !templates.length) {
+      setTemplateResps(undefined)
       return
     }
 
     let cancelled = false
-    const controller = new AbortController()
     const hydrate = async () => {
-      const queries: WikiTemplateQuery[] = templates.map((tmpl) => {
-        const tplParams: Record<string, string | number | undefined> = {}
-        Object.entries(tmpl.params).forEach(([k, v]) => {
-          if (k === 'key' || k === '__proto__' || k === 'constructor' || k === 'prototype') return
-          if (k === 'uid') {
-            // uid 是 token 中间件的全局鉴权参数；后端 WikiTemplate 的业务 uid
-            // 走 touid（user/first/grouplist/eventsum），_eventsum 沿用 _uid 兼容口径。
-            if (tmpl.name === '_eventsum') tplParams._uid = v
-            else tplParams.touid = v
-            return
-          }
-          tplParams[k] = v
-        })
-        if (
-          tmpl.name === '_chart' ||
-          tmpl.name === '_activity' ||
-          tmpl.name === '_event'
-        ) {
-          tplParams.org = getOrgParam(lang)
-        }
-        return { name: tmpl.name, ...tplParams }
-      })
-
-      let blocks: string[] | undefined
-      if (queries.length > 1) {
-        try {
-          const batchResp = await fetchWikiTemplateBatch(queries, {
-            priority: 'low',
-            signal: controller.signal,
-          })
-          if (
-            !cancelled &&
-            batchResp.code === 0 &&
-            Array.isArray(batchResp.items) &&
-            batchResp.items.length === templates.length
-          ) {
-            blocks = templates.map((tmpl, idx) =>
-              renderTemplateHtml(t, tmpl, batchResp.items[idx])
-            )
-          }
-        } catch (err) {
-          if (cancelled || isAbortError(err)) return
-        }
-      }
-
-      if (!blocks) {
-        blocks = await Promise.all(
-          templates.map(async (tmpl, idx) => {
-            try {
-              const resp = await fetchWikiTemplate(queries[idx], {
-                priority: 'low',
-                signal: controller.signal,
-              })
-              return renderTemplateHtml(t, tmpl, resp)
-            } catch (err) {
-              if (cancelled || isAbortError(err)) return ''
-              return `<div class="wiki-template-placeholder wiki-template-warning">${t(
-                'wiki.template.error'
-              )}</div>`
-            }
-          })
-        )
-      }
+      const resps = await hydrateWikiTemplateList(templates, lang)
       if (!cancelled) {
-        setWikiHtml(sanitizeHtml(applyTemplateHtml(baseHtml, blocks)))
+        setTemplateResps(resps)
       }
     }
 
-    hydrate()
+    void hydrate()
     return () => {
       cancelled = true
-      controller.abort()
     }
-  }, [baseHtml, editMode, lang, t, templates])
+  }, [baseHtml, editMode, lang, templates])
 
   useEffect(() => {
     const el = contentRef.current
     if (!el) return
     const unbind = bindHiddenToggles(el)
     const onLinkClick = (ev: MouseEvent) => {
-      const anchor = (ev.target as HTMLElement | null)?.closest('a')
-      if (!anchor) return
+      const targetEl = ev.target as HTMLElement | null
+      const voteBtn = targetEl?.closest('.g_tmpl_vote') as HTMLElement | null
+      if (voteBtn && el.contains(voteBtn)) {
+        ev.preventDefault()
+        if (voteBtn.classList.contains('g_tmpl_voted')) return
+        const session = getSession()
+        if (!session || session.uid === 1) {
+          openAuth('signin')
+          return
+        }
+        const eid = voteBtn.dataset.eid ?? ''
+        const choice = voteBtn.dataset.choice ?? ''
+        void (async () => {
+          const ok = await confirm({
+            title: t('wiki.template.vote'),
+            message: t('wiki.template.voteConfirm'),
+            confirmLabel: ct(lang, 'common.confirm'),
+            cancelLabel: ct(lang, 'common.cancel'),
+          })
+          if (!ok) return
+          try {
+            await submitVote({ eid, choice })
+            voteBtn.classList.add('g_tmpl_voted')
+            voteBtn.textContent = t('wiki.template.voted')
+            toast(t('wiki.template.voteSuccess'), 'success')
+          } catch {
+            toast(t('wiki.template.voteFailed'), 'error')
+          }
+        })()
+        return
+      }
+      const anchor = targetEl?.closest('a')
+      if (!anchor || !anchor.closest('.wiki-html-seg')) return
       const href = anchor.getAttribute('href')
       if (!href) return
       const safe = sanitizeHref(href, { allowExternal: false, allowHash: false })
@@ -380,7 +480,7 @@ export function WikiPage() {
       el.removeEventListener('click', onLinkClick)
       el.removeEventListener('error', onImgError, true)
     }
-  }, [wikiHtml, navigate])
+  }, [baseHtml, templateResps, navigate, confirm, lang, openAuth, t, toast])
 
   const previewRendered = useMemo(() => {
     if (!editMode) return null
@@ -424,10 +524,34 @@ export function WikiPage() {
         setSaveError(t('wiki.error.save'))
         return
       }
-      const rendered = renderWiki(draft, renderOptions)
+      const feishu = extractFeishuWikiUrl(draft)
       setError('')
-      setBaseHtml(sanitizeHtml(rendered.html))
-      setTemplates(rendered.templates)
+      if (feishu) {
+        setFeishuUrl(feishu)
+        setBaseHtml('')
+        setTemplates([])
+        setTemplateResps(undefined)
+      } else if (looksLikeLegacyHtml(draft)) {
+        setFeishuUrl(null)
+        setBaseHtml(sanitizeHtml(draft))
+        setTemplates([])
+        setTemplateResps(undefined)
+      } else {
+        const rendered = renderWiki(draft, renderOptions)
+        setFeishuUrl(null)
+        setBaseHtml(sanitizeHtml(rendered.html))
+        setTemplates(rendered.templates)
+        setTemplateResps(undefined)
+      }
+      if (wikiKey) {
+        wikiLangCache.delete(wikiKey)
+        setAvailableLangs((prev) => {
+          const next = new Set(prev ?? [])
+          if (draft.trim()) next.add(langValue)
+          else next.delete(langValue)
+          return ALL_DB_LANGS.map((l) => l.db).filter((db) => next.has(db))
+        })
+      }
       setSaveSuccess(t('wiki.save.success'))
       setEditMode(false)
       toast(t('wiki.save.success'), 'success')
@@ -437,7 +561,7 @@ export function WikiPage() {
     } finally {
       setSaving(false)
     }
-  }, [draft, langValue, openAuth, params, renderOptions, t, toast])
+  }, [draft, langValue, openAuth, params, renderOptions, t, toast, wikiKey])
 
   useEffect(() => {
     performSaveRef.current = performSave
@@ -591,18 +715,44 @@ export function WikiPage() {
             ? `/store/skin/detail/${params.prefix.replace(/^skin_/, '')}`
             : '/'
 
+  const visibleLangs = editMode
+    ? wikiKey
+      ? ALL_DB_LANGS
+      : []
+    : availableLangs && availableLangs.length > 1
+      ? ALL_DB_LANGS.filter((item) => availableLangs.includes(item.db))
+      : []
+
+  const showAdminActions = canManageWiki && !editMode
+  const showEditBarActions = canEditCurrentWiki && editMode
+  const showCrumbEdit = canEditCurrentWiki && !editMode
+  const showHeadBar = visibleLangs.length > 0 || showAdminActions || showEditBarActions
+
   return (
     <>
       <section className="page-head">
         <div className="detail-crumb-row">
           <BackLink fallback={backHref} fallbackLabel={ct(lang, 'common.back')} />
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="wiki-crumb-actions">
+            {showCrumbEdit && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setSaveError('')
+                  setSaveSuccess('')
+                  setEditMode(true)
+                }}
+              >
+                {t('wiki.edit')}
+              </button>
+            )}
             {params.pid && (
               <Link href={`/page/change?pid=${params.pid}`} className="btn-ghost">
                 {vt(lang, 'wiki.action.history')}
               </Link>
             )}
-            {FEATURES.wikiCategories && (
+            {showWikiCategories && (
               <Link href="/page/all/cate" className="btn-ghost">
                 {vt(lang, 'nav.cate')}
               </Link>
@@ -621,103 +771,95 @@ export function WikiPage() {
           </div>
         </div>
 
-        <div className="page-head-row">
-          <div style={{ minInlineSize: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <h1>{title || fallbackTitle}</h1>
-              {locked && <span className="pill-tag is-ink">{t('wiki.locked')}</span>}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {(
-              [
-                [1, 'EN'],
-                [2, '中文'],
-                [4, '日本語'],
-              ] as Array<[DbLang, string]>
-            ).map(([code, label]) => (
-              <button
-                key={code}
-                type="button"
-                className="chip"
-                aria-pressed={langValue === code}
-                onClick={() => setLangValue(code)}
-              >
-                {label}
-              </button>
-            ))}
-
-            {canEditCurrentWiki &&
-              (!editMode ? (
-                <button
-                  type="button"
-                  className="btn-ink btn-sm"
-                  onClick={() => {
-                    setSaveError('')
-                    setSaveSuccess('')
-                    setEditMode(true)
-                  }}
-                >
-                  {t('wiki.edit')}
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="btn-white btn-sm"
-                    onClick={() => setEditMode(false)}
-                  >
-                    {t('wiki.edit.cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ink btn-sm"
-                    disabled={saving}
-                    onClick={performSave}
-                  >
-                    {saving && <span className="loading-spinner" aria-hidden="true" />}
-                    {saving ? t('wiki.save.saving') : t('wiki.save')}
-                  </button>
-                </>
-              ))}
-          </div>
+        <div className="wiki-head-title-row">
+          <h1>{title || fallbackTitle}</h1>
+          {locked && <span className="pill-tag is-ink">{t('wiki.locked')}</span>}
         </div>
 
-        {canManageWiki && !editMode && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              className="chip"
-              disabled={manageBusy}
-              onClick={handleToggleLock}
-            >
-              {locked ? t('wiki.manage.unlock') : t('wiki.manage.lock')}
-            </button>
-            <button
-              type="button"
-              className="chip"
-              disabled={manageBusy}
-              onClick={handleRename}
-            >
-              {t('wiki.manage.changeTitle')}
-            </button>
-            <button
-              type="button"
-              className="chip"
-              disabled={manageBusy}
-              onClick={handleToggleNews}
-            >
-              {t('wiki.manage.pushNews')}
-            </button>
-            <button
-              type="button"
-              className="btn-danger-soft"
-              disabled={manageBusy}
-              onClick={handleDelete}
-            >
-              {t('wiki.manage.delete')}
-            </button>
+        {showHeadBar && (
+          <div className="wiki-head-bar">
+            {visibleLangs.length > 0 && (
+              <div className="wiki-head-langs">
+                {visibleLangs.map(({ db, label }) => {
+                  const isMissing = Boolean(
+                    editMode && availableLangs && !availableLangs.includes(db)
+                  )
+                  return (
+                    <button
+                      key={db}
+                      type="button"
+                      className={isMissing ? 'chip is-unconfigured' : 'chip'}
+                      aria-pressed={langValue === db}
+                      onClick={() => setLangValue(db)}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {(showAdminActions || showEditBarActions) && (
+              <div className="wiki-head-controls">
+                {showAdminActions && (
+                  <div className="wiki-head-admin">
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={manageBusy}
+                      onClick={handleToggleLock}
+                    >
+                      {locked ? t('wiki.manage.unlock') : t('wiki.manage.lock')}
+                    </button>
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={manageBusy}
+                      onClick={handleRename}
+                    >
+                      {t('wiki.manage.changeTitle')}
+                    </button>
+                    <button
+                      type="button"
+                      className="chip"
+                      disabled={manageBusy}
+                      onClick={handleToggleNews}
+                    >
+                      {t('wiki.manage.pushNews')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger-soft"
+                      disabled={manageBusy}
+                      onClick={handleDelete}
+                    >
+                      {t('wiki.manage.delete')}
+                    </button>
+                  </div>
+                )}
+
+                {showEditBarActions && (
+                  <div className="wiki-head-edit-actions">
+                    <button
+                      type="button"
+                      className="btn-white btn-sm"
+                      onClick={() => setEditMode(false)}
+                    >
+                      {t('wiki.edit.cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ink btn-sm"
+                      disabled={saving}
+                      onClick={performSave}
+                    >
+                      {saving && <span className="loading-spinner" aria-hidden="true" />}
+                      {saving ? t('wiki.save.saving') : t('wiki.save')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -776,10 +918,13 @@ export function WikiPage() {
           </div>
         ) : (
           <article className="surface-sheet">
-            <div
-              ref={contentRef}
-              className="wiki-body"
-              dangerouslySetInnerHTML={{ __html: wikiHtml }}
+            <WikiContent
+              contentRef={contentRef}
+              baseHtml={baseHtml}
+              templates={templates}
+              templateResps={templateResps}
+              feishuUrl={feishuUrl}
+              feishuTitle={title || fallbackTitle}
             />
           </article>
         )}

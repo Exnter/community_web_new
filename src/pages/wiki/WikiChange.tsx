@@ -108,7 +108,7 @@ export default function WikiChange() {
               aria-pressed={activeTab === 'changes'}
               onClick={() => setTab('changes')}
             >
-              Changes
+              {lang.startsWith('zh') ? '改动记录' : lang === 'ja' ? '変更履歴' : 'Changes'}
             </button>
             {canManageBackup && (
               <button
@@ -191,10 +191,10 @@ export default function WikiChange() {
               <strong style={{ fontSize: 14, color: 'var(--ink-900)' }}>{t('Backup')} · #{pid}</strong>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn-white btn-sm" disabled={busy} onClick={() => void readBackup()}>
-                  Read
+                  {lang.startsWith('zh') ? '读取备份' : lang === 'ja' ? '読み込む' : 'Read'}
                 </button>
                 <button type="button" className="btn-ink btn-sm" disabled={busy} onClick={() => void writeBackup()}>
-                  Recover
+                  {lang.startsWith('zh') ? '恢复备份' : lang === 'ja' ? '復元' : 'Recover'}
                 </button>
               </div>
             </div>

@@ -8,7 +8,7 @@ import { useLoad } from '../../lib/useLoad'
 import { fetchAllPages } from '../../network/pageWeb'
 import { listOf, pageCountOf } from '../../utils/response'
 import { vt } from '../../utils/v3Text'
-import { FEATURES } from '../../config/features'
+import { useFeatureFlag } from '../../config/features'
 
 type PageItem = { id: number | string; title?: string }
 type Model = { items: PageItem[]; total: number }
@@ -16,6 +16,7 @@ const FALLBACK: Model = { items: [], total: 1 }
 
 export default function AllPage() {
   const { lang } = useI18n()
+  const showWikiCategories = useFeatureFlag('wikiCategories')
   const [sp] = useSearchParams()
   const [type, setType] = useState<'wiki' | 'song'>(() =>
     sp.get('type') === 'song' ? 'song' : 'wiki',
@@ -53,7 +54,7 @@ export default function AllPage() {
         <div className="detail-crumb-row">
           <BackLink fallback="/wiki/2147" fallbackLabel="Wiki" />
           <div style={{ display: 'flex', gap: 8 }}>
-            {FEATURES.wikiCategories && (
+            {showWikiCategories && (
               <Link href="/page/all/cate" className="btn-white btn-sm">
                 {vt(lang, 'nav.cate')}
               </Link>

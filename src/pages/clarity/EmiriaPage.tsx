@@ -43,8 +43,8 @@ export function EmiriaPage() {
 
   if (showNotFound) {
     return (
-      <section className="page-head" style={{ paddingBlock: 64, alignItems: 'center', textAlign: 'center' }}>
-        <h1 className="mono" style={{ fontSize: 56 }}>404</h1>
+      <section className="v3-notfound-hero" aria-label="404">
+        <h1 className="v3-notfound-code">404</h1>
       </section>
     )
   }

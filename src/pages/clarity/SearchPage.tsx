@@ -21,7 +21,7 @@ const parseInitial = (search: string): { type: SearchType; keyword: string } => 
   const params = new URLSearchParams(search)
   return {
     type: params.get('type') === 'player' ? 'player' : 'wiki',
-    keyword: params.get('keyword') ?? '',
+    keyword: params.get('keyword') ?? params.get('query') ?? '',
   }
 }
 

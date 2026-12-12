@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { fetchSkinList, type RespSkinListItem } from '../../network/api'
 import { useI18n } from '../../i18n'
 import { Link, useRouter } from '../../context/RouterContext'
 import { useAuth } from '../../context/AuthContext'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { coverUrl, modeLabelsFromMask } from '../../utils/formatters'
-import { MODE_OPTIONS } from '../../utils/clarityText'
+import { ct, MODE_OPTIONS } from '../../utils/clarityText'
+import {
+  useAdaptiveInfiniteScroll,
+  type AdaptiveLoadPlan,
+} from '../../hooks/useAdaptiveInfiniteScroll'
+import { useStickyDock } from '../../hooks/useStickyDock'
 import LoadMoreButton from '../../components/LoadMoreButton'
+import BackToTopButton from '../../components/BackToTopButton'
+import DockFilterMenu, { type DockFilterOption } from '../../components/DockFilterMenu'
 import ModeIcon from '../../components/ModeIcon'
 import { CardSkeletonGrid3 } from '../../components/Skeletons'
 
@@ -25,7 +33,7 @@ const parseInitialFilters = (search: string): SkinFilters => {
 }
 
 export function SkinListPage() {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const { location } = useRouter()
   const { isLoggedIn } = useAuth()
 
@@ -36,51 +44,137 @@ export function SkinListPage() {
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
+  const [loadMoreError, setLoadMoreError] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [next, setNext] = useState<number | undefined>()
+  const [resetNonce, setResetNonce] = useState(0)
+  const [openDockMenu, setOpenDockMenu] = useState(false)
+  const appliedKeywordRef = useRef(filters.keyword)
 
   const reqTokenRef = useRef(0)
+  const loadingMoreRef = useRef(false)
+  const filtersRef = useRef(filters)
+  filtersRef.current = filters
+  const nextRef = useRef(next)
+  nextRef.current = next
+
+  useEffect(() => {
+    document.title = `${t('skins.title')} · Malody V`
+  }, [t])
+
+  usePageAmbient({
+    mode: filters.mode >= 0 ? filters.mode : undefined,
+  })
 
   const loadSkins = useCallback(
-    async (reset: boolean, active: SkinFilters, cursor?: number) => {
+    async (
+      reset: boolean,
+      active: SkinFilters,
+      cursor?: number,
+      plan?: AdaptiveLoadPlan,
+    ) => {
+      if (!reset && loadingMoreRef.current) return
       const token = ++reqTokenRef.current
-      if (reset) setLoading(true)
-      else setLoadingMore(true)
+      if (reset) {
+        appliedKeywordRef.current = active.keyword
+        loadingMoreRef.current = false
+        setLoading(true)
+        setLoadingMore(false)
+        setResetNonce((n) => n + 1)
+      } else {
+        loadingMoreRef.current = true
+        setLoadingMore(true)
+      }
       setError('')
+      setLoadMoreError(false)
+
+      const desiredPages = reset ? 1 : Math.max(1, Math.min(3, plan?.pages ?? 1))
+      let currentCursor = reset ? 0 : (cursor ?? 0)
 
       try {
-        const resp = await fetchSkinList({
-          mode: active.mode,
-          from: reset ? 0 : (cursor ?? 0),
-          word: active.keyword.trim() || undefined,
-        })
-        if (token !== reqTokenRef.current) return
-        if (resp.code !== 0 || !resp.data) {
-          setError(t('skins.error.fetch'))
-          if (reset) setSkins([])
-          setHasMore(false)
-          setNext(undefined)
-          return
+        for (let pageIdx = 0; pageIdx < desiredPages; pageIdx += 1) {
+          const resp = await fetchSkinList({
+            mode: active.mode,
+            from: currentCursor,
+            word: active.keyword.trim() || undefined,
+          })
+          if (token !== reqTokenRef.current) return
+          if (resp.code !== 0 || !resp.data) {
+            setError(t('skins.error.fetch'))
+            if (reset) {
+              setSkins([])
+              setHasMore(false)
+              setNext(undefined)
+            } else {
+              setLoadMoreError(true)
+            }
+            return
+          }
+
+          const pageRows = resp.data
+          const isInitialChunk = reset && pageIdx === 0
+          setSkins((prev) => {
+            if (isInitialChunk) return pageRows
+            const seen = new Set(prev.map((s) => s.id))
+            const fresh = pageRows.filter((s) => !seen.has(s.id))
+            return fresh.length > 0 ? [...prev, ...fresh] : prev
+          })
+
+          const more = Boolean(resp.hasMore)
+          setHasMore(more)
+          setNext(resp.next)
+          nextRef.current = resp.next
+
+          if (
+            !more ||
+            resp.next === undefined ||
+            resp.next === currentCursor ||
+            pageRows.length === 0
+          ) {
+            break
+          }
+          currentCursor = resp.next
         }
-        setSkins((prev) => (reset ? resp.data! : [...prev, ...resp.data!]))
-        setHasMore(Boolean(resp.hasMore))
-        setNext(resp.next)
       } catch (err) {
         console.error(err)
         if (token !== reqTokenRef.current) return
         setError(t('skins.error.network'))
-        if (reset) setSkins([])
-        setHasMore(false)
-        setNext(undefined)
+        if (reset) {
+          setSkins([])
+          setHasMore(false)
+          setNext(undefined)
+        } else {
+          setLoadMoreError(true)
+        }
       } finally {
         if (token === reqTokenRef.current) {
           if (reset) setLoading(false)
-          else setLoadingMore(false)
+          else {
+            loadingMoreRef.current = false
+            setLoadingMore(false)
+          }
         }
       }
     },
     [t]
   )
+
+  const handleAutoLoadMore = useCallback(
+    (plan: AdaptiveLoadPlan) => {
+      void loadSkins(false, filtersRef.current, nextRef.current, plan)
+    },
+    [loadSkins],
+  )
+
+  const { sentinelRef } = useAdaptiveInfiniteScroll({
+    hasMore,
+    loading: loading || loadingMore,
+    paused: loadMoreError,
+    baseBatchSize: 20,
+    maxPages: 3,
+    onLoadMore: handleAutoLoadMore,
+    resetKey: resetNonce,
+  })
 
   useEffect(() => {
     const nextFilters = parseInitialFilters(location.search)
@@ -88,26 +182,194 @@ export function SkinListPage() {
     loadSkins(true, nextFilters)
   }, [loadSkins, location.search])
 
+  const {
+    anchorRef: dockAnchorRef,
+    dockRef,
+    isVisible: isDockVisible,
+    phase: dockPhase,
+  } = useStickyDock({ pinned: openDockMenu })
+
+  useEffect(() => {
+    if (dockPhase !== 'visible') {
+      setOpenDockMenu(false)
+    }
+  }, [dockPhase])
+
+  const openModeMenu = useCallback(() => setOpenDockMenu(true), [])
+  const closeModeMenu = useCallback(() => setOpenDockMenu(false), [])
+
+  const scrollToListTop = () => {
+    if (typeof window === 'undefined' || window.scrollY <= 120) return
+    window.scrollTo({ top: 0, behavior: window.scrollY > 1800 ? 'auto' : 'smooth' })
+  }
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
+    scrollToListTop()
     loadSkins(true, filters)
   }
 
   const handleModeClick = (mode: number) => {
     const nextFilters = { ...filters, mode }
     setFilters(nextFilters)
+    scrollToListTop()
     loadSkins(true, nextFilters)
   }
 
   const handleReset = () => {
     const clean = { mode: -1, keyword: '' }
     setFilters(clean)
+    scrollToListTop()
     loadSkins(true, clean)
   }
 
+  const handleClearFloatingKeyword = () => {
+    const nextFilters = { ...filters, keyword: '' }
+    setFilters(nextFilters)
+    if (appliedKeywordRef.current.trim()) {
+      scrollToListTop()
+      loadSkins(true, nextFilters)
+    }
+  }
+
+  const modeMenuOptions = useMemo<Array<DockFilterOption<number>>>(
+    () => [
+      { value: -1, label: t('skins.mode.all'), fullWidth: true },
+      ...MODE_OPTIONS.map((m) => ({
+        value: m.value,
+        label: t(m.key),
+        icon: <ModeIcon mode={m.value} size={14} />,
+      })),
+    ],
+    [t],
+  )
+
+  const activeModeLabel = useMemo(() => {
+    if (filters.mode === -1) return t('skins.mode.all')
+    const found = MODE_OPTIONS.find((m) => m.value === filters.mode)
+    return found ? t(found.key) : t('skins.mode.all')
+  }, [filters.mode, t])
+
+  const renderStaticControls = () => (
+    <>
+      <form className="search-row" onSubmit={handleSubmit}>
+        <label className="floating-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'var(--ink-400)', flex: 'none' }} aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+          </svg>
+          <input
+            type="search"
+            value={filters.keyword}
+            placeholder={t('skins.filter.keywordPlaceholder')}
+            onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
+          />
+        </label>
+        <button type="submit" className="btn-ink chart-search-submit" disabled={loading}>
+          {loading && <span className="loading-spinner" aria-hidden="true" />}
+          {loading ? t('skins.loading') : t('skins.filter.apply')}
+        </button>
+        <button type="button" className="btn-white" onClick={handleReset}>
+          {t('skins.filter.reset')}
+        </button>
+      </form>
+
+      <div className="filter-group">
+        <div className="filter-bar">
+          <div className="filter-bar-modes">
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={filters.mode === -1}
+              onClick={() => handleModeClick(-1)}
+            >
+              {t('skins.mode.all')}
+            </button>
+            {MODE_OPTIONS.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                className="chip"
+                aria-pressed={filters.mode === m.value}
+                onClick={() => handleModeClick(m.value)}
+              >
+                <ModeIcon mode={m.value} size={14} />
+                {t(m.key)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  )
+
+  const renderFloatingControls = () => (
+    <div className="dock-search-bar">
+      <form className="dock-search-form" onSubmit={handleSubmit}>
+        <div className={`floating-search${filters.keyword.length > 0 ? ' has-trailing-action' : ''}`}>
+          {loading ? (
+            <span className="loading-spinner dock-search-spinner" aria-hidden="true" />
+          ) : (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" style={{ color: 'var(--ink-400)', flex: 'none' }} aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+            </svg>
+          )}
+          <input
+            type="search"
+            value={filters.keyword}
+            aria-label={t('skins.filter.keyword')}
+            placeholder={t('skins.filter.keywordPlaceholder')}
+            tabIndex={isDockVisible ? 0 : -1}
+            onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
+          />
+          {filters.keyword.length > 0 && (
+            <button
+              type="button"
+              className="dock-clear-icon-btn"
+              aria-label={ct(lang, 'common.clearSearch')}
+              title={ct(lang, 'common.clearSearch')}
+              tabIndex={isDockVisible ? 0 : -1}
+              onClick={handleClearFloatingKeyword}
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                <path d="M4.25 4.25 11.75 11.75M11.75 4.25 4.25 11.75" />
+              </svg>
+            </button>
+          )}
+        </div>
+        <button
+          type="submit"
+          className="btn-ink dock-search-submit"
+          disabled={loading}
+          tabIndex={isDockVisible ? 0 : -1}
+        >
+          {loading && <span className="loading-spinner" aria-hidden="true" />}
+          {loading ? t('skins.loading') : t('skins.filter.apply')}
+        </button>
+      </form>
+
+      <div className="dock-filter-menus">
+        <DockFilterMenu
+          value={filters.mode}
+          options={modeMenuOptions}
+          ariaLabel={t('skins.filter.mode')}
+          triggerIcon={filters.mode !== -1 ? <ModeIcon mode={filters.mode} size={14} /> : undefined}
+          triggerLabel={activeModeLabel}
+          open={openDockMenu}
+          dockVisible={isDockVisible}
+          layout="grid2"
+          onOpen={openModeMenu}
+          onClose={closeModeMenu}
+          onSelect={handleModeClick}
+        />
+      </div>
+    </div>
+  )
+
   return (
     <>
-      <section className="page-head">
+      <section className="page-head has-sticky-dock">
         <div className="page-head-row">
           <div>
             <h1>{t('skins.title')}</h1>
@@ -119,65 +381,37 @@ export function SkinListPage() {
             </Link>
           )}
         </div>
-
-        <form className="search-row" onSubmit={handleSubmit}>
-          <label className="floating-search">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'var(--ink-400)', flex: 'none' }} aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
-            </svg>
-            <input
-              type="search"
-              value={filters.keyword}
-              placeholder={t('skins.filter.keywordPlaceholder')}
-              onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
-            />
-          </label>
-          <button type="submit" className="btn-ink chart-search-submit" disabled={loading}>
-            {loading && <span className="loading-spinner" aria-hidden="true" />}
-            {loading ? t('skins.loading') : t('skins.filter.apply')}
-          </button>
-          <button type="button" className="btn-white" onClick={handleReset}>
-            {t('skins.filter.reset')}
-          </button>
-        </form>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          <button
-            type="button"
-            className="chip"
-            aria-pressed={filters.mode === -1}
-            onClick={() => handleModeClick(-1)}
-          >
-            {t('skins.mode.all')}
-          </button>
-          {MODE_OPTIONS.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              className="chip"
-              aria-pressed={filters.mode === m.value}
-              onClick={() => handleModeClick(m.value)}
-            >
-              <ModeIcon mode={m.value} size={14} />
-              {t(m.key)}
-            </button>
-          ))}
-        </div>
       </section>
 
+      <div ref={dockAnchorRef} className="sticky-filter-dock is-charts">
+        {renderStaticControls()}
+      </div>
+
+      <div className="sticky-dock-shell is-stuck" aria-hidden={!isDockVisible || undefined}>
+        <div className="sticky-dock-inner">
+          <div
+            ref={dockRef}
+            className={`sticky-filter-dock is-charts is-stuck is-dock-${dockPhase}`}
+          >
+            {renderFloatingControls()}
+          </div>
+        </div>
+      </div>
+
       <section className="section-block">
-        {error && <div className="clarity-notice is-error">{error}</div>}
+        {error && skins.length > 0 && (
+          <div className="clarity-notice is-error">{error}</div>
+        )}
 
         {loading ? (
           <CardSkeletonGrid3 count={6} />
         ) : skins.length === 0 ? (
           <div className="empty-state">
-            <p>{t('skins.results.empty')}</p>
+            <p>{error || t('skins.results.empty')}</p>
           </div>
         ) : (
           <div className="news-grid-3 stagger-list">
-            {skins.map((item) => {
+            {skins.map((item, idx) => {
               const modes = modeLabelsFromMask(item.mode).slice(0, 3)
               const priceLabel = !item.price
                 ? t('skins.price.free')
@@ -190,7 +424,7 @@ export function SkinListPage() {
                 <Link
                   key={item.id}
                   href={`/store/skin/detail/${item.id}`}
-                  className="news-card stagger-item"
+                  className={`news-card${idx < 18 ? ' stagger-item' : ''}`}
                 >
                   <div className="news-card-media">
                     <img
@@ -232,15 +466,29 @@ export function SkinListPage() {
           </div>
         )}
 
-        {hasMore && !loading && (
-          <LoadMoreButton
-            label={t('skins.loadMore')}
-            loadingLabel={t('skins.loading')}
-            loading={loadingMore}
-            onClick={() => loadSkins(false, filters, next)}
-          />
+        {!loading && skins.length > 0 && (hasMore || loadingMore) && (
+          <div ref={sentinelRef} className="auto-load-sentinel" aria-live="polite">
+            {loadingMore ? (
+              <div className="auto-load-indicator">
+                <span className="loading-spinner" aria-hidden="true" />
+                <span>{t('skins.loading')}</span>
+              </div>
+            ) : loadMoreError && hasMore ? (
+              <LoadMoreButton
+                label={t('skins.loadMore')}
+                loadingLabel={t('skins.loading')}
+                loading={false}
+                onClick={() => {
+                  setLoadMoreError(false)
+                  void loadSkins(false, filters, next)
+                }}
+              />
+            ) : null}
+          </div>
         )}
       </section>
+
+      <BackToTopButton />
     </>
   )
 }

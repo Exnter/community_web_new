@@ -3,7 +3,6 @@ import { URLS } from "../lib/urls";
 import type { RespWikiTemplate } from "../network/api";
 import {
   sanitizeUrl,
-  sanitizeCssUrl,
   sanitizeRenderedHtml,
   type WikiTemplate,
 } from "./wiki";
@@ -36,15 +35,47 @@ const field = (d: Loose, p: Record<string, string>, key: string): string => {
   return dv === undefined || dv === null || dv === "" ? p[key] ?? "" : String(dv);
 };
 
-const cssUrl = (v: string) => sanitizeCssUrl(v);
+const tOr = (
+  t: TranslateFn,
+  key: string,
+  fallback: string,
+  vars?: Record<string, string | number>
+): string => {
+  const res = t(key, vars);
+  if (res && res !== key) return res;
+  if (!vars) return fallback;
+  return Object.entries(vars).reduce(
+    (acc, [k, v]) => acc.replace(new RegExp(`\\{\\{${k}\\}\\}`, "g"), String(v)),
+    fallback
+  );
+};
+
 const chartLink = (id: string) => sanitizeUrl(URLS.chartPage(id));
 const userLink = (uid: string) => sanitizeUrl(URLS.user(uid));
 
-const avatarImg = (uid: string, username: string, avatar?: string, className = ""): string => {
+const safeCoverSrc = (cover?: string): string => {
+  if (cover && cover.trim()) {
+    const resolved = coverUrl(cover);
+    if (!resolved.startsWith("data:")) {
+      return sanitizeUrl(resolved);
+    }
+  }
+  return "/static/img/cover.png";
+};
+
+const avatarImg = (uid: string, username: string, avatar?: string): string => {
   if (!uid) return "";
-  const src = avatar && avatar.length ? avatarUrl(avatar, uid) : avatarUidUrl(n2(uid));
-  const cls = className ? ` class="${className}"` : "";
-  return `<img${cls} src="${sanitizeUrl(src)}" alt="${escapeHtml(username)}"/>`;
+  const rawSrc = avatar && avatar.length ? avatarUrl(avatar, uid) : avatarUidUrl(n2(uid));
+  const src = rawSrc.startsWith("data:") ? "/static/img/avatar.png" : rawSrc;
+  const uidAttr = /^[0-9]+$/.test(uid) ? ` data-fallback-uid="${escapeHtml(uid)}"` : "";
+  return `<img src="${sanitizeUrl(src)}" alt="${escapeHtml(username)}"${uidAttr}/>`;
+};
+
+const formatScore = (raw: string, num: number): string => {
+  if (/^-?\d+$/.test(raw.trim()) && Number.isSafeInteger(num)) {
+    return num.toLocaleString();
+  }
+  return raw;
 };
 
 const buildTemplateHtml = (
@@ -64,37 +95,18 @@ const buildTemplateHtml = (
     const id =
       pickId(g("id"), g("cid"), g("chart_id")) ||
       pickId(p.id, p.cid, p.chart_id);
+    const rawMode = n2(obj.mode ?? p.mode);
+    const mode = Number.isInteger(rawMode) && rawMode >= 0 && rawMode <= 9 ? rawMode : 0;
     return {
       id,
       title: g("title"),
       version: g("version"),
       cover: g("cover"),
-      mode: n2(obj.mode ?? p.mode),
+      mode,
       finish: Boolean(obj.finish) || p.finish === "1" || p.finish === "true",
       condition: g("condition"),
       description: g("description"),
     };
-  };
-
-  // 直接沿用 SongPage 的 .song-chart-card 结构（同名同类，不另写一套样式）。
-  const eventChartCard = (searchText: boolean, fallbackCover: boolean): string => {
-    const c = chart();
-    const coverRaw = c.cover ? coverUrl(c.cover) : fallbackCover ? "/static/img/cover.png" : "";
-    const coverImg = coverRaw
-      ? `<img class="avatar-img avatar-xs" src="${sanitizeUrl(coverRaw)}" width="24" height="24" alt=""/>`
-      : "";
-    const modePill = `<span class="pill-tag"><img class="mode-icon" src="/static/img/mode/mode-${c.mode}.svg" width="12" height="12" alt=""/>${escapeHtml(
-      modeLabel(c.mode)
-    )}</span>`;
-    const statusPill = c.finish ? `<span class="pill-tag is-ink">Complete</span>` : "";
-    const footText = searchText ? "Search in game to download" : "In-game chart";
-    return `<div class="g_tmpl_event song-chart-card"><div class="song-chart-head"><strong class="song-chart-title">${escapeHtml(
-      c.title
-    )}-${escapeHtml(
-      c.version
-    )}</strong><div style="display: flex; gap: 6px; flex: none">${modePill}${statusPill}</div></div><div class="song-chart-foot"><span class="song-creator-inline">${coverImg}<span class="song-creator-name">${footText}</span></span><span class="num" style="flex:none">c${escapeHtml(
-      c.id
-    )}</span></div></div>`;
   };
 
   if (n === "action") {
@@ -106,7 +118,9 @@ const buildTemplateHtml = (
   if (n === "achieve") {
     const uid = n2(obj.uid);
     if (uid <= 1) {
-      return `<div class="g_tmpl_login">Please login to view the content</div>`;
+      return `<div class="g_tmpl_login">${escapeHtml(
+        tOr(t, "wiki.template.login", "Please sign in to view this block.")
+      )}</div>`;
     }
     return `<a href="/accounts/user/achieve/${uid}" class="g_round g_action">${escapeHtml(
       g("title")
@@ -122,102 +136,162 @@ const buildTemplateHtml = (
     const desc = c.description
       ? `<p class="desc">${escapeHtml(c.description)}</p>`
       : "";
+    const versionHtml = c.version
+      ? `<p class="sub textfix">${escapeHtml(c.version)}</p>`
+      : "";
+    const goalLabel = tOr(t, "wiki.template.goal", "Goal");
     return `<div class="g_tmpl_activity"><a href="${chartLink(
       c.id
-    )}"><div class="g_cover" style="background-image:url(${cssUrl(
-      coverUrl(c.cover)
-    )})"></div><div class="right"><p class="textfix">${escapeHtml(
-      c.title
-    )}</p><p class="sub textfix">${escapeHtml(
-      c.version
-    )}</p><p class="goal">Goal:</p>${condHtml}${desc}</div></a></div>`;
+    )}"><div class="g_cover"><img class="g_cover_img" src="${safeCoverSrc(
+      c.cover
+    )}" alt="${escapeHtml(c.title)}"/></div><div class="right"><p class="g_tmpl_title textfix">${escapeHtml(
+      c.title || (c.id ? `Chart #${c.id}` : "")
+    )}</p>${versionHtml}<p class="goal">${escapeHtml(goalLabel)}</p>${condHtml}${desc}</div></a></div>`;
   }
 
   if (n === "chart") {
     const c = chart();
-    return `<div class="g_tmpl_activity"><a href="${chartLink(
+    const versionHtml = c.version
+      ? `<p class="sub textfix">${escapeHtml(c.version)}</p>`
+      : "";
+    const hint = c.id
+      ? `<p class="g_tmpl_event_meta"><span class="g_tmpl_cid">c${escapeHtml(
+          c.id
+        )}</span><span class="g_tmpl_hint">${escapeHtml(
+          tOr(t, "wiki.template.searchDownload", "Search in game")
+        )}</span></p>`
+      : "";
+    return `<div class="g_tmpl_activity is-chart"><a href="${chartLink(
       c.id
-    )}"><div class="g_cover" style="background-image:url(${cssUrl(
-      coverUrl(c.cover)
-    )})"></div><div class="right"><p class="textfix">${escapeHtml(
+    )}"><div class="g_cover"><img class="g_cover_img" src="${safeCoverSrc(
+      c.cover
+    )}" alt="${escapeHtml(c.title)}"/></div><div class="right"><p class="g_tmpl_title textfix">${escapeHtml(
+      c.title || (c.id ? `Chart #${c.id}` : "")
+    )}</p>${versionHtml}${hint}</div></a></div>`;
+  }
+
+  if (n === "event" || n === "event_chart") {
+    const c = chart();
+    const finLabel = tOr(t, "wiki.template.finish", "Finished");
+    const fin = c.finish ? `<span class="fin">${escapeHtml(finLabel)}</span>` : "";
+    const versionHtml = c.version
+      ? `<p class="g_tmpl_event_sub textfix">${escapeHtml(c.version)}</p>`
+      : "";
+    const metaHtml = c.id
+      ? `<p class="g_tmpl_event_meta"><span class="g_tmpl_cid">c${escapeHtml(c.id)}</span>${
+          n === "event"
+            ? `<span class="g_tmpl_hint">${escapeHtml(
+                tOr(t, "wiki.template.searchDownload", "Search in game")
+              )}</span>`
+            : ""
+        }</p>`
+      : "";
+    return `<div class="g_tmpl_event${c.finish ? " is-finished" : ""}"><a class="g_tmpl_event_cover" href="${chartLink(
+      c.id
+    )}"><img class="g_cover_img" src="${safeCoverSrc(c.cover)}" alt="${escapeHtml(
       c.title
-    )}</p><p class="sub textfix">${escapeHtml(
-      c.version
-    )}</p><p class="goal"></p><p>Search c${escapeHtml(
+    )}"/></a><div class="right"><div class="g_tmpl_event_head"><p class="title"><img class="g_tmpl_mode" src="/static/img/mode/mode-${
+      c.mode
+    }.png" alt="${escapeHtml(modeLabel(c.mode))}"/><a class="g_tmpl_event_link textfix" href="${chartLink(
       c.id
-    )} in game to download</p></div></a></div>`;
-  }
-
-  if (n === "event") {
-    return eventChartCard(true, false);
-  }
-
-  if (n === "event_chart") {
-    return eventChartCard(false, true);
+    )}">${escapeHtml(
+      c.title || (c.id ? `Chart #${c.id}` : "")
+    )}</a></p>${fin}</div>${versionHtml}${metaHtml}</div></div>`;
   }
 
   if (n === "event3") {
     const total = n2(obj.total ?? p.total);
     const items = asArr(obj.items ?? obj.list ?? p.items);
+    const chartLabel = tOr(t, "wiki.template.chart", "Chart");
+    const pointLabel = tOr(t, "wiki.template.point", "Points");
+    const currentLabel = tOr(
+      t,
+      "wiki.template.currentPoints",
+      "Current: {{total}} pt",
+      { total: total.toLocaleString() }
+    );
     const lis = items
       .map((it) => {
         const o = asObj(it);
         const cid = s(o.cid ?? o.chart_id ?? o.id);
         const title = s(o.title ?? o.name);
-        const point = s(o.point ?? o.score ?? 0);
-        return `<li><span class="textfix" style="width:180px;"><a href="${chartLink(
+        const pointRaw = s(o.point ?? o.score ?? 0);
+        const point = formatScore(pointRaw, n2(pointRaw));
+        return `<li><span class="col-main textfix"><a href="${chartLink(
           cid
-        )}">${escapeHtml(title)}</a></span><span style="width: 80px">${escapeHtml(
+        )}">${escapeHtml(title)}</a></span><span class="col-val">${escapeHtml(
           point
         )}</span></li>`;
       })
       .join("");
     const listHtml =
-      total > 0
-        ? `<div class="list_head"><span style="width:180px;">Chart</span><span style="width: 80px">Point</span></div><ul class="list">${lis}</ul>`
+      items.length > 0
+        ? `<div class="list_head"><span class="col-main">${escapeHtml(
+            chartLabel
+          )}</span><span class="col-val">${escapeHtml(
+            pointLabel
+          )}</span></div><ul class="list">${lis}</ul>`
         : "";
-    return `<div class="g_normallist"><div>Current: ${total} point(s)</div>${listHtml}</div>`;
+    return `<div class="g_normallist"><div class="g_normallist_summary">${escapeHtml(
+      currentLabel
+    )}</div>${listHtml}</div>`;
   }
 
   if (n === "eventsum") {
     const items = arr.length ? arr : asArr(obj.list ?? obj.items);
-    const totals = items.map((it) => {
+    const rankLabel = tOr(t, "wiki.template.table.rank", "#");
+    const playerLabel = tOr(t, "wiki.template.table.player", "Player");
+    const scoreLabel = tOr(t, "wiki.template.score", "Score");
+    if (!items.length) {
+      return `<span class="clear"></span><div class="score_area"><div class="g_tmpl_empty">${escapeHtml(
+        tOr(t, "wiki.template.empty", "No entries yet.")
+      )}</div></div>`;
+    }
+    const parsed = items.map((it) => {
       const o = asObj(it);
-      return n2(o.total ?? o.score ?? 0);
+      const totalRaw = s(o.total ?? o.score ?? 0);
+      return {
+        uid: s(o.uid ?? o.user ?? o.id),
+        username: s(o.username ?? o.name),
+        avatar: s(o.avatar),
+        totalRaw,
+        totalNum: n2(totalRaw),
+      };
     });
-    const max = Math.max(1, ...totals);
-    const rows = items
-      .map((it, i) => {
-        const o = asObj(it);
-        const uid = s(o.uid ?? o.user ?? o.id);
-        const username = s(o.username ?? o.name);
-        const total = totals[i];
+    const maxScore = parsed.reduce((m, x) => (x.totalNum > m ? x.totalNum : m), 0);
+    const lis = parsed
+      .map((item, i) => {
         const rank = i + 1;
-        const top = rank <= 3;
-        const circle = `<span class="rank-circle${top ? " is-top is-podium" : ""}">${rank}</span>`;
-        const player = `<div class="table-player-cell">${avatarImg(
-          uid,
-          username,
-          s(o.avatar),
-          "avatar-img avatar-sm"
-        )}<a class="rank-player-name${top ? " is-top3" : ""}" href="${userLink(
-          uid
-        )}">${escapeHtml(username)}</a></div>`;
-        const bar = `<div class="ranking-bar-track" aria-hidden="true"><div class="ranking-bar-fill" style="inline-size: ${Math.round(
-          (total / max) * 100
-        )}%"></div></div>`;
-        return `<div class="rank-row event-rank-row${
-          top ? " is-top3" : ""
-        }"><div class="event-rank-main"><div class="rank-cell-col">${circle}</div><div class="rank-cell-col">${player}</div><div class="rank-cell-col event-rank-bar-col">${bar}</div><div class="rank-cell-col"><span class="table-score-val num">${escapeHtml(
-          s(o.total ?? o.score ?? 0)
-        )}</span></div></div></div>`;
+        const pct = maxScore > 0 ? Math.max(2, Math.round((item.totalNum / maxScore) * 100)) : 0;
+        const scoreText = formatScore(item.totalRaw, item.totalNum);
+        const isTop = rank <= 3;
+        const rankCell = isTop
+          ? `<span class="rank"><i class="label top-${rank}">${rank}</i></span>`
+          : `<span class="rank">${rank}</span>`;
+        const avatarHtml = isTop
+          ? `<span class="avatar">${avatarImg(item.uid, item.username, item.avatar)}</span>`
+          : "";
+        return `<li${isTop ? ` class="top is-rank-${rank}"` : ""}>${rankCell}<span class="name textfix">${avatarHtml}<a href="${userLink(
+          item.uid
+        )}">${escapeHtml(
+          item.username
+        )}</a></span><span class="bar" aria-hidden="true"><i style="width:${pct}%"></i></span><span class="score">${escapeHtml(
+          scoreText
+        )}</span></li>`;
       })
       .join("");
-    return `<div class="rank-board rank-board-event score_area"><div class="rank-board-body stagger-rows">${rows}</div></div>`;
+    return `<span class="clear"></span><div class="score_area"><div class="list_head"><span class="rank">${escapeHtml(
+      rankLabel
+    )}</span><span class="name">${escapeHtml(
+      playerLabel
+    )}</span><span class="bar" aria-hidden="true"></span><span class="score">${escapeHtml(
+      scoreLabel
+    )}</span></div><ul class="list">${lis}</ul></div>`;
   }
 
   if (n === "first") {
-    const logoSrc = sanitizeUrl(`/static/img/${g("pic")}`);
+    const pic = g("pic");
+    const logoSrc = pic ? sanitizeUrl(`/static/img/${pic}`) : "";
     const time = g("time");
     const ru = obj.user ?? p.user ?? obj.uid ?? p.uid ?? obj.id ?? p.id;
     let uid = "";
@@ -232,34 +306,43 @@ const buildTemplateHtml = (
       uid = s(ru);
       username = s(obj.username ?? p.username);
     }
+    const logoHtml = logoSrc ? `<img class="logo" src="${logoSrc}" alt=""/>` : "";
     const body =
       uid || username
         ? `<span class="avatar">${avatarImg(
             uid,
             username,
             avatar
-          )}</span><div class="right"><a href="${userLink(
+          )}</span><div class="right"><a class="textfix" href="${userLink(
             uid
-          )}">${escapeHtml(username)}</a><p>${escapeHtml(time)}</p></div>`
-        : `<div class="empty">Empty</div>`;
-    return `<div class="g_tmpl_first g_rblock"><img class="logo" src="${logoSrc}"/>${body}</div>`;
+          )}">${escapeHtml(username)}</a>${
+            time ? `<p class="g_tmpl_time">${escapeHtml(time)}</p>` : ""
+          }</div>`
+        : `<div class="empty">${escapeHtml(
+            tOr(t, "wiki.template.empty", "No entries yet.")
+          )}</div>`;
+    return `<div class="g_tmpl_first g_rblock">${body}${logoHtml}</div>`;
   }
 
   if (n === "grouplist") {
     const users = asArr(obj.users ?? obj.list ?? p.users);
+    if (!users.length) {
+      return `<div class="g_tmpl_login">${escapeHtml(
+        tOr(t, "wiki.template.empty", "No entries yet.")
+      )}</div>`;
+    }
     const cards = users
       .map((it) => {
         const u = asObj(it);
         const uid = s(u.uid ?? u.id);
-        if (!uid || n2(uid) <= 0) return "";
         const username = s(u.username ?? u.name);
         return `<div class="g_tmpl_user"><span class="avatar">${avatarImg(
           uid,
           username,
           s(u.avatar)
-        )}</span><a class="textfix" href="${userLink(
-          uid
-        )}">Mail:${escapeHtml(username)}</a></div>`;
+        )}</span><a class="textfix" href="${userLink(uid)}">${escapeHtml(
+          username
+        )}</a></div>`;
       })
       .join("");
     return `<div class="g_tmpl_grouplist">${cards}</div>`;
@@ -267,6 +350,8 @@ const buildTemplateHtml = (
 
   if (n === "level") {
     const levels = asArr(obj.levels ?? obj.list ?? p.levels);
+    const levelLabel = tOr(t, "wiki.template.level", "Level");
+    const chartsLabel = tOr(t, "wiki.template.charts", "Charts");
     const lis = levels
       .map((it) => {
         let a = "";
@@ -279,28 +364,43 @@ const buildTemplateHtml = (
           a = s(o.level ?? o[0] ?? o.name);
           b = s(o.count ?? o.charts ?? o[1]);
         }
-        return `<li><span class="" style="width:100px;">${escapeHtml(
+        return `<li><span class="col-main">${escapeHtml(
           a
-        )}</span><span style="width:100px">${escapeHtml(b)}</span></li>`;
+        )}</span><span class="col-val">${escapeHtml(b)}</span></li>`;
       })
       .join("");
-    return `<div class="g_normallist"><div class="list_head"><span style="width: 100px;">Level</span><span style="width: 100px">Charts</span></div><ul class="list">${lis}</ul></div>`;
+    return `<div class="g_normallist"><div class="list_head"><span class="col-main">${escapeHtml(
+      levelLabel
+    )}</span><span class="col-val">${escapeHtml(
+      chartsLabel
+    )}</span></div><ul class="list">${lis}</ul></div>`;
   }
 
   if (n === "login") {
-    return `<div class="g_tmpl_login">Please login to view the content</div>`;
+    return `<div class="g_tmpl_login">${escapeHtml(
+      tOr(t, "wiki.template.login", "Please sign in to view this block.")
+    )}</div>`;
   }
 
   if (n === "user") {
-    const uid = g("uid") || g("id");
-    if (!uid || n2(uid) <= 0) return ""; // 无业务 uid 时不渲染空卡片
-    const username = g("username");
+    const uid = g("uid") || g("touid") || g("id");
+    const username = g("username") || g("name");
+    const hasUid = n2(uid) > 0;
+    if (!hasUid && !username) {
+      return `<div class="g_tmpl_user is-empty"><span class="g_tmpl_user_empty">TBD</span></div>`;
+    }
+    const label = username || `#${uid}`;
+    if (!hasUid) {
+      return `<div class="g_tmpl_user"><span class="g_tmpl_user_empty">${escapeHtml(
+        label
+      )}</span></div>`;
+    }
     return `<div class="g_tmpl_user"><span class="avatar">${avatarImg(
       uid,
-      username,
+      label,
       s(obj.avatar)
     )}</span><a class="textfix" href="${userLink(uid)}">${escapeHtml(
-      username
+      label
     )}</a></div>`;
   }
 
@@ -308,31 +408,41 @@ const buildTemplateHtml = (
     const eid = g("eid");
     const choice = g("choice") || "1";
     const voted = obj.voted === true || p.voted === "1" || p.voted === "true";
+    const label = voted
+      ? tOr(t, "wiki.template.voted", "Voted")
+      : tOr(t, "wiki.template.vote", "Vote");
     return `<a href="#" class="g_round g_tmpl_vote${
       voted ? " g_tmpl_voted" : ""
-    }" data-eid="${escapeHtml(eid)}" data-choice="${escapeHtml(choice)}">${
-      voted ? t("Voted") : t("Vote")
-    }</a>`;
+    }" data-eid="${escapeHtml(eid)}" data-choice="${escapeHtml(choice)}">${escapeHtml(
+      label
+    )}</a>`;
   }
 
   if (n === "voted") {
     const records = asArr(obj.records ?? obj.list ?? p.records);
+    if (!records.length) {
+      return `<div class="g_tmpl_login">${escapeHtml(
+        tOr(t, "wiki.template.empty", "No entries yet.")
+      )}</div>`;
+    }
     const rows = records
       .map((it) => {
         const r = asObj(it);
         const choice = s(r.choice);
-        const percent = n2(r.percent);
+        const percent = Math.max(0, Math.min(100, n2(r.percent)));
         const count = s(r.voted ?? r.count);
-        return `<div><span>${escapeHtml(
+        return `<div class="g_vote_row"><span class="g_vote_label textfix">${escapeHtml(
           choice
-        )}</span><i style="width:${percent * 3}px"></i>${escapeHtml(count)}</div>`;
+        )}</span><span class="g_vote_track" aria-hidden="true"><i style="width:${percent}%"></i></span><span class="g_vote_count">${escapeHtml(
+          count
+        )}</span></div>`;
       })
       .join("");
     return `<div class="g_tmpl_votedlist">${rows}</div>`;
   }
 
   return `<div class="g_tmpl_login">${escapeHtml(
-    t("wiki.template.unknown")
+    tOr(t, "wiki.template.unknown", "Unknown template.")
   )}</div>`;
 };
 
@@ -342,24 +452,75 @@ export const renderTemplateHtml = (
   resp: RespWikiTemplate
 ): string => sanitizeRenderedHtml(buildTemplateHtml(t, tmpl, resp));
 
-// 连续的活动谱面卡片复用 SongPage 的 .beatmap-grid（两列），不改卡片内部结构。
-const wrapTemplateCardGrids = (html: string): string =>
-  html.replace(
-    /((?:<div class="g_tmpl_event song-chart-card">[\s\S]*?<\/div><\/div>\s*){2,})/g,
-    (block) => `<div class="beatmap-grid stagger-list">${block.trim()}</div>`
-  );
+type TemplateGroupKind = "cards" | "first" | "users" | "none";
+
+const groupKindForTemplate = (name: string, renderedHtml: string): TemplateGroupKind => {
+  const html = renderedHtml.trim();
+  if (!html || html.includes("wiki-template-warning") || html.includes("g_tmpl_login")) {
+    return "none";
+  }
+  const n = name.replace(/^_/, "");
+  if (n === "event" || n === "event_chart" || n === "activity" || n === "chart") {
+    return "cards";
+  }
+  if (n === "first") return "first";
+  if (n === "user") return "users";
+  return "none";
+};
+
+const PLACEHOLDER_RUN_RE =
+  /(?:<div[^>]*\bclass="wiki-template-placeholder"[^>]*>(?:(?!<\/div>)[\s\S])*?<\/div>\s*)+/g;
+const PLACEHOLDER_ITEM_RE =
+  /<div([^>]*\bclass="wiki-template-placeholder"[^>]*)>(?:(?!<\/div>)[\s\S])*?<\/div>/g;
 
 export const applyTemplateHtml = (
   html: string,
   templateBlocks: Array<string | undefined>
 ): string => {
   if (!templateBlocks.length) return html;
-  return wrapTemplateCardGrids(html.replace(
-    /<div class="wiki-template-placeholder"([^>]*)>[\s\S]*?<\/div>/g,
-    (_match, attrs: string) => {
-      const m = /data-template-idx="(\d+)"/.exec(attrs);
-      if (!m) return "";
-      return templateBlocks[Number(m[1])] ?? "";
+
+  return html.replace(PLACEHOLDER_RUN_RE, (run) => {
+    const items: Array<{ kind: TemplateGroupKind; html: string }> = [];
+    let match: RegExpExecArray | null;
+    PLACEHOLDER_ITEM_RE.lastIndex = 0;
+    while ((match = PLACEHOLDER_ITEM_RE.exec(run)) !== null) {
+      const attrs = match[1] ?? "";
+      const idxMatch = /data-template-idx="(\d+)"/.exec(attrs);
+      if (!idxMatch) continue;
+      const nameMatch = /data-template="([^"]*)"/.exec(attrs);
+      const rendered = templateBlocks[Number(idxMatch[1])] ?? "";
+      items.push({
+        kind: groupKindForTemplate(nameMatch?.[1] ?? "", rendered),
+        html: rendered,
+      });
     }
-  ));
+
+    const out: string[] = [];
+    let i = 0;
+    while (i < items.length) {
+      const cur = items[i];
+      if (cur.kind === "none") {
+        out.push(cur.html);
+        i += 1;
+        continue;
+      }
+      const group: string[] = [cur.html];
+      let j = i + 1;
+      while (j < items.length && items[j].kind === cur.kind) {
+        group.push(items[j].html);
+        j += 1;
+      }
+      const singleCls = group.length === 1 ? " is-single" : "";
+      if (cur.kind === "cards") {
+        out.push(`<div class="wiki-tmpl-grid${singleCls}">${group.join("")}</div>`);
+      } else if (cur.kind === "first") {
+        out.push(`<div class="wiki-tmpl-grid is-first${singleCls}">${group.join("")}</div>`);
+      } else {
+        out.push(`<div class="wiki-tmpl-user-grid">${group.join("")}</div>`);
+      }
+      i = j;
+    }
+
+    return out.join("");
+  });
 };

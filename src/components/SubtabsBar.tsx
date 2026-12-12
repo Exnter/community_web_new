@@ -48,6 +48,14 @@ export function SubtabsBar({
     gliderEl.style.transform = `translateX(${(tabRect.left - rowRect.left + rowEl.scrollLeft).toFixed(2)}px)`
     gliderEl.style.inlineSize = `${tabRect.width.toFixed(2)}px`
     rowEl.classList.add('has-subtab-glider')
+    if (
+      animate &&
+      typeof window !== 'undefined' &&
+      window.innerWidth <= 860 &&
+      rowEl.scrollWidth > rowEl.clientWidth + 2
+    ) {
+      activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+    }
   }, [])
 
   useLayoutEffect(() => {

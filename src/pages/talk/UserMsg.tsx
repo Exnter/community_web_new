@@ -16,7 +16,7 @@ import {
   saveTalk,
   operateTalk,
 } from '../../network/pageAccount'
-import { avatarUrl } from '../../utils/formatters'
+import { avatarUidUrl, avatarUrl } from '../../utils/formatters'
 import { renderTalkHtml, renderTalkSmallHtml } from '../../utils/wikiRender'
 import { sanitizeHtml } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
@@ -99,6 +99,9 @@ export default function UserMsg() {
     EMPTY,
   )
 
+  const displayTitle = data.title || ''
+  const displayMsg = data.msg || ''
+
   const [items, setItems] = useState<TalkMessageItem[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -110,11 +113,11 @@ export default function UserMsg() {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    const label = data.title || data.msg
+    const label = displayTitle || displayMsg
     document.title = label
       ? `${vt(lang, 'talk.thread.with', { name: label })} · Malody V`
       : `${vt(lang, 'talk.thread.title')} · Malody V`
-  }, [lang, data.title, data.msg])
+  }, [lang, displayTitle, displayMsg])
 
   useEffect(() => {
     setItems(data.items)
@@ -254,8 +257,8 @@ export default function UserMsg() {
     }
   }
 
-  const titleText = data.msg
-    ? vt(lang, 'talk.thread.with', { name: data.msg })
+  const titleText = displayMsg
+    ? vt(lang, 'talk.thread.with', { name: displayMsg })
     : vt(lang, 'talk.thread.title')
 
   return (
@@ -398,7 +401,7 @@ export default function UserMsg() {
                 <article key={item.tid} className="v3-msg-card">
                   <Link href={userHref}>
                     <AvatarImage
-                      src={avatarUrl(item.avatar, uidVal || item.name, 64)}
+                      src={item.avatar ? avatarUrl(item.avatar, uidVal || item.name, 64) : uidVal > 0 ? avatarUidUrl(uidVal) : undefined}
                       seed={uidVal || item.name}
                       alt={item.name ?? ''}
                       width={40}

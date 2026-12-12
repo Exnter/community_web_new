@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   addComment,
   clearChartRanking,
@@ -25,6 +25,7 @@ import { Link, useRouter } from '../../context/RouterContext'
 import { useAuth } from '../../context/AuthContext'
 import { useDialog } from '../../context/DialogContext'
 import { useToast } from '../../context/ToastContext'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import {
   avatarUidUrl,
   chartTypeBadge,
@@ -34,6 +35,7 @@ import {
 import { getOrgParam } from '../../utils/locale'
 import { isAssistant, isPublisher } from '../../utils/auth'
 import { parsePositiveIntId, sanitizeExternalUrl } from '../../utils/security'
+import { handleInteractiveRowClick } from '../../utils/rowClick'
 import { asArray } from '../../utils/data'
 import { ct } from '../../utils/clarityText'
 import { vt } from '../../utils/v3Text'
@@ -52,12 +54,14 @@ import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import OverlayScrollbar from '../../components/OverlayScrollbar'
 import { RankBoardSkeletonRows } from '../../components/Skeletons'
 import { SubtabsBar } from '../../components/SubtabsBar'
+import DockFilterMenu, { type DockFilterOption } from '../../components/DockFilterMenu'
 import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
-import { FEATURES } from '../../config/features'
+import { useFeatureFlag } from '../../config/features'
 
-type ChartTab = 'ranking' | 'comment' | 'donate' | 'wiki'
+type ChartTab = 'ranking' | 'donate' | 'wiki'
 type RankSort = 'score' | 'combo' | 'acc'
-type RankMod = 'all' | 'noMod' | 'noSpeed' | 'noModNoSpeed'
+type RankMod = 'all' | 'noMod' | 'noSpeed'
+type RankJudge = -1 | 0 | 1 | 2 | 3 | 4
 type ChartDownloadItem = { name?: string; url?: string }
 type ChartPageExtra = {
   bpm?: number
@@ -114,14 +118,14 @@ const buildOrderMask = (sort: RankSort, mod: RankMod): number => {
   else if (sort === 'acc') order |= 2
   if (mod === 'noMod') order |= 4
   else if (mod === 'noSpeed') order |= 8
-  else if (mod === 'noModNoSpeed') order |= 12
   return order
 }
 
 export function ChartPage() {
   const { lang, t } = useI18n()
-  const { location } = useRouter()
+  const { location, navigate } = useRouter()
   const { isLoggedIn, uid: sessionUid, groups, openAuth } = useAuth()
+  const showNoteCount = useFeatureFlag('noteCount')
   const { confirm } = useDialog()
   const { toast } = useToast()
 
@@ -141,10 +145,13 @@ export function ChartPage() {
 
   const [first5, setFirst5] = useState<RespRankingFirst5 | undefined>()
   const [loadingFirst5, setLoadingFirst5] = useState(false)
+  const [openFirst5Key, setOpenFirst5Key] = useState<string | null>(null)
 
   const [activeTab, setActiveTab] = useState<ChartTab>('ranking')
 
   const [pro, setPro] = useState<0 | 1>(0)
+  const [rankJudge, setRankJudge] = useState<RankJudge>(-1)
+  const [judgeMenuOpen, setJudgeMenuOpen] = useState(false)
   const [rankSort, setRankSort] = useState<RankSort>('score')
   const [rankMod, setRankMod] = useState<RankMod>('all')
   const [ranking, setRanking] = useState<RespRanking | undefined>()
@@ -186,6 +193,7 @@ export function ChartPage() {
     setDonates([])
     setDonateError('')
     setRankingError('')
+    setJudgeMenuOpen(false)
     setDlOpen(false)
     setDlItems([])
     setDlError('')
@@ -265,6 +273,7 @@ export function ChartPage() {
         cid: chartId,
         pro,
         order: buildOrderMask(rankSort, rankMod),
+        ...(rankJudge >= 0 ? { judge: rankJudge } : {}),
       })
       if (token !== rankReqTokenRef.current) return
       if (resp.code !== 0) {
@@ -274,7 +283,7 @@ export function ChartPage() {
       }
       seedPlayerBanners(resp.data)
       setRanking(resp)
-      if (rankSort === 'score' && rankMod === 'all') {
+      if (rankSort === 'score' && rankMod === 'all' && rankJudge === -1) {
         if (pro === 0) setBaseRankingRows(resp.data ?? [])
         else setProRankingRows(resp.data ?? [])
       }
@@ -285,11 +294,16 @@ export function ChartPage() {
     } finally {
       if (token === rankReqTokenRef.current) setLoadingRanking(false)
     }
-  }, [chartId, pro, rankMod, rankSort, t])
+  }, [chartId, pro, rankJudge, rankMod, rankSort, t])
 
   useEffect(() => {
     loadRanking()
   }, [loadRanking])
+
+  usePageAmbient({
+    imageUrl: info?.cover ? coverUrl(info.cover) : undefined,
+    mode: typeof info?.mode === 'number' ? info.mode : undefined,
+  })
 
   const loadDonateList = useCallback(async () => {
     if (!chartId) return
@@ -465,11 +479,27 @@ export function ChartPage() {
   const positivePct = hasRating ? Math.round(((info?.like ?? 0) / totalVotes) * 100) : 0
   const score5 = hasRating ? (((info?.like ?? 0) / totalVotes) * 5).toFixed(1) : '--'
 
-  const rows: RespRankingItem[] = useMemo(() => ranking?.data ?? [], [ranking?.data])
+  const rows: RespRankingItem[] = useMemo(() => {
+    const raw = ranking?.data ?? []
+    if (rankJudge < 0) return raw
+    return raw.filter((item) => normalizeJudgeLevel(item.judge) === rankJudge)
+  }, [ranking?.data, rankJudge])
 
-  // 上游暂无可信物件数，推算值不再展示；FEATURES.noteCount 打开后只认后端原生字段。
+  const judgeFilterOptions = useMemo<Array<DockFilterOption<RankJudge>>>(
+    () => [
+      { value: -1, label: ct(lang, 'chart.ranking.judge.all') },
+      ...([0, 1, 2, 3, 4] as const).map((lvl) => ({
+        value: lvl as RankJudge,
+        label: JUDGE_LABELS[lvl],
+        icon: <span className={`judge-dot is-j${lvl}`} />,
+      })),
+    ],
+    [lang],
+  )
+
+  // 上游暂无可信物件数，不再使用榜单判定众数推算；仅在开关开启且后端返回原生字段时展示。
   const nativeNoteCount =
-    FEATURES.noteCount &&
+    showNoteCount &&
     typeof info?.noteCount === 'number' &&
     Number.isFinite(info.noteCount) &&
     info.noteCount > 0
@@ -486,8 +516,11 @@ export function ChartPage() {
   )
   const {
     getRowBannerState: getChartRowBanner,
+    getPlayerNameColor: getChartPlayerNameColor,
     handleRowPointerEnter: onChartRowEnter,
     handleRowPointerLeave: onChartRowLeave,
+    handleNamePointerEnter: onChartNameEnter,
+    handleNamePointerLeave: onChartNameLeave,
     markBannerLoaded: markChartBannerLoaded,
     markBannerFailed: markChartBannerFailed,
   } = usePlayerBanners(top3ChartUids, 220)
@@ -649,7 +682,7 @@ export function ChartPage() {
 
   useEffect(() => {
     if (!dlOpen) return
-    const onDown = (ev: MouseEvent) => {
+    const onDown = (ev: PointerEvent) => {
       if (dlWrapRef.current && !dlWrapRef.current.contains(ev.target as Node)) {
         setDlOpen(false)
       }
@@ -657,10 +690,10 @@ export function ChartPage() {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') setDlOpen(false)
     }
-    document.addEventListener('mousedown', onDown)
+    document.addEventListener('pointerdown', onDown)
     window.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('pointerdown', onDown)
       window.removeEventListener('keydown', onKey)
     }
   }, [dlOpen])
@@ -920,7 +953,7 @@ export function ChartPage() {
               </div>
 
               <div className="chart-hero-panel">
-                <div className="chart-specs-grid">
+                <div className={`chart-specs-grid${showNoteCount ? ' has-notes' : ''}`}>
                   <div className="chart-spec-cell">
                     <span className="chart-spec-label">{t('chart.edit.field.level')}</span>
                     <strong className="chart-spec-val num">
@@ -956,7 +989,7 @@ export function ChartPage() {
                     </strong>
                   </div>
 
-                  {FEATURES.noteCount && (
+                  {showNoteCount && (
                     <div className="chart-spec-cell" title={vt(lang, 'chart.spec.notesHint')}>
                       <span className="chart-spec-label">{vt(lang, 'chart.spec.notes')}</span>
                       <strong className="chart-spec-val num">
@@ -1050,12 +1083,33 @@ export function ChartPage() {
               )
             }
 
-            const matchedHit = findFirst5Score(slot.data.uid, slot.data.time, slot.level)
-            const matched = matchedHit?.item
+            const hasInlineFirst5 =
+              typeof slot.data.score === 'number' && Number.isFinite(slot.data.score)
+            const matchedHit = hasInlineFirst5
+              ? undefined
+              : findFirst5Score(slot.data.uid, slot.data.time, slot.level)
+            const matched: RespRankingItem | undefined = hasInlineFirst5
+              ? {
+                  uid: slot.data.uid,
+                  username: slot.data.username,
+                  score: slot.data.score!,
+                  acc: slot.data.acc ?? 0,
+                  combo: slot.data.combo ?? 0,
+                  fc: slot.data.fc,
+                  rank: slot.data.rank,
+                  judge: slot.data.judge ?? slot.level,
+                  best: slot.data.best,
+                  cool: slot.data.cool,
+                  good: slot.data.good,
+                  miss: slot.data.miss,
+                  mod: slot.data.mod,
+                  time: slot.data.time,
+                }
+              : matchedHit?.item
             const popId = `first5-pop-${slot.key}`
-            const isExactFirstRun = Boolean(
-              matched?.time !== undefined && Math.abs(matched.time - slot.data.time) <= 120
-            )
+            const isExactFirstRun =
+              hasInlineFirst5 ||
+              Boolean(matched?.time !== undefined && Math.abs(matched.time - slot.data.time) <= 120)
             const matchedMGrade =
               resolveMGrade({
                 rank: matched?.rank,
@@ -1082,8 +1136,13 @@ export function ChartPage() {
                 ? JUDGE_LABELS[matched.judge]
                 : slot.label
 
+            const isMobileOpen = openFirst5Key === slot.key
+
             return (
-              <div key={slot.key} className="first5-slot">
+              <div
+                key={slot.key}
+                className={`first5-slot${isMobileOpen ? ' is-mobile-open' : ''}`}
+              >
                 <Link
                   href={`/player/${slot.data.uid}`}
                   className="first5-card"
@@ -1119,6 +1178,26 @@ export function ChartPage() {
                     </div>
                   </div>
                 </Link>
+
+                <button
+                  type="button"
+                  className="first5-mobile-btn"
+                  aria-expanded={isMobileOpen}
+                  aria-controls={popId}
+                  aria-label={ct(lang, 'chart.first5.detailLabel')}
+                  onClick={() => setOpenFirst5Key((prev) => (prev === slot.key ? null : slot.key))}
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                    <path
+                      d="M4.25 6.5 8 10.25 11.75 6.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
 
                 <div
                   id={popId}
@@ -1252,7 +1331,6 @@ export function ChartPage() {
           {(
             [
               ['ranking', t('chart.tab.ranking')],
-              ['comment', t('chart.tab.comment')],
               ['donate', t('chart.tab.donate')],
               ['wiki', t('chart.tab.wiki')],
             ] as Array<[ChartTab, string]>
@@ -1273,7 +1351,7 @@ export function ChartPage() {
         {/* Tab 1: Ranking */}
         {activeTab === 'ranking' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="filter-bar">
+            <div className="filter-bar chart-rank-filter-bar">
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button
                   type="button"
@@ -1291,6 +1369,24 @@ export function ChartPage() {
                 >
                   {ct(lang, 'chart.ranking.pro')}
                 </button>
+                <span style={{ inlineSize: 1, blockSize: 16, background: 'var(--hairline-mid)', marginInline: 4 }} />
+                <DockFilterMenu<RankJudge>
+                  value={rankJudge}
+                  options={judgeFilterOptions}
+                  ariaLabel={ct(lang, 'chart.ranking.judge.label')}
+                  triggerIcon={rankJudge >= 0 ? <span className={`judge-dot is-j${rankJudge}`} /> : undefined}
+                  triggerLabel={
+                    rankJudge >= 0 ? JUDGE_LABELS[rankJudge] : ct(lang, 'chart.ranking.judge.all')
+                  }
+                  open={judgeMenuOpen}
+                  dockVisible
+                  align="start"
+                  portal
+                  className={`is-inline${rankJudge >= 0 ? ' is-filtered' : ''}`}
+                  onOpen={() => setJudgeMenuOpen(true)}
+                  onClose={() => setJudgeMenuOpen(false)}
+                  onSelect={(val) => setRankJudge(val)}
+                />
                 <span style={{ inlineSize: 1, blockSize: 16, background: 'var(--hairline-mid)', marginInline: 4 }} />
                 {(
                   [
@@ -1317,7 +1413,6 @@ export function ChartPage() {
                     ['all', t('chart.ranking.mod.all')],
                     ['noMod', t('chart.ranking.noMod')],
                     ['noSpeed', t('chart.ranking.noSpeed')],
-                    ['noModNoSpeed', t('chart.ranking.noModNoSpeed')],
                   ] as Array<[RankMod, string]>
                 ).map(([m, label]) => (
                   <button
@@ -1416,6 +1511,7 @@ export function ChartPage() {
                           data-uid={item.uid}
                           className={[
                             'rank-row',
+                            item.uid > 0 ? 'is-clickable' : '',
                             isTop3 ? 'is-top3' : '',
                             isMe ? 'is-me' : '',
                             banner.visible ? 'has-banner' : '',
@@ -1424,7 +1520,18 @@ export function ChartPage() {
                             .join(' ')}
                           onPointerEnter={(ev) => onChartRowEnter(item.uid, isTop3, ev.pointerType)}
                           onPointerLeave={() => onChartRowLeave(item.uid)}
+                          onClick={(ev) => {
+                            if (item.uid > 0) handleInteractiveRowClick(ev, `/player/${item.uid}`, navigate)
+                          }}
                         >
+                          {item.uid > 0 && (
+                            <Link
+                              href={`/player/${item.uid}`}
+                              className="rank-row-hitarea"
+                              tabIndex={-1}
+                              aria-hidden="true"
+                            />
+                          )}
                           {banner.url && (
                             <div
                               className={`rank-row-banner${banner.visible ? ' is-visible' : ''}`}
@@ -1440,14 +1547,14 @@ export function ChartPage() {
                             </div>
                           )}
 
-                          <div className="rank-cell-col" role="cell">
+                          <div className="rank-cell-col" data-col="rank" role="cell">
                             <span
                               className={`rank-circle${rankNo === 1 ? ' is-top' : ''}${isTop3 ? ' is-podium' : ''}`}
                             >
                               {rankNo}
                             </span>
                           </div>
-                          <div className="rank-cell-col" role="cell">
+                          <div className="rank-cell-col" data-col="player" role="cell">
                             <div className="table-player-cell">
                               <AvatarImage
                                 src={avatarUidUrl(item.uid)}
@@ -1457,18 +1564,30 @@ export function ChartPage() {
                                 width={isTop3 ? 52 : 28}
                                 height={isTop3 ? 52 : 28}
                               />
-                              <Link
-                                href={`/player/${item.uid}`}
-                                className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}
-                              >
-                                {item.username || t('chart.ranking.unknown')}
-                              </Link>
+                              {(() => {
+                                const nameColor = getChartPlayerNameColor(item.uid)
+                                return (
+                                  <Link
+                                    href={`/player/${item.uid}`}
+                                    className={`rank-player-name${isTop3 ? ' is-top3' : ''}${nameColor ? ' is-colored-name' : ''}`}
+                                    style={
+                                      nameColor
+                                        ? ({ '--player-name-color': nameColor } as CSSProperties)
+                                        : undefined
+                                    }
+                                    onPointerEnter={(ev) => onChartNameEnter(item.uid, ev.pointerType)}
+                                    onPointerLeave={() => onChartNameLeave(item.uid)}
+                                  >
+                                    {item.username || t('chart.ranking.unknown')}
+                                  </Link>
+                                )
+                              })()}
                             </div>
                           </div>
-                          <div className="rank-cell-col is-num rank-mod-cell" role="cell">
+                          <div className="rank-cell-col is-num rank-mod-cell" data-col="mod" role="cell">
                             {modKeys.length > 0 && <ModIcons value={item.mod} size={24} />}
                           </div>
-                          <div className="rank-cell-col is-num" role="cell">
+                          <div className="rank-cell-col is-num" data-col="grade" role="cell">
                             <div className="grade-cell" tabIndex={hasTooltip ? 0 : undefined}>
                               {validJudge !== undefined && (
                                 <span className={`judge-dot is-j${validJudge}`} />
@@ -1497,13 +1616,13 @@ export function ChartPage() {
                               )}
                             </div>
                           </div>
-                          <div className="rank-cell-col is-num table-score-val" role="cell">
+                          <div className="rank-cell-col is-num table-score-val" data-col="score" role="cell">
                             {Number.isFinite(item.score) ? item.score.toLocaleString() : '—'}
                           </div>
-                          <div className="rank-cell-col is-num" role="cell">
+                          <div className="rank-cell-col is-num" data-col="acc" role="cell">
                             {Number.isFinite(item.acc) ? `${item.acc.toFixed(2)}%` : '—'}
                           </div>
-                          <div className="rank-cell-col is-num table-combo-cell" role="cell">
+                          <div className="rank-cell-col is-num table-combo-cell" data-col="combo" role="cell">
                             <span style={{ fontWeight: item.fc ? 700 : 400 }}>
                               {Number.isFinite(item.combo) ? item.combo.toLocaleString() : 0}x
                             </span>
@@ -1515,6 +1634,7 @@ export function ChartPage() {
                           </div>
                           <div
                             className="rank-cell-col is-num table-time-cell"
+                            data-col="time"
                             role="cell"
                             title={item.time ? new Date(item.time * 1000).toLocaleString() : undefined}
                           >
@@ -1539,17 +1659,7 @@ export function ChartPage() {
           </div>
         )}
 
-        {/* Tab 2: Comments */}
-        {activeTab === 'comment' && chartId && (
-          <CommentThread
-            resetKey={chartId}
-            fetchComments={fetchChartCommentsCb}
-            submitComment={submitChartCommentCb}
-            deleteComment={deleteChartCommentCb}
-          />
-        )}
-
-        {/* Tab 3: Donate */}
+        {/* Tab 2: Donate */}
         {activeTab === 'donate' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <form
@@ -1587,43 +1697,73 @@ export function ChartPage() {
               </div>
             ) : (
               <div className="topic-stack">
-                {donates.map((item, idx) => (
-                  <div key={`${item.uid}-${item.time}-${idx}`} className="topic-card">
-                    <div className="table-player-cell">
-                      <AvatarImage
-                        src={item.uid ? avatarUidUrl(item.uid) : undefined}
-                        seed={item.uid}
-                        alt={item.username ?? ''}
-                        className="avatar-img avatar-sm"
-                        width={28}
-                        height={28}
-                      />
-                      {item.uid ? (
-                        <Link href={`/player/${item.uid}`} style={{ fontWeight: 600 }}>
-                          {item.username || `UID ${item.uid}`}
-                        </Link>
-                      ) : (
-                        <strong>{item.username || '—'}</strong>
-                      )}
-                      <span className="num" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-                        {item.time ? new Date(item.time * 1000).toLocaleDateString() : ''}
+                {donates.map((item, idx) => {
+                  const donateInner = (
+                    <>
+                      <div className="table-player-cell">
+                        <AvatarImage
+                          src={item.uid ? avatarUidUrl(item.uid) : undefined}
+                          seed={item.uid}
+                          alt={item.username ?? ''}
+                          className="avatar-img avatar-sm"
+                          width={28}
+                          height={28}
+                        />
+                        <strong style={{ fontWeight: 600, color: 'var(--ink-900)' }}>
+                          {item.username || (item.uid ? `UID ${item.uid}` : '—')}
+                        </strong>
+                        <span className="num" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+                          {item.time ? new Date(item.time * 1000).toLocaleDateString() : ''}
+                        </span>
+                      </div>
+                      <span className="pill-tag is-ink mono num">
+                        {t('chart.donate.gold', { value: item.gold })}
                       </span>
+                    </>
+                  )
+                  return item.uid ? (
+                    <Link
+                      key={`${item.uid}-${item.time}-${idx}`}
+                      href={`/player/${item.uid}`}
+                      className="topic-card"
+                    >
+                      {donateInner}
+                    </Link>
+                  ) : (
+                    <div key={`${item.uid}-${item.time}-${idx}`} className="topic-card">
+                      {donateInner}
                     </div>
-                    <span className="pill-tag is-ink mono num">
-                      {t('chart.donate.gold', { value: item.gold })}
-                    </span>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
         )}
 
-        {/* Tab 4: Wiki */}
+        {/* Tab 3: Wiki */}
         {activeTab === 'wiki' && chartId && (
           <WikiViewer cid={chartId} emptyText={t('chart.wiki.empty')} />
         )}
       </section>
+
+      {/* Persistent Expanded Chart Message Board (always visible below tabs, never hidden on tab switch) */}
+      {chartId && (
+        <section
+          id="chart-comments"
+          className="section-block"
+          aria-label={vt(lang, 'daily.lounge.title')}
+        >
+          <div className="section-bar">
+            <h2>{vt(lang, 'daily.lounge.title')}</h2>
+          </div>
+          <CommentThread
+            resetKey={chartId}
+            fetchComments={fetchChartCommentsCb}
+            submitComment={submitChartCommentCb}
+            deleteComment={deleteChartCommentCb}
+          />
+        </section>
+      )}
     </>
   )
 }

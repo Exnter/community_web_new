@@ -463,7 +463,6 @@
   background: var(--ink-200);
 }
 .v3-clarity-page .g_tmpl_event > a {
-  display: block;
   inline-size: 64px;
   block-size: 64px;
   border-radius: 10px;
@@ -645,285 +644,1079 @@
   font-size: 13.5px;
 }
 
-/* V3 Wiki Dynamic Templates styled in Clarity inside WikiViewer */
-.wiki-body .g_tmpl_activity {
-  margin-block: 10px;
-  border-radius: 16px;
-  background: var(--surface-soft);
+/* ==========================================================================
+   V3 WIKI DYNAMIC TEMPLATES (Clarity Monochrome Compatibility)
+   Covers React-mounted Event charts / RankingBars inside .wiki-body AND
+   all 13 Malody wiki template fallbacks:
+   _event, _event_chart, _activity, _chart, _eventsum, _event3, _level,
+   _first, _user, _grouplist, _login, _action, _achieve, _vote, _voted
+   ========================================================================== */
+
+/* Segmented Wiki HTML Rhythm & Feishu External Doc Embed */
+.wiki-body > .wiki-html-seg:first-child > :first-child {
+  margin-block-start: 0;
+}
+.wiki-body > .wiki-html-seg:last-child > :last-child {
+  margin-block-end: 0;
+}
+.wiki-body > .wiki-html-seg > :last-child {
+  margin-block-end: 0;
+}
+.wiki-body.wiki-feishu-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wiki-body .wiki-feishu-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+}
+.wiki-body .wiki-feishu-meta {
+  font-size: 13px;
+  color: var(--ink-500);
+}
+.wiki-body .wiki-feishu-bar a {
+  text-decoration: none;
+  color: var(--ink-900);
+}
+.wiki-body .wiki-feishu-frame {
+  inline-size: 100%;
+  block-size: min(82vh, 960px);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 14px;
+  background: var(--surface);
+  margin: 0;
+  display: block;
+}
+
+/* Native Event Beatmap Grid (.beatmap-grid / .bm-card) Nested in Wiki .surface-sheet */
+.wiki-body .wiki-event-grid {
+  margin-block: 14px 24px;
+  gap: 14px;
+}
+.wiki-body .wiki-event-grid.is-single {
+  grid-template-columns: minmax(0, 520px);
+}
+.wiki-body .wiki-event-grid.is-single.has-activity {
+  grid-template-columns: minmax(0, 560px);
+}
+.wiki-body .wiki-event-grid .bm-card {
+  text-decoration: none;
+  color: inherit;
+  background: var(--canvas);
+  border-radius: 20px;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.055);
+  transition:
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    box-shadow var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .wiki-event-grid .bm-card:hover {
+  background: #fafbfc;
+  background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+  color: inherit;
+  box-shadow:
+    0 2px 10px rgba(15, 23, 42, 0.04),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.085);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wiki-body .wiki-event-grid .bm-card:hover {
+    transform: none;
+  }
+  .wiki-body .wiki-event-grid .bm-card:hover .bm-thumb img {
+    transform: none; /* restore ref: scale(1.012) */
+  }
+}
+.wiki-body .wiki-event-grid .bm-thumb img {
+  margin: 0;
+  border-radius: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wiki-body .wiki-event-grid .bm-card-bg img {
+  margin: 0;
+  border-radius: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  height: 100%;
+  max-inline-size: none;
+  object-fit: cover;
+  display: block;
+  transform: none;
+  transition: none;
+}
+.wiki-body .wiki-event-grid .bm-card .pill-tag:not(.is-ink) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.wiki-body .wiki-event-grid .bm-card.wiki-activity-card {
+  padding-inline-end: 20px;
+}
+.wiki-body .wiki-event-grid .wiki-activity-aside {
+  position: relative;
+  padding-inline-start: 20px;
+  min-inline-size: 92px;
+  max-inline-size: 180px;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  text-align: right;
+  flex: none;
+}
+.wiki-body .wiki-event-grid .wiki-activity-aside::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 16px;
+  inline-size: 1px;
+  background: rgba(15, 23, 42, 0.08);
+}
+.wiki-body .wiki-event-grid .wiki-activity-eyebrow {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ink-400);
+  letter-spacing: 0.01em;
+}
+.wiki-body .wiki-event-grid .wiki-activity-val {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--ink-900);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-body .wiki-event-grid .wiki-activity-detail {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-400);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wiki-body .wiki-event-grid .wiki-activity-goals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-block-start: 2px;
+}
+.wiki-body .wiki-event-grid .wiki-activity-goal-line {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink-700);
+  word-break: break-word;
+}
+.wiki-body .wiki-event-grid .wiki-activity-desc {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  padding-block-start: 9px;
+  border-block-start: 1px solid rgba(15, 23, 42, 0.06);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+
+/* Native Event RankingBars (.rank-board-event) Nested in Wiki .surface-sheet */
+.wiki-body .wiki-rank-section {
+  margin-block: 14px 8px;
+}
+.wiki-body .wiki-rank-section .rank-board-body {
+  gap: 8px;
+}
+.wiki-body .wiki-rank-section .rank-row {
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.048);
+  transition:
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    box-shadow var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .wiki-rank-section .rank-row:hover,
+.wiki-body .wiki-rank-section .rank-row:focus-within {
+  background: #fafbfc;
+  background: color-mix(in srgb, var(--canvas) 55%, var(--surface));
+  box-shadow:
+    0 2px 8px rgba(15, 23, 42, 0.035),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.075);
+}
+.wiki-body .wiki-rank-section .rank-row.is-top3 {
+  background: var(--canvas);
+  box-shadow:
+    0 1px 6px rgba(15, 23, 42, 0.03),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.07);
+}
+.wiki-body .wiki-rank-section .rank-row.is-top3:hover,
+.wiki-body .wiki-rank-section .rank-row.is-top3:focus-within {
+  background: #fafbfc;
+  background: color-mix(in srgb, var(--canvas) 50%, var(--surface));
+  box-shadow:
+    0 3px 12px rgba(15, 23, 42, 0.048),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.09);
+}
+.wiki-body .wiki-rank-section .rank-row.is-me {
+  background: linear-gradient(
+    100deg var(--in-oklab),
+    var(--me-grad-start) 0%,
+    var(--me-grad-mid) 48%,
+    var(--me-grad-end) 100%
+  );
+  box-shadow:
+    0 2px 12px rgba(65, 144, 231, 0.1),
+    inset 0 0 0 1px rgba(65, 144, 231, 0.22);
+}
+/* Neutralize .wiki-body prose img & anchor rules inside RankingBars */
+.wiki-body .wiki-rank-section .rank-row-banner img {
+  margin: 0;
+  border-radius: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  height: 100%;
+  max-inline-size: none;
+  object-fit: cover;
+}
+.wiki-body .wiki-rank-section .avatar-img {
+  margin: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+.wiki-body .wiki-rank-section .avatar-img.avatar-lg {
+  inline-size: 52px;
+  block-size: 52px;
+  height: 52px;
+}
+.wiki-body .wiki-rank-section .avatar-img.avatar-sm {
+  inline-size: 28px;
+  block-size: 28px;
+  height: 28px;
+}
+.wiki-body .wiki-rank-section .rank-player-name {
+  color: var(--ink-900);
+  text-decoration: none;
+}
+.wiki-body .wiki-rank-section .rank-player-name:hover {
+  color: var(--brand-600);
+  text-decoration: none;
+}
+.wiki-body .wiki-rank-section .rank-circle:not(.is-top) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.07);
+}
+.wiki-body .wiki-rank-section .ranking-bar-track {
+  background: rgba(15, 23, 42, 0.075);
+}
+.wiki-body .wiki-rank-section .rank-row.has-banner .ranking-bar-track {
+  background: rgba(15, 23, 42, 0.095);
+}
+.wiki-body .wiki-rank-section .rank-row.is-top3 .rank-row-banner.is-visible {
+  opacity: 0.24;
+}
+.wiki-body .wiki-rank-section .rank-row.is-top3:hover .rank-row-banner.is-visible,
+.wiki-body .wiki-rank-section .rank-row.is-top3:focus-within .rank-row-banner.is-visible {
+  opacity: 0.29;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wiki-body .wiki-rank-section .rank-row.is-top3:hover .rank-row-banner.is-visible img,
+  .wiki-body .wiki-rank-section .rank-row:not(.is-top3) .rank-row-banner.is-visible img {
+    transform: scale(1.015);
+  }
+}
+
+/* Grouped Card & User Grids */
+.wiki-body .wiki-tmpl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 16px;
+}
+.wiki-body .wiki-tmpl-grid.is-single {
+  grid-template-columns: minmax(0, 520px);
+}
+.wiki-body .wiki-tmpl-grid.is-first {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.wiki-body .wiki-tmpl-grid > .g_tmpl_event,
+.wiki-body .wiki-tmpl-grid > .g_tmpl_activity,
+.wiki-body .wiki-tmpl-grid > .g_tmpl_first {
+  margin-block: 0;
+}
+.wiki-body .wiki-tmpl-user-grid,
+.wiki-body .g_tmpl_grouplist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 14px;
+}
+
+/* _event & _event_chart Cards */
+.wiki-body .g_tmpl_event {
+  margin-block: 12px;
   padding: 12px;
-  transition: background var(--dur-fast) var(--ease-apple-globalnav);
+  border-radius: 16px;
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-inline-size: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    border-color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .g_tmpl_event:hover {
+  background: var(--surface-soft);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+.wiki-body .g_tmpl_event > a,
+.wiki-body .g_tmpl_event .g_tmpl_event_cover {
+  inline-size: 68px;
+  block-size: 68px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex: none;
+  display: block;
+  background: var(--surface-soft);
+  text-decoration: none;
+}
+.wiki-body .g_tmpl_event .g_cover_img,
+.wiki-body .g_tmpl_activity .g_cover_img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  margin: 0;
+  border-radius: 0;
+  display: block;
+  transition: transform var(--dur-fast) var(--ease-apple);
+}
+.wiki-body .g_tmpl_event:hover .g_cover_img,
+.wiki-body .g_tmpl_activity:hover .g_cover_img {
+  transform: scale(1.02);
+}
+.wiki-body .g_tmpl_event .right {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.wiki-body .g_tmpl_event .g_tmpl_event_head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.wiki-body .g_tmpl_event p {
+  margin: 0;
+}
+.wiki-body .g_tmpl_event .right .title {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink-900);
+}
+.wiki-body .g_tmpl_event .right .title img,
+.wiki-body .g_tmpl_event .g_tmpl_mode {
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 4px;
+  margin: 0;
+  flex: none;
+  object-fit: contain;
+  display: block;
+}
+.wiki-body .g_tmpl_event .g_tmpl_event_link {
+  color: var(--ink-900);
+  text-decoration: none;
+  min-inline-size: 0;
+  flex: 1;
+  transition: color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .g_tmpl_event .g_tmpl_event_link:hover {
+  color: var(--brand-600);
+  text-decoration: none;
+}
+.wiki-body .g_tmpl_event .g_tmpl_event_sub {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-600);
+}
+.wiki-body .g_tmpl_event .g_tmpl_event_meta,
+.wiki-body .g_tmpl_activity .g_tmpl_event_meta {
+  margin-block-start: 2px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-400);
+}
+.wiki-body .g_tmpl_cid {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-600);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-body .g_tmpl_hint {
+  color: var(--ink-400);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wiki-body .g_tmpl_event .fin {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--ink-900);
+  color: var(--surface);
+  letter-spacing: 0.01em;
+}
+
+/* _activity & _chart Cards */
+.wiki-body .g_tmpl_activity {
+  margin-block: 12px;
+  border-radius: 16px;
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  transition:
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    border-color var(--dur-fast) var(--ease-apple-globalnav);
 }
 .wiki-body .g_tmpl_activity:hover {
-  background: var(--ink-200);
+  background: var(--surface-soft);
+  border-color: rgba(15, 23, 42, 0.1);
 }
 .wiki-body .g_tmpl_activity > a {
   display: flex;
   align-items: center;
   gap: 14px;
+  padding: 12px;
   text-decoration: none;
   color: var(--ink-900);
+  min-inline-size: 0;
 }
 .wiki-body .g_tmpl_activity .g_cover {
-  inline-size: 64px;
-  block-size: 64px;
+  inline-size: 68px;
+  block-size: 68px;
   border-radius: 10px;
+  overflow: hidden;
   background-size: cover;
   background-position: center;
-  flex-shrink: 0;
+  background-color: var(--surface-soft);
+  flex: none;
 }
 .wiki-body .g_tmpl_activity .right {
   min-inline-size: 0;
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .wiki-body .g_tmpl_activity p {
   margin: 0;
   line-height: 1.4;
 }
-.wiki-body .g_tmpl_activity .sub,
+.wiki-body .g_tmpl_activity .g_tmpl_title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+.wiki-body .g_tmpl_activity .sub {
+  font-size: 12.5px;
+  color: var(--ink-600);
+}
+.wiki-body .g_tmpl_activity .goal {
+  margin-block-start: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-400);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 .wiki-body .g_tmpl_activity .cond,
 .wiki-body .g_tmpl_activity .desc {
   font-size: 12.5px;
-  color: var(--ink-500);
+  color: var(--ink-600);
 }
+
+/* _eventsum Leaderboard (.score_area) */
+.wiki-body .score_area {
+  display: block !important;
+  inline-size: 100%;
+  margin-block: 16px;
+  border-radius: 18px;
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  overflow: hidden;
+}
+.wiki-body .score_area .list_head {
+  display: grid;
+  grid-template-columns: 44px minmax(148px, 240px) minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-400);
+  border-block-end: 1px solid var(--hairline);
+}
+.wiki-body .score_area .list_head .rank {
+  text-align: center;
+}
+.wiki-body .score_area .list_head .name {
+  text-align: left;
+}
+.wiki-body .score_area .list_head .score {
+  text-align: right;
+}
+.wiki-body .score_area ul.list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.wiki-body .score_area ul.list > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px minmax(148px, 240px) minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 18px;
+  min-block-size: 44px;
+  transition: background-color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .score_area ul.list > li + li::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 18px;
+  block-size: 1px;
+  background: var(--hairline);
+}
+.wiki-body .score_area ul.list > li:hover {
+  background: rgba(15, 23, 42, 0.025);
+}
+.wiki-body .score_area ul.list > li.top {
+  min-block-size: 56px;
+  padding-block: 11px;
+  background: rgba(255, 255, 255, 0.72);
+}
+.wiki-body .score_area ul.list > li.top:hover {
+  background: var(--surface);
+}
+.wiki-body .score_area span.rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-400);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-body .score_area span.rank img {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin: 0;
+  display: block;
+}
+.wiki-body .score_area .label {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 50%;
+  font-style: normal;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--ink-900);
+  color: var(--surface);
+}
+.wiki-body .score_area .label.top-1 {
+  background: var(--ink-900);
+}
+.wiki-body .score_area .label.top-2 {
+  background: var(--ink-700);
+}
+.wiki-body .score_area .label.top-3 {
+  background: var(--ink-500);
+}
+.wiki-body .score_area span.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.wiki-body .score_area span.name .avatar {
+  display: inline-flex;
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--surface-soft);
+}
+.wiki-body .score_area span.name .avatar img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  margin: 0;
+  border-radius: 50%;
+  display: block;
+}
+.wiki-body .score_area span.name a {
+  color: var(--ink-900);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wiki-body .score_area li.top span.name a {
+  font-weight: 600;
+}
+.wiki-body .score_area span.name a:hover {
+  color: var(--brand-600);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wiki-body .score_area ul.list span.bar {
+  display: block;
+  block-size: 6px;
+  border-radius: var(--r-pill);
+  background: rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+.wiki-body .score_area ul.list span.bar > i {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--ink-400);
+}
+.wiki-body .score_area li.top span.bar > i {
+  background: var(--ink-900);
+}
+.wiki-body .score_area li.top.is-rank-2 span.bar > i {
+  background: var(--ink-700);
+}
+.wiki-body .score_area li.top.is-rank-3 span.bar > i {
+  background: var(--ink-500);
+}
+.wiki-body .score_area span.score {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-700);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-body .score_area li.top span.score {
+  color: var(--ink-900);
+  font-size: 14px;
+}
+
+/* _event3 & _level Compact Data Lists (.g_normallist) */
+.wiki-body .g_normallist {
+  margin-block: 16px;
+  border-radius: 16px;
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  overflow: hidden;
+  max-inline-size: 560px;
+}
+.wiki-body .g_normallist .g_normallist_summary {
+  padding: 12px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-900);
+  border-block-end: 1px solid var(--hairline);
+  background: rgba(255, 255, 255, 0.65);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-body .g_normallist .list_head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-400);
+  border-block-end: 1px solid var(--hairline);
+}
+.wiki-body .g_normallist ul.list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.wiki-body .g_normallist ul.list > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 18px;
+  font-size: 13.5px;
+  color: var(--ink-700);
+  transition: background-color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .g_normallist ul.list > li + li::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 18px;
+  block-size: 1px;
+  background: var(--hairline);
+}
+.wiki-body .g_normallist ul.list > li:hover {
+  background: rgba(15, 23, 42, 0.025);
+}
+.wiki-body .g_normallist .col-main {
+  flex: 1;
+  min-inline-size: 0;
+}
+.wiki-body .g_normallist .col-main a {
+  color: var(--ink-900);
+  text-decoration: none;
+  font-weight: 500;
+}
+.wiki-body .g_normallist .col-main a:hover {
+  color: var(--brand-600);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wiki-body .g_normallist .col-val {
+  flex: none;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink-900);
+}
+
+/* _first First-Clear Showcase Card */
+.wiki-body .g_tmpl_first {
+  margin-block: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.05);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+}
+.wiki-body .g_tmpl_first .avatar {
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex: none;
+  background: var(--surface-soft);
+}
+.wiki-body .g_tmpl_first .avatar img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  margin: 0;
+  border-radius: 50%;
+  display: block;
+}
+.wiki-body .g_tmpl_first .right {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wiki-body .g_tmpl_first .right a {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-900);
+  text-decoration: none;
+}
+.wiki-body .g_tmpl_first .right a:hover {
+  color: var(--brand-600);
+}
+.wiki-body .g_tmpl_first .right p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-400);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-body .g_tmpl_first .logo {
+  inline-size: 36px;
+  block-size: 36px;
+  object-fit: contain;
+  margin: 0;
+  border-radius: 8px;
+  flex: none;
+}
+.wiki-body .g_tmpl_first .empty {
+  flex: 1;
+  font-size: 13px;
+  color: var(--ink-400);
+}
+
+/* _user & _grouplist User Chips */
+.wiki-body .g_tmpl_user {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 14px 5px 5px;
+  border-radius: var(--r-pill);
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  max-inline-size: 100%;
+  vertical-align: middle;
+  margin: 0 6px 6px 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    border-color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .g_tmpl_user:hover {
+  background: var(--surface-soft);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+.wiki-body .g_tmpl_grouplist > .g_tmpl_user,
+.wiki-body .wiki-tmpl-user-grid > .g_tmpl_user {
+  margin: 0;
+}
+.wiki-body .g_tmpl_user .avatar {
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex: none;
+  background: var(--surface-soft);
+}
+.wiki-body .g_tmpl_user .avatar img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  margin: 0;
+  border-radius: 50%;
+  display: block;
+}
+.wiki-body .g_tmpl_user a {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-900);
+  text-decoration: none;
+  max-inline-size: 180px;
+}
+.wiki-body .g_tmpl_user a:hover {
+  color: var(--brand-600);
+}
+.wiki-body .g_tmpl_user.is-empty {
+  padding-inline: 12px;
+  opacity: 0.72;
+}
+.wiki-body .g_tmpl_user_empty {
+  font-size: 12.5px;
+  color: var(--ink-400);
+}
+
+/* _login & Empty Notices */
+.wiki-body .g_tmpl_login,
+.wiki-body .g_tmpl_empty {
+  margin-block: 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--canvas);
+  border: 1px dashed rgba(15, 23, 42, 0.14);
+  color: var(--ink-500);
+  font-size: 13px;
+}
+.wiki-body .score_area .g_tmpl_empty {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  text-align: center;
+  padding: 24px 16px;
+}
+
+/* _action, _achieve & _vote Pills */
 .wiki-body .g_action {
   display: inline-flex;
   align-items: center;
-  padding: 8px 16px;
+  padding: 8px 18px;
+  margin: 6px 8px 6px 0;
   border-radius: var(--r-pill);
   background: var(--ink-900);
   color: var(--surface) !important;
   text-decoration: none !important;
   font-size: 13px;
   font-weight: 500;
+  transition: opacity var(--dur-fast) var(--ease-apple-globalnav);
 }
-
-/* V3 Wiki 动态模板：活动谱面卡片 g_tmpl_event（沿用 g_tmpl_activity 的 Clarity 卡片语言） */
-.wiki-body .g_tmpl_event:not(.song-chart-card) {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-block: 10px;
-  padding: 12px;
-  border-radius: 16px;
-  background: var(--surface-soft);
-  transition: background var(--dur-fast) var(--ease-apple-globalnav);
-}
-.wiki-body .g_tmpl_event:not(.song-chart-card):hover {
-  background: var(--ink-200);
-}
-.wiki-body .g_tmpl_event:not(.song-chart-card) > a {
-  display: block; /* a 默认 inline，宽高不生效 */
-  inline-size: 64px;
-  block-size: 64px;
-  border-radius: 10px;
-  background-color: var(--ink-200);
-  background-size: cover;
-  background-position: center;
-  flex-shrink: 0;
-  text-decoration: none;
-}
-.wiki-body .g_tmpl_event:not(.song-chart-card) .right {
-  min-inline-size: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.wiki-body .g_tmpl_event:not(.song-chart-card) .right p {
-  margin: 0;
-  line-height: 1.4;
-  font-size: 12.5px;
-  color: var(--ink-500);
-}
-.wiki-body .g_tmpl_event:not(.song-chart-card) .right p.title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink-900);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* mode sprite 必须锁尺寸，否则 .wiki-body img 的 height:auto 会把原图放大 */
-.wiki-body .g_tmpl_event:not(.song-chart-card) .right p.title img {
-  inline-size: 20px;
-  block-size: 20px;
-  height: 20px;
-  margin: 0;
-  border-radius: 0;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-.wiki-body .g_tmpl_event:not(.song-chart-card) .textfix {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-inline-size: 0;
-}
-.wiki-body .g_tmpl_event:not(.song-chart-card) .fin {
-  align-self: flex-start;
-  display: inline-flex;
-  padding: 2px 9px;
-  border-radius: var(--r-pill);
-  background: var(--ink-900);
-  color: var(--surface);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
-/* 活动谱面卡片：只用 SongPage 的 .song-chart-card 结构与样式；
-   下面仅抵消 .wiki-body img 的通用装饰并给连续卡片留间距。 */
-.wiki-body .g_tmpl_event.song-chart-card {
-  margin-block: 10px;
-}
-.wiki-body .beatmap-grid .g_tmpl_event.song-chart-card {
-  margin-block: 0;
-}
-.wiki-body .g_tmpl_event.song-chart-card img.avatar-img {
-  margin: 0;
-}
-.wiki-body .g_tmpl_event.song-chart-card img.mode-icon {
-  margin: 0;
-  border-radius: 0;
-  height: 12px;
-}
-
-/* score_area 直接复用 /score/event 的 rank-board / event-rank-row 结构，
-   不另写一套榜单样式；仅抵消 .wiki-body img 的通用装饰。 */
-.wiki-body .score_area.rank-board {
-  margin-block: 14px;
-}
-.wiki-body .score_area img.avatar-img,
-.wiki-body .g_tmpl_event.song-chart-card img.avatar-img {
-  inline-size: 28px;
-  block-size: 28px;
-  height: 28px;
-  margin: 0;
-  border-radius: 50%;
-  color: transparent; /* 破图时不显示 alt 文字 */
-  font-size: 0;
-  object-fit: cover;
-  background: var(--surface-soft) url('/static/img/avatar-fallback.svg') center / cover no-repeat;
-}
-.wiki-body .g_tmpl_event.song-chart-card img.avatar-img {
-  inline-size: 24px;
-  block-size: 24px;
-  height: 24px;
-}
-/* 榜单名字与 /score/event 的 rank-player-name 一致：深色无下划线 */
-.wiki-body .score_area .rank-player-name {
-  color: var(--ink-900);
-  text-decoration: none;
-}
-
-/* 其它动态模板的基础容器：与 Clarity 卡片一致，避免完全无样式 */
-.wiki-body .g_tmpl_login,
-.wiki-body .g_tmpl_first,
-.wiki-body .g_normallist,
-.wiki-body .g_tmpl_votedlist {
-  margin-block: 12px;
-  padding: 16px 20px;
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-  color: var(--ink-700);
-  font-size: 13px;
-}
-.wiki-body .g_tmpl_first img.logo {
-  inline-size: 48px;
-  block-size: 48px;
-  height: 48px;
-  margin: 0 10px 0 0;
-  border-radius: 8px;
-  object-fit: contain;
-}
-.wiki-body .g_normallist .list_head,
-.wiki-body .g_normallist .list li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-block-size: 32px;
-}
-.wiki-body .g_normallist .list_head {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-500);
-}
-.wiki-body .g_normallist .list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* 其它动态模板：用户卡片、组列表、投票 */
-.wiki-body .g_tmpl_grouplist {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px;
-  margin-block: 12px;
-}
-.wiki-body .g_tmpl_user {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-  min-inline-size: 0;
-}
-.wiki-body .g_tmpl_user .avatar,
-.wiki-body .g_tmpl_user .avatar img {
-  inline-size: 40px;
-  block-size: 40px;
-  height: 40px;
-  margin: 0;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.wiki-body .g_tmpl_user .avatar img {
-  color: transparent;
-  font-size: 0;
-  object-fit: cover;
-  background: var(--surface-soft) url('/static/img/avatar-fallback.svg') center / cover no-repeat;
-}
-.wiki-body .g_tmpl_user a {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ink-900);
-  text-decoration: none;
-  font-weight: 500;
+.wiki-body .g_action:hover {
+  opacity: 0.88;
 }
 .wiki-body .g_tmpl_vote {
   display: inline-flex;
   align-items: center;
-  padding: 8px 16px;
+  justify-content: center;
+  min-inline-size: 92px;
+  padding: 7px 16px;
+  margin: 4px 8px 4px 0;
   border-radius: var(--r-pill);
-  background: var(--ink-900);
-  color: var(--surface);
+  border: 1px solid var(--ink-900);
+  background: var(--surface);
+  color: var(--ink-900) !important;
+  text-decoration: none !important;
   font-size: 13px;
-  font-weight: 500;
-  text-decoration: none;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    color var(--dur-fast) var(--ease-apple-globalnav),
+    border-color var(--dur-fast) var(--ease-apple-globalnav);
+}
+.wiki-body .g_tmpl_vote:hover {
+  background: var(--ink-900);
+  color: var(--surface) !important;
 }
 .wiki-body .g_tmpl_vote.g_tmpl_voted {
   background: var(--surface-soft);
-  color: var(--ink-700);
+  border-color: transparent;
+  color: var(--ink-500) !important;
+  cursor: default;
+  pointer-events: none;
 }
-.wiki-body .g_tmpl_votedlist > div {
+
+/* _voted Results Bar List */
+.wiki-body .g_tmpl_votedlist {
+  margin-block: 14px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--canvas);
+  border: 1px solid rgba(15, 23, 42, 0.05);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
-  padding: 6px 0;
+  max-inline-size: 620px;
 }
-.wiki-body .g_tmpl_votedlist > div i {
+.wiki-body .g_tmpl_votedlist .g_vote_row {
+  display: grid;
+  grid-template-columns: minmax(80px, 140px) minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.wiki-body .g_tmpl_votedlist .g_vote_label {
+  font-weight: 600;
+  color: var(--ink-900);
+}
+.wiki-body .g_tmpl_votedlist .g_vote_track {
   display: block;
   block-size: 8px;
   border-radius: var(--r-pill);
+  background: rgba(15, 23, 42, 0.07);
+  overflow: hidden;
+}
+.wiki-body .g_tmpl_votedlist .g_vote_track > i {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
   background: var(--ink-900);
+}
+.wiki-body .g_tmpl_votedlist .g_vote_count {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-600);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .wiki-body .wiki-event-grid,
+  .wiki-body .wiki-event-grid.is-single,
+  .wiki-body .wiki-event-grid.is-single.has-activity,
+  .wiki-body .wiki-tmpl-grid,
+  .wiki-body .wiki-tmpl-grid.is-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .wiki-body .wiki-event-grid .bm-card.wiki-activity-card {
+    grid-template-columns: 78px minmax(0, 1fr);
+    padding-inline-end: 14px;
+  }
+  .wiki-body .wiki-event-grid .wiki-activity-aside {
+    grid-column: 1 / -1;
+    padding-inline-start: 0;
+    padding-block-start: 10px;
+    border-block-start: 1px solid rgba(15, 23, 42, 0.06);
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    max-inline-size: none;
+    text-align: left;
+  }
+  .wiki-body .wiki-event-grid .wiki-activity-aside::before {
+    display: none;
+  }
+  .wiki-body .wiki-event-grid .wiki-activity-goals {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-block-start: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .wiki-body .score_area .list_head,
+  .wiki-body .score_area ul.list > li {
+    grid-template-columns: 38px minmax(0, 1fr) 76px;
+    padding-inline: 14px;
+    gap: 10px;
+  }
+  .wiki-body .score_area .bar {
+    display: none;
+  }
+  .wiki-body .score_area ul.list > li + li::before {
+    inset-inline: 14px;
+  }
 }
 
 /* Upload Progress Bar in V3 Upload Pages */

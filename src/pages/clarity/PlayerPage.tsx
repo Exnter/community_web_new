@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   fetchPlayerAchievements,
   fetchPlayerActivity,
@@ -27,17 +27,23 @@ import {
   playerBannerUrl,
   playerLabelUrl,
 } from '../../utils/formatters'
-import { chartStatsForMode, groupBadgeTone, isRedName, regionMap } from '../../utils/profile'
+import { chartStatsForMode, groupBadgeTone, isRedName, regionMap, resolvePlayerNameColor } from '../../utils/profile'
+import { seedPlayerNameColor } from '../../hooks/usePlayerBanners'
 import { parsePositiveIntId, sanitizeHref } from '../../utils/security'
 import { ct } from '../../utils/clarityText'
 import { vt } from '../../utils/v3Text'
+import { formatGradePill, normalizeJudgeLevel, resolveMGrade } from '../../utils/scoreGrade'
+import { handleInteractiveRowClick } from '../../utils/rowClick'
 import AvatarImage from '../../components/AvatarImage'
 import BackLink from '../../components/BackLink'
 import WikiViewer from '../../components/WikiViewer'
 import ClarityDialog from '../../components/ClarityDialog'
 import ModeIcon from '../../components/ModeIcon'
+import BeatmapCardBg, { pickBeatmapBgUrl } from '../../components/BeatmapCardBg'
+import ExpandableRegion, { ExpandChevron } from '../../components/ExpandableRegion'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import { BeatmapSkeletonGrid } from '../../components/Skeletons'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 
 type CollectionFilter = 'all' | 'milestones' | 'events' | 'puzzle'
 
@@ -217,7 +223,7 @@ const buildAutoTrendColumns = (values: number[]): number[] | null => {
 
 export function PlayerPage() {
   const { lang, t } = useI18n()
-  const { location } = useRouter()
+  const { location, navigate } = useRouter()
   const { isLoggedIn, uid: sessionUid } = useAuth()
 
   const playerId = useMemo(
@@ -263,6 +269,8 @@ export function PlayerPage() {
   const [selectedLabel, setSelectedLabel] = useState<RespPlayerLabelItem | null>(null)
   const [renderedLabel, setRenderedLabel] = useState<RespPlayerLabelItem | null>(null)
   const labelViewportRef = useRef<HTMLDivElement>(null)
+  const labelPrevHeightRef = useRef<number | null>(null)
+  const prevLabelExpandedRef = useRef(false)
 
   const [achievements, setAchievements] = useState<NormalizedAchieve[]>([])
   const [achieveLoading, setAchieveLoading] = useState(false)
@@ -459,11 +467,15 @@ export function PlayerPage() {
     return () => window.clearTimeout(timer)
   }, [achieveLoading, openedViaAchieveRoute])
 
-  // Measure visible badge slots dynamically
+  // Measure visible badge slots dynamically (disable JS loop on narrow touch viewports in favor of native swipe)
+  const [isNarrowBadges, setIsNarrowBadges] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+  )
   useEffect(() => {
     const el = labelViewportRef.current
     if (!el) return
     const measure = () => {
+      setIsNarrowBadges(window.innerWidth <= 768)
       const innerWidth = Math.max(0, el.clientWidth - 16)
       const count = Math.max(1, Math.floor((innerWidth + 12) / LABEL_STEP))
       setLabelVisibleCount(count)
@@ -475,7 +487,7 @@ export function PlayerPage() {
     return () => ro.disconnect()
   }, [labels.length])
 
-  const canScrollLabels = labels.length > labelVisibleCount
+  const canScrollLabels = !isNarrowBadges && labels.length > labelVisibleCount
 
   useEffect(() => {
     if (!canScrollLabels || labelExpanded || labelPaused) return
@@ -568,14 +580,24 @@ export function PlayerPage() {
   }
 
   const displayName = info?.name || info?.username || t('player.placeholder.name')
-  // 旧 V3 个人主页的「红名」特性（active/active_type 非 0），Clarity 改造时漏掉了。
+  // 旧 V3 个人主页的「红名」特性（active/active_type 非 0）
   const redName = isRedName((info ?? {}) as unknown as Record<string, unknown>)
+
+  useEffect(() => {
+    if (!info || !playerId) return
+    seedPlayerNameColor(playerId, resolvePlayerNameColor(info as unknown as Record<string, unknown>))
+  }, [info, playerId])
   const groupBadges = useMemo(() => getGroupBadges(info), [info])
   const bannerSrc = useMemo(
     () => playerBannerUrl(info?.banner ?? info?.banner_url ?? info?.bannerUrl),
     [info?.banner, info?.bannerUrl, info?.banner_url]
   )
   const hasBanner = Boolean(bannerSrc && !bannerBroken)
+
+  usePageAmbient({
+    imageUrl: hasBanner ? bannerSrc : undefined,
+    mode: selectedMode,
+  })
 
   const milestoneAchieves = useMemo(
     () => achievements.filter((a) => a.type !== 100),
@@ -602,7 +624,7 @@ export function PlayerPage() {
   const playedTimeValue = info?.playedTime ?? info?.played_time
   const goldIncomeValue = info?.goldD ?? info?.gold_d
   const areaValue = info?.area ?? info?.country
-  // 「上架 / 未上架」联动当前选中的 mode（见 utils/profile.chartStatsForMode）。
+  // 「上架 / 未上架」联动当前选中的 mode（见 utils/profile.chartStatsForMode）
   const { stable: stableChartsValue, unstable: unstableChartsValue } = chartStatsForMode(
     info as unknown as Record<string, unknown> | undefined,
     activeRank?.mode,
@@ -614,10 +636,50 @@ export function PlayerPage() {
   const ageVal = formatAge(info?.birth)
   const chartKeyword = info?.username || displayName
 
-  const visibleRecentScores = recentExpanded ? recentScores : recentScores.slice(0, 5)
-  const visibleActivities = activityExpanded ? activities : activities.slice(0, 6)
-  const visibleAchieves = achieveExpanded ? filteredAchieves : filteredAchieves.slice(0, 6)
-  const visibleCharts = chartsExpanded ? charts : charts.slice(0, 4)
+  // Smoothly animate badge viewport block-size when expanding carousel <-> multi-row grid
+  useLayoutEffect(() => {
+    const prevExpanded = prevLabelExpandedRef.current
+    prevLabelExpandedRef.current = labelExpanded
+    const el = labelViewportRef.current
+    const startH = labelPrevHeightRef.current
+    labelPrevHeightRef.current = null
+    if (!el || prevExpanded === labelExpanded || startH === null) return
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return
+    }
+    el.style.transition = 'none'
+    el.style.blockSize = ''
+    const targetH = el.getBoundingClientRect().height
+    if (Math.abs(targetH - startH) <= 2) {
+      el.style.transition = ''
+      return
+    }
+    el.style.blockSize = `${startH}px`
+    void el.offsetHeight
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      el.removeEventListener('transitionend', onEnd)
+      window.clearTimeout(timer)
+      el.style.transition = ''
+      el.style.blockSize = ''
+    }
+    const onEnd = (ev: TransitionEvent) => {
+      if (ev.target === el && ev.propertyName === 'block-size') finish()
+    }
+    el.addEventListener('transitionend', onEnd)
+    el.style.transition = 'block-size 380ms var(--ease-apple-sheet)'
+    el.style.blockSize = `${targetH}px`
+    const timer = window.setTimeout(finish, 410)
+    return () => {
+      el.removeEventListener('transitionend', onEnd)
+      window.clearTimeout(timer)
+    }
+  }, [labelExpanded])
 
   const numFmt = useMemo(() => new Intl.NumberFormat(lang), [lang])
 
@@ -685,7 +747,9 @@ export function PlayerPage() {
         {infoError ? (
           <div className="clarity-notice is-error">{infoError}</div>
         ) : (
-          <div className={`surface-sheet player-master-card${hasBanner ? ' has-banner' : ''}`}>
+          <div
+            className={`surface-sheet player-master-card${hasBanner ? ' has-banner' : ''}${infoLoading ? ' is-loading' : ''}`}
+          >
             {/* Optional Seamless Edge-to-Edge Top Banner */}
             {hasBanner && bannerSrc && (
               <button
@@ -991,12 +1055,14 @@ export function PlayerPage() {
             {bioState.hasContent && (
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn-ghost expand-toggle-btn"
+                aria-expanded={bioExpanded}
                 onClick={() => setBioExpanded((prev) => !prev)}
               >
                 {bioExpanded
                   ? ct(lang, 'player.bio.collapse')
                   : ct(lang, 'player.bio.expand')}
+                <ExpandChevron expanded={bioExpanded} />
               </button>
             )}
           </div>
@@ -1030,12 +1096,14 @@ export function PlayerPage() {
                 {recentScores.length > 5 && (
                   <button
                     type="button"
-                    className="btn-ghost"
+                    className="btn-ghost expand-toggle-btn"
+                    aria-expanded={recentExpanded}
                     onClick={() => setRecentExpanded((prev) => !prev)}
                   >
                     {recentExpanded
                       ? ct(lang, 'player.section.showLess')
                       : `${ct(lang, 'player.section.showMore')} (+${recentScores.length - 5})`}
+                    <ExpandChevron expanded={recentExpanded} />
                   </button>
                 )}
               </div>
@@ -1054,104 +1122,128 @@ export function PlayerPage() {
                 </div>
               ) : recentScores.length === 0 ? (
                 <p className="player-empty-line">{ct(lang, 'player.recent.empty')}</p>
-              ) : (
-                <div className="score-feed-sheet">
-                  {visibleRecentScores.map((item, idx) => {
-                    const cid = item.chart_id ?? item.chart?.id
-                    const song = item.chart?.song
-                    const title = song?.title || (cid ? `Chart #${cid}` : 'Chart')
-                    const version = item.chart?.display_version || item.chart?.version || ''
-                    const cover = coverUrl(song?.cover_url || song?.cover)
-                    const dateObj = toDateValue(item.time)
-                    const timeText =
-                      item.time_from_now || (dateObj ? dateObj.toLocaleDateString() : '')
-                    const judgeLevel =
-                      item.judge !== undefined && item.judge >= 0 && item.judge <= 4
-                        ? item.judge
-                        : undefined
-                    const modSource =
-                      item.mod !== undefined && item.mod > 0 ? item.mod : item.mod_str
-                    const modKeys = decodeModKeys(modSource)
-                    const hasModDisplay =
-                      modKeys.length > 0 ||
-                      (typeof modSource === 'string' &&
-                        modSource.trim() !== '' &&
-                        !/^(none|no mod|nomod|0|无|無|无 mod|無 mod|mod なし|-|—)$/i.test(
-                          modSource.trim()
-                        ))
+              ) : (() => {
+                const renderScoreRow = (item: RespPlayerRecentScoreItem, idx: number) => {
+                  const cid = item.chart_id ?? item.chart?.id
+                  const song = item.chart?.song
+                  const title = song?.title || (cid ? `Chart #${cid}` : 'Chart')
+                  const version = item.chart?.display_version || item.chart?.version || ''
+                  const cover = coverUrl(song?.cover_url || song?.cover)
+                  const dateObj = toDateValue(item.time)
+                  const timeText =
+                    item.time_from_now || (dateObj ? dateObj.toLocaleDateString() : '')
+                  const judgeLevel =
+                    normalizeJudgeLevel(item.judge) ?? normalizeJudgeLevel(item.judge_str)
+                  const mGrade = resolveMGrade({
+                    rank: item.rank,
+                    acc: item.acc,
+                    best: item.best,
+                    cool: item.cool,
+                    good: item.good,
+                    miss: item.miss,
+                    fc: item.fc,
+                  })
+                  const gradeText = formatGradePill(judgeLevel, mGrade)
+                  const hasGradeDisplay = gradeText !== '-'
+                  const isTopGrade = mGrade === 'M5'
+                  const modSource =
+                    item.mod !== undefined && item.mod > 0 ? item.mod : item.mod_str
+                  const modKeys = decodeModKeys(modSource)
+                  const hasModDisplay = modKeys.length > 0
 
-                    return (
-                      <div
-                        key={`${cid ?? 0}-${item.time ?? idx}-${idx}`}
-                        className="score-feed-row"
-                      >
-                        <img
-                          src={cover}
-                          alt={title}
-                          className="score-feed-thumb"
-                          width={48}
-                          height={48}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
+                  return (
+                    <div
+                      key={`${cid ?? 0}-${item.time ?? idx}-${idx}`}
+                      className={`score-feed-row${cid ? ' is-clickable' : ''}`}
+                      onClick={(ev) => {
+                        if (cid) handleInteractiveRowClick(ev, `/chart/${cid}`, navigate)
+                      }}
+                    >
+                      {cid && (
+                        <Link
+                          href={`/chart/${cid}`}
+                          className="score-feed-hitarea"
+                          tabIndex={-1}
+                          aria-hidden="true"
                         />
-                        <div className="score-feed-info">
-                          <div className="score-feed-title-line">
-                            {cid ? (
-                              <Link href={`/chart/${cid}`} className="score-row-title">
-                                {title}
-                              </Link>
-                            ) : (
-                              <span className="score-row-title">{title}</span>
-                            )}
-                            {item.mode !== undefined && (
-                              <span className="score-feed-mode">
-                                <ModeIcon mode={item.mode} size={12} />
-                                {modeLabel(item.mode)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="score-row-sub">
-                            {version && <span>{version}</span>}
-                            {version && timeText && <span aria-hidden="true">·</span>}
-                            {timeText && <span className="num">{timeText}</span>}
-                            {hasModDisplay && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <ModIcons
-                                  value={modSource}
-                                  size={17}
-                                  variant="badge"
-                                  className="score-feed-mods"
-                                />
-                              </>
-                            )}
-                            {item.judge_str && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="score-feed-judge">
-                                  {judgeLevel !== undefined && (
-                                    <span className={`judge-dot is-j${judgeLevel}`} />
-                                  )}
-                                  Judge {item.judge_str}
-                                </span>
-                              </>
-                            )}
-                          </div>
+                      )}
+                      <img
+                        src={cover}
+                        alt={title}
+                        className="score-feed-thumb"
+                        width={48}
+                        height={48}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="score-feed-info">
+                        <div className="score-feed-title-line">
+                          {cid ? (
+                            <Link href={`/chart/${cid}`} className="score-row-title">
+                              {title}
+                            </Link>
+                          ) : (
+                            <span className="score-row-title">{title}</span>
+                          )}
+                          {item.mode !== undefined && (
+                            <span className="score-feed-mode">
+                              <ModeIcon mode={item.mode} size={12} />
+                              {modeLabel(item.mode)}
+                            </span>
+                          )}
                         </div>
-                        <div className="score-feed-nums num">
-                          <strong className="score-feed-score">
-                            {item.score !== undefined ? numFmt.format(item.score) : '—'}
-                          </strong>
-                          <span className="score-feed-acc">
-                            {item.acc !== undefined ? `${item.acc.toFixed(2)}%` : '—'}
-                            {item.combo !== undefined ? ` · ${numFmt.format(item.combo)}x` : ''}
-                          </span>
+                        <div className="score-row-sub">
+                          {version && <span>{version}</span>}
+                          {version && timeText && <span aria-hidden="true">·</span>}
+                          {timeText && <span className="num">{timeText}</span>}
                         </div>
                       </div>
-                    )
-                  })}
-                </div>
-              )}
+
+                      {hasModDisplay && (
+                        <div className="score-feed-mods">
+                          <ModIcons value={modSource} size={22} />
+                        </div>
+                      )}
+
+                      {hasGradeDisplay && (
+                        <div className="score-feed-grade">
+                          {judgeLevel !== undefined && (
+                            <span className={`judge-dot is-j${judgeLevel}`} aria-hidden="true" />
+                          )}
+                          <span className={`pill-tag${isTopGrade ? ' is-ink' : ''}`}>
+                            {gradeText}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="score-feed-nums num">
+                        <strong className="score-feed-score">
+                          {item.score !== undefined ? numFmt.format(item.score) : '—'}
+                        </strong>
+                        <span className="score-feed-acc">
+                          {item.acc !== undefined ? `${item.acc.toFixed(2)}%` : '—'}
+                          {item.combo !== undefined ? ` · ${numFmt.format(item.combo)}x` : ''}
+                          {item.fc && <span className="score-feed-fc">FC</span>}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                }
+                const headScores = recentScores.slice(0, 5)
+                const tailScores = recentScores.slice(5)
+                return (
+                  <div className={`score-feed-sheet${tailScores.length > 0 ? ' has-expand' : ''}`}>
+                    <div className="score-feed-group">
+                      {headScores.map((item, idx) => renderScoreRow(item, idx))}
+                    </div>
+                    {tailScores.length > 0 && (
+                      <ExpandableRegion expanded={recentExpanded} bodyClassName="score-feed-group is-tail">
+                        {tailScores.map((item, idx) => renderScoreRow(item, idx + 5))}
+                      </ExpandableRegion>
+                    )}
+                  </div>
+                )
+              })()}
             </section>
 
             {/* B. Compact Recent Activity (Slim Single-Line Rows Below High Scores) */}
@@ -1166,12 +1258,14 @@ export function PlayerPage() {
                 {activities.length > 6 && (
                   <button
                     type="button"
-                    className="btn-ghost"
+                    className="btn-ghost expand-toggle-btn"
+                    aria-expanded={activityExpanded}
                     onClick={() => setActivityExpanded((prev) => !prev)}
                   >
                     {activityExpanded
                       ? ct(lang, 'player.section.showLess')
                       : `${ct(lang, 'player.section.showMore')} (+${activities.length - 6})`}
+                    <ExpandChevron expanded={activityExpanded} />
                   </button>
                 )}
               </div>
@@ -1188,36 +1282,63 @@ export function PlayerPage() {
                 </div>
               ) : activities.length === 0 ? (
                 <p className="player-empty-line">{t('player.activity.empty')}</p>
-              ) : (
-                <ol className="player-activity-feed">
-                  {visibleActivities.map((item, idx) => {
-                    const titleText = item.msg || item.text || t('player.activity.unknown')
-                    const timeDate = item.time ? new Date(item.time * 1000) : undefined
-                    const timeText = timeDate
-                      ? `${timeDate.toLocaleDateString()} ${timeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                      : ''
-                    const safeLink = sanitizeHref(item.link, { allowExternal: true, allowHash: false })
-                    return (
-                      <li key={`${item.time ?? 0}-${idx}`} className="player-activity-row">
-                        <span className="player-activity-dot" aria-hidden="true" />
-                        <div className="player-activity-main">
-                          {safeLink ? (
-                            <Link href={safeLink.href} className="player-activity-title is-link">
-                              {titleText}
-                            </Link>
-                          ) : (
-                            <span className="player-activity-title">{titleText}</span>
-                          )}
-                          {item.desc && item.desc !== titleText && (
-                            <span className="player-activity-desc">{item.desc}</span>
-                          )}
-                        </div>
-                        {timeText && <span className="player-activity-time num">{timeText}</span>}
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
+              ) : (() => {
+                const renderActivityRow = (item: RespPlayerActivityItem, idx: number) => {
+                  const titleText = item.msg || item.text || t('player.activity.unknown')
+                  const timeDate = item.time ? new Date(item.time * 1000) : undefined
+                  const timeText = timeDate
+                    ? `${timeDate.toLocaleDateString()} ${timeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                    : ''
+                  const safeLink = sanitizeHref(item.link, { allowExternal: true, allowHash: false })
+                  return (
+                    <li
+                      key={`${item.time ?? 0}-${idx}`}
+                      className={`player-activity-row${safeLink ? ' is-clickable' : ''}`}
+                    >
+                      {safeLink && (
+                        <Link
+                          href={safeLink.href}
+                          className="player-activity-hitarea"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="player-activity-dot" aria-hidden="true" />
+                      <div className="player-activity-main">
+                        {safeLink ? (
+                          <Link href={safeLink.href} className="player-activity-title is-link">
+                            {titleText}
+                          </Link>
+                        ) : (
+                          <span className="player-activity-title">{titleText}</span>
+                        )}
+                        {item.desc && item.desc !== titleText && (
+                          <span className="player-activity-desc">{item.desc}</span>
+                        )}
+                      </div>
+                      {timeText && <span className="player-activity-time num">{timeText}</span>}
+                    </li>
+                  )
+                }
+                const headActs = activities.slice(0, 6)
+                const tailActs = activities.slice(6)
+                return (
+                  <div className={`player-activity-feed${tailActs.length > 0 ? ' has-expand' : ''}`}>
+                    <ol className="player-activity-list">
+                      {headActs.map((item, idx) => renderActivityRow(item, idx))}
+                    </ol>
+                    {tailActs.length > 0 && (
+                      <ExpandableRegion
+                        expanded={activityExpanded}
+                        as="ol"
+                        bodyClassName="player-activity-list is-tail"
+                      >
+                        {tailActs.map((item, idx) => renderActivityRow(item, idx + 6))}
+                      </ExpandableRegion>
+                    )}
+                  </div>
+                )
+              })()}
             </section>
 
             {/* C. Badges (2.8s Seamless Loop) */}
@@ -1231,16 +1352,19 @@ export function PlayerPage() {
                   {canScrollLabels && (
                     <button
                       type="button"
-                      className="btn-ghost"
+                      className="btn-ghost expand-toggle-btn"
                       aria-expanded={labelExpanded}
                       onClick={() => {
+                        labelPrevHeightRef.current =
+                          labelViewportRef.current?.getBoundingClientRect().height ?? null
+                        setLabelAnimate(false)
+                        setLabelOffset(0)
                         if (labelExpanded) {
-                          setLabelOffset(0)
-                          setLabelAnimate(false)
                           setLabelExpanded(false)
-                          window.requestAnimationFrame(() => setLabelAnimate(true))
+                          window.requestAnimationFrame(() => {
+                            window.requestAnimationFrame(() => setLabelAnimate(true))
+                          })
                         } else {
-                          setLabelOffset(0)
                           setLabelExpanded(true)
                         }
                       }}
@@ -1248,6 +1372,7 @@ export function PlayerPage() {
                       {labelExpanded
                         ? ct(lang, 'player.badges.collapse')
                         : ct(lang, 'player.badges.expand')}
+                      <ExpandChevron expanded={labelExpanded} />
                     </button>
                   )}
                 </div>
@@ -1300,29 +1425,47 @@ export function PlayerPage() {
                     <span className="section-count-num num">({achievements.length})</span>
                   )}
                 </h2>
-                <div
-                  className="player-inline-filters"
-                  role="group"
-                  aria-label={ct(lang, 'player.aria.collection')}
-                >
-                  {(
-                    [
-                      ['all', `${ct(lang, 'player.achieve.all')} (${achievements.length})`],
-                      ['milestones', `${ct(lang, 'player.achieve.milestones')} (${milestoneAchieves.length})`],
-                      ['events', `${ct(lang, 'player.achieve.events')} (${eventAchieves.length})`],
-                      ['puzzle', ct(lang, 'player.achieve.puzzle')],
-                    ] as Array<[CollectionFilter, string]>
-                  ).map(([filterId, label]) => (
-                    <button
-                      key={filterId}
-                      type="button"
-                      className={`player-inline-filter${collectionFilter === filterId ? ' is-active' : ''}`}
-                      aria-pressed={collectionFilter === filterId}
-                      onClick={() => setCollectionFilter(filterId)}
-                    >
-                      {label}
-                    </button>
-                  ))}
+                <div className="player-section-actions">
+                  {collectionFilter !== 'puzzle' && filteredAchieves.length > 6 && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-ghost expand-toggle-btn"
+                        aria-expanded={achieveExpanded}
+                        onClick={() => setAchieveExpanded((prev) => !prev)}
+                      >
+                        {achieveExpanded
+                          ? ct(lang, 'player.section.showLess')
+                          : `${ct(lang, 'player.section.showMore')} (+${filteredAchieves.length - 6})`}
+                        <ExpandChevron expanded={achieveExpanded} />
+                      </button>
+                      <span className="player-section-sep" aria-hidden="true" />
+                    </>
+                  )}
+                  <div
+                    className="player-inline-filters"
+                    role="group"
+                    aria-label={ct(lang, 'player.aria.collection')}
+                  >
+                    {(
+                      [
+                        ['all', `${ct(lang, 'player.achieve.all')} (${achievements.length})`],
+                        ['milestones', `${ct(lang, 'player.achieve.milestones')} (${milestoneAchieves.length})`],
+                        ['events', `${ct(lang, 'player.achieve.events')} (${eventAchieves.length})`],
+                        ['puzzle', ct(lang, 'player.achieve.puzzle')],
+                      ] as Array<[CollectionFilter, string]>
+                    ).map(([filterId, label]) => (
+                      <button
+                        key={filterId}
+                        type="button"
+                        className={`player-inline-filter${collectionFilter === filterId ? ' is-active' : ''}`}
+                        aria-pressed={collectionFilter === filterId}
+                        onClick={() => setCollectionFilter(filterId)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -1348,63 +1491,63 @@ export function PlayerPage() {
                 </div>
               ) : filteredAchieves.length === 0 ? (
                 <p className="player-empty-line">{ct(lang, 'player.achieve.empty')}</p>
-              ) : (
-                <>
-                  <div className="player-ach-grid">
-                    {visibleAchieves.map((item) => {
-                      const unlockedDate = toDateValue(item.time)
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          className="player-ach-tile"
-                          onClick={() => openAchieveModal(item)}
-                        >
-                          <div className="player-ach-thumb">
-                            <img
-                              src={item.cover}
-                              alt={item.name}
-                              width={72}
-                              height={72}
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                            />
-                            {item.count > 1 && (
-                              <span className="ach-mini-count num">×{item.count}</span>
-                            )}
-                          </div>
-                          <div className="ach-card-body">
-                            <div className="ach-card-title">{item.name}</div>
-                            <div className="ach-card-desc">
-                              {item.desc || ct(lang, 'player.achieve.noDesc')}
-                            </div>
-                            <div className="player-ach-foot">
-                              <span>{achieveTypeLabel(item.type)}</span>
-                              {unlockedDate && (
-                                <span className="num">{unlockedDate.toLocaleDateString()}</span>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  {filteredAchieves.length > 6 && (
-                    <div className="player-list-more">
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        onClick={() => setAchieveExpanded((prev) => !prev)}
-                      >
-                        {achieveExpanded
-                          ? ct(lang, 'player.section.showLess')
-                          : `${ct(lang, 'player.section.showMore')} (+${filteredAchieves.length - 6})`}
-                      </button>
+              ) : (() => {
+                const renderAchieveTile = (item: NormalizedAchieve) => {
+                  const unlockedDate = toDateValue(item.time)
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className="player-ach-tile"
+                      onClick={() => openAchieveModal(item)}
+                    >
+                      <div className="player-ach-thumb">
+                        <img
+                          src={item.cover}
+                          alt={item.name}
+                          width={72}
+                          height={72}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                        {item.count > 1 && (
+                          <span className="ach-mini-count num">×{item.count}</span>
+                        )}
+                      </div>
+                      <div className="ach-card-body">
+                        <div className="ach-card-title">{item.name}</div>
+                        <div className="ach-card-desc">
+                          {item.desc || ct(lang, 'player.achieve.noDesc')}
+                        </div>
+                        <div className="player-ach-foot">
+                          <span>{achieveTypeLabel(item.type)}</span>
+                          {unlockedDate && (
+                            <span className="num">{unlockedDate.toLocaleDateString()}</span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  )
+                }
+                const headAchieves = filteredAchieves.slice(0, 6)
+                const tailAchieves = filteredAchieves.slice(6)
+                return (
+                  <div className="expand-stack">
+                    <div className="player-ach-grid">
+                      {headAchieves.map(renderAchieveTile)}
                     </div>
-                  )}
-                </>
-              )}
+                    {tailAchieves.length > 0 && (
+                      <ExpandableRegion
+                        expanded={achieveExpanded}
+                        bleed
+                        bodyClassName="player-ach-grid is-expand-tail"
+                      >
+                        {tailAchieves.map(renderAchieveTile)}
+                      </ExpandableRegion>
+                    )}
+                  </div>
+                )
+              })()}
             </section>
 
             {/* D. Authored Beatmaps */}
@@ -1417,17 +1560,22 @@ export function PlayerPage() {
                       <span className="section-count-num num">({charts.length})</span>
                     )}
                   </h2>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  <div className="player-section-actions">
                     {charts.length > 4 && (
                       <button
                         type="button"
-                        className="btn-ghost"
+                        className="btn-ghost expand-toggle-btn"
+                        aria-expanded={chartsExpanded}
                         onClick={() => setChartsExpanded((prev) => !prev)}
                       >
                         {chartsExpanded
                           ? ct(lang, 'player.section.showLess')
                           : `${ct(lang, 'player.section.showMore')} (+${charts.length - 4})`}
+                        <ExpandChevron expanded={chartsExpanded} />
                       </button>
+                    )}
+                    {charts.length > 4 && charts.length === 15 && (
+                      <span className="player-section-sep" aria-hidden="true" />
                     )}
                     {charts.length === 15 && (
                       <Link
@@ -1447,43 +1595,63 @@ export function PlayerPage() {
                 {chartError && <div className="clarity-notice is-error">{chartError}</div>}
                 {chartLoading ? (
                   <BeatmapSkeletonGrid count={4} />
-                ) : (
-                  <div className="beatmap-grid stagger-list">
-                    {visibleCharts.map((c) => (
-                      <Link
-                        key={c.cid}
-                        href={`/chart/${c.cid}`}
-                        className="bm-card stagger-item"
-                      >
-                        <div className="bm-thumb">
-                          <img
-                            src={coverUrl(c.cover)}
-                            alt={c.title ?? ''}
-                            width={92}
-                            height={92}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                          />
+                ) : (() => {
+                  const renderChartCard = (c: RespPlayerChartItem) => (
+                    <Link
+                      key={c.cid}
+                      href={`/chart/${c.cid}`}
+                      className="bm-card stagger-item"
+                    >
+                      <BeatmapCardBg
+                        bg={pickBeatmapBgUrl(c as Record<string, unknown>)}
+                        cover={coverUrl(c.cover)}
+                      />
+                      <div className="bm-thumb">
+                        <img
+                          src={coverUrl(c.cover)}
+                          alt={c.title ?? ''}
+                          width={92}
+                          height={92}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                      <div className="bm-body">
+                        <div className="bm-title">
+                          {c.title || t('player.charts.untitled')}
                         </div>
-                        <div className="bm-body">
-                          <div className="bm-title">
-                            {c.title || t('player.charts.untitled')}
-                          </div>
-                          <div className="bm-sub">
-                            {c.artist || t('player.charts.unknown')}
-                          </div>
-                          <div className="bm-meta">
-                            <span className="pill-tag">
-                              <ModeIcon mode={c.mode} size={12} />
-                              {modeLabel(c.mode)}
-                            </span>
-                            {c.version && <span className="bm-meta-num">{c.version}</span>}
-                          </div>
+                        <div className="bm-sub">
+                          {c.artist || t('player.charts.unknown')}
                         </div>
-                      </Link>
-                    ))}
-                  </div>
-                )}
+                        <div className="bm-meta">
+                          <span className="pill-tag">
+                            <ModeIcon mode={c.mode} size={12} />
+                            {modeLabel(c.mode)}
+                          </span>
+                          {c.version && <span className="bm-meta-num">{c.version}</span>}
+                        </div>
+                      </div>
+                    </Link>
+                  )
+                  const headCharts = charts.slice(0, 4)
+                  const tailCharts = charts.slice(4)
+                  return (
+                    <div className="expand-stack">
+                      <div className="beatmap-grid stagger-list">
+                        {headCharts.map(renderChartCard)}
+                      </div>
+                      {tailCharts.length > 0 && (
+                        <ExpandableRegion
+                          expanded={chartsExpanded}
+                          bleed
+                          bodyClassName="beatmap-grid is-expand-tail"
+                        >
+                          {tailCharts.map(renderChartCard)}
+                        </ExpandableRegion>
+                      )}
+                    </div>
+                  )
+                })()}
               </section>
             )}
         </div>

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { FEATURES } from '../config/features'
+import { FEATURES, useFeatureFlag } from '../config/features'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type ResolvedTheme = 'light' | 'dark'
@@ -22,6 +22,7 @@ type ThemeContextValue = {
   preference: ThemePreference
   resolvedTheme: ResolvedTheme
   setPreference: (pref: ThemePreference) => void
+  darkModeEnabled: boolean
 }
 
 const STORAGE_KEY = 'malody-theme'
@@ -35,14 +36,14 @@ const getSystemTheme = (): ResolvedTheme => {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-const resolveTheme = (pref: ThemePreference): ResolvedTheme => {
-  if (!DARK_MODE_ENABLED) return 'light'
+const resolveTheme = (pref: ThemePreference, enabled: boolean): ResolvedTheme => {
+  if (!enabled) return 'light'
   return pref === 'system' ? getSystemTheme() : pref
 }
 
-const applyThemeToDom = (pref: ThemePreference): ResolvedTheme => {
-  const effectivePref: ThemePreference = DARK_MODE_ENABLED ? pref : 'light'
-  const resolved = resolveTheme(effectivePref)
+const applyThemeToDom = (pref: ThemePreference, enabled: boolean): ResolvedTheme => {
+  const effectivePref: ThemePreference = enabled ? pref : 'light'
+  const resolved = resolveTheme(effectivePref, enabled)
   if (typeof document !== 'undefined') {
     const root = document.documentElement
     root.dataset.theme = resolved
@@ -52,8 +53,8 @@ const applyThemeToDom = (pref: ThemePreference): ResolvedTheme => {
   return resolved
 }
 
-const readInitialPreference = (): ThemePreference => {
-  if (!DARK_MODE_ENABLED || typeof window === 'undefined') return 'light'
+const readInitialPreference = (enabled: boolean): ThemePreference => {
+  if (!enabled || typeof window === 'undefined') return 'light'
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
     if (isPreference(stored)) return stored
@@ -66,41 +67,48 @@ const readInitialPreference = (): ThemePreference => {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreferenceState] = useState<ThemePreference>(readInitialPreference)
+  const darkModeEnabled = useFeatureFlag('darkMode')
+  const [preference, setPreferenceState] = useState<ThemePreference>(() =>
+    readInitialPreference(darkModeEnabled)
+  )
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
-    resolveTheme(readInitialPreference())
+    resolveTheme(readInitialPreference(darkModeEnabled), darkModeEnabled)
   )
 
-  const setPreference = useCallback((next: ThemePreference) => {
-    if (!DARK_MODE_ENABLED) return
-    setPreferenceState(next)
-  }, [])
+  const setPreference = useCallback(
+    (next: ThemePreference) => {
+      if (!darkModeEnabled) return
+      setPreferenceState(next)
+    },
+    [darkModeEnabled]
+  )
 
   useEffect(() => {
-    const effectivePref: ThemePreference = DARK_MODE_ENABLED ? preference : 'light'
-    setResolvedTheme(applyThemeToDom(effectivePref))
+    const effectivePref: ThemePreference = darkModeEnabled ? preference : 'light'
+    setResolvedTheme(applyThemeToDom(effectivePref, darkModeEnabled))
     try {
       window.localStorage.setItem(STORAGE_KEY, effectivePref)
     } catch {
       // ignore storage errors
     }
 
-    if (!DARK_MODE_ENABLED || effectivePref !== 'system' || !window.matchMedia) return
+    if (!darkModeEnabled || effectivePref !== 'system' || !window.matchMedia) return
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const handleChange = () => {
-      setResolvedTheme(applyThemeToDom('system'))
+      setResolvedTheme(applyThemeToDom('system', true))
     }
     media.addEventListener('change', handleChange)
     return () => media.removeEventListener('change', handleChange)
-  }, [preference])
+  }, [preference, darkModeEnabled])
 
   const value = useMemo(
     () => ({
-      preference: DARK_MODE_ENABLED ? preference : ('light' as ThemePreference),
-      resolvedTheme: DARK_MODE_ENABLED ? resolvedTheme : ('light' as ResolvedTheme),
+      preference: darkModeEnabled ? preference : ('light' as ThemePreference),
+      resolvedTheme: darkModeEnabled ? resolvedTheme : ('light' as ResolvedTheme),
       setPreference,
+      darkModeEnabled,
     }),
-    [preference, resolvedTheme, setPreference]
+    [darkModeEnabled, preference, resolvedTheme, setPreference]
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

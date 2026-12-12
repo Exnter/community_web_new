@@ -13,6 +13,7 @@ import {
 } from '../../network/api'
 import { isAdmin } from '../../utils/auth'
 import { vt } from '../../utils/v3Text'
+import { useSingleSheetSelection } from '../../hooks/useSingleSheetSelection'
 
 type CfgRow = { id: number; key: string; val: string }
 type CfgGroup = { type: number; name: string; rows: CfgRow[] }
@@ -70,14 +71,25 @@ export default function Running() {
   const { toast } = useToast()
   const hasAdminRole = isLoggedIn && isAdmin(authGroups)
   const { data, loading } = useLoad<Access>(
-    async () => (hasAdminRole ? fetchAll() : FALLBACK),
+    async () => {
+      if (!hasAdminRole) return FALLBACK
+      try {
+        return await fetchAll()
+      } catch {
+        return FALLBACK
+      }
+    },
     [hasAdminRole],
     FALLBACK,
   )
 
   const [groups, setGroups] = useState<CfgGroup[]>([])
   const [news, setNews] = useState<NewsRow[]>([])
-  const [sel, setSel] = useState<Record<number, number>>({})
+  const {
+    getSelectedIndex: pick,
+    selectRow: select,
+    clearSelection,
+  } = useSingleSheetSelection<number>()
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
 
@@ -90,18 +102,15 @@ export default function Running() {
   useEffect(() => {
     setGroups(data.groups)
     setNews(data.news)
-    setSel({})
-  }, [data])
-
-  const pick = (key: number) => sel[key] ?? -1
-  const select = (key: number, idx: number) => setSel((prev) => ({ ...prev, [key]: idx }))
+    clearSelection()
+  }, [data, clearSelection])
 
   const refresh = async (): Promise<boolean> => {
     try {
       const next = await fetchAll()
       setGroups(next.groups)
       setNews(next.news)
-      setSel({})
+      clearSelection()
       return true
     } catch {
       return false

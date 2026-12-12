@@ -101,21 +101,18 @@ export default function EventRank() {
               const chart: Rec = (item.chart ?? item) as Rec
               const song: Rec = (chart.song ?? {}) as Rec
               const modeId = n(chart.mode, 0)
-              return (
-                <article className="v3-daily-card" key={`${chart.id ?? i}`}>
-                  <Link href={`/chart/${chart.id}`}>
-                    <img
-                      className="v3-daily-cover"
-                      src={coverUrl(s(song.cover_url ?? song.cover))}
-                      alt={s(song.title)}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                    />
-                  </Link>
+              const chartId = n(chart.id, 0)
+              const cardInner = (
+                <>
+                  <img
+                    className="v3-daily-cover"
+                    src={coverUrl(s(song.cover_url ?? song.cover))}
+                    alt={s(song.title)}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
                   <div className="v3-daily-body">
-                    <Link href={`/chart/${chart.id}`} className="v3-daily-title">
-                      {s(song.title)}
-                    </Link>
+                    <div className="v3-daily-title">{s(song.title)}</div>
                     <div className="v3-daily-meta">
                       <span className="pill-tag">
                         <ModeIcon mode={modeId} size={12} />
@@ -125,6 +122,15 @@ export default function EventRank() {
                       {Boolean(item.finish) && <span className="pill-tag is-ink">Complete</span>}
                     </div>
                   </div>
+                </>
+              )
+              return chartId > 0 ? (
+                <Link href={`/chart/${chartId}`} className="v3-daily-card" key={`${chartId}-${i}`}>
+                  {cardInner}
+                </Link>
+              ) : (
+                <article className="v3-daily-card" key={`chart-${i}`}>
+                  {cardInner}
                 </article>
               )
             })}
@@ -140,52 +146,71 @@ export default function EventRank() {
             ))}
           </div>
         ) : (
-          <div className="v3-table-sheet">
-            <table className="v3-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 64 }}>#</th>
-                  <th>{t('Player')}</th>
-                  <th style={{ textAlign: 'right' }}>{t('Score')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.list.map((item: Rec, i: number) => {
-                  const uid = n(item.user_id ?? item.uid ?? item.user, 0)
-                  const name = s(item.user_id__username ?? item.username ?? item.name) || `UID ${uid}`
-                  const rank = (page - 1) * 20 + i + 1
-                  return (
-                    <tr key={`${uid}-${i}`}>
-                      <td className="num" style={{ fontWeight: 700, color: rank <= 3 ? 'var(--ink-900)' : 'var(--ink-500)' }}>
-                        {rank}
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <AvatarImage
-                            src={avatarUrl(s(item.avatar), uid, 64)}
-                            seed={uid || name}
-                            alt={name}
-                            width={32}
-                            height={32}
-                            className="avatar-img"
-                          />
-                          <Link
-                            href={`/accounts/user/${uid}`}
-                            style={{ fontWeight: 600, color: 'var(--ink-900)', textDecoration: 'none' }}
-                          >
-                            {name}
-                          </Link>
+          <article className="v3-config-sheet">
+            <div className="v3-config-head">
+              <div className="v3-config-title-group">
+                <h2 className="v3-config-title">{t('Ranking')}</h2>
+                <span className="pill-tag mono num">{data.list.length}</span>
+              </div>
+            </div>
+
+            <div className="v3-config-body">
+              <div className="v3-config-grid-wrap">
+                <div className="v3-config-cols is-eventrank is-readonly" aria-hidden="true">
+                  <span>#</span>
+                  <span>{t('Player')}</span>
+                  <span className="is-right">{t('Score')}</span>
+                </div>
+                <div className="v3-config-rows">
+                  {data.list.length === 0 ? (
+                    <div className="v3-config-empty">{t('No data')}</div>
+                  ) : (
+                    data.list.map((item: Rec, i: number) => {
+                      const uid = n(item.user_id ?? item.uid ?? item.user, 0)
+                      const name = s(item.user_id__username ?? item.username ?? item.name) || `UID ${uid}`
+                      const rank = (page - 1) * 20 + i + 1
+                      const rowInner = (
+                        <>
+                          <div>
+                            <span className={`rank-circle${rank === 1 ? ' is-top' : ''}${rank <= 3 ? ' is-podium' : ''}`}>
+                              {rank}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minInlineSize: 0 }}>
+                            <AvatarImage
+                              src={avatarUrl(s(item.avatar), uid, 64)}
+                              seed={uid || name}
+                              alt={name}
+                              width={32}
+                              height={32}
+                              className="avatar-img"
+                            />
+                            <span style={{ fontWeight: 600, color: 'var(--ink-900)' }}>{name}</span>
+                          </div>
+                          <div className="num is-right" style={{ fontWeight: 600, color: 'var(--ink-900)' }}>
+                            {n(item.total ?? item.score, 0).toLocaleString()}
+                          </div>
+                        </>
+                      )
+                      return uid > 0 ? (
+                        <Link
+                          key={`${uid}-${i}`}
+                          href={`/accounts/user/${uid}`}
+                          className="v3-config-row is-eventrank is-readonly is-row-link"
+                        >
+                          {rowInner}
+                        </Link>
+                      ) : (
+                        <div key={`${uid}-${i}`} className="v3-config-row is-eventrank is-readonly">
+                          {rowInner}
                         </div>
-                      </td>
-                      <td className="num" style={{ textAlign: 'right', fontWeight: 600, color: 'var(--ink-900)' }}>
-                        {n(item.total ?? item.score, 0).toLocaleString()}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          </article>
         )}
 
         {data.total > 1 && !loading && (

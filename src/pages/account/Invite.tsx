@@ -43,6 +43,8 @@ export default function Invite() {
     FALLBACK,
   )
 
+  const displayList: Rec[] = data.list
+
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null)
@@ -51,8 +53,8 @@ export default function Invite() {
   const needInvite = needOverride ?? data.needInvite
 
   const unusedCount = useMemo(
-    () => data.list.filter((item) => !s(item.usedby)).length,
-    [data.list],
+    () => displayList.filter((item) => !s(item.usedby)).length,
+    [displayList],
   )
 
   const handleActivate = async (e: FormEvent) => {
@@ -146,10 +148,10 @@ export default function Invite() {
           </form>
         )}
 
-        {!loading && !needInvite && data.list.length > 0 && (
+        {!loading && !needInvite && displayList.length > 0 && (
           <div className="hero-whisper-meta num">
             <span>
-              <b>{data.list.length}</b> {vt(lang, 'invite.totalLabel')}
+              <b>{displayList.length}</b> {vt(lang, 'invite.totalLabel')}
             </span>
             <span>
               <b>{unusedCount}</b> {vt(lang, 'invite.unused')}
@@ -176,29 +178,36 @@ export default function Invite() {
         </div>
       ) : !needInvite ? (
         <section className="section-block">
-          {data.list.length === 0 ? (
+          {displayList.length === 0 ? (
             <div className="empty-state">
               <p>{vt(lang, 'invite.empty')}</p>
             </div>
           ) : (
-            <div className="v3-table-sheet">
-              <table className="v3-table">
-                <thead>
-                  <tr>
-                    <th>{vt(lang, 'invite.myCodes')}</th>
-                    <th>{vt(lang, 'invite.colStatus')}</th>
-                    <th>{vt(lang, 'invite.colInvited')}</th>
-                    <th style={{ textAlign: 'right' }}>{vt(lang, 'invite.colDate')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.list.map((item: Rec, i: number) => {
-                    const val = s(item.code)
-                    const usedBy = s(item.usedby)
-                    return (
-                      <tr key={`${val}-${i}`}>
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <article className="v3-config-sheet">
+              <div className="v3-config-head">
+                <div className="v3-config-title-group">
+                  <h2 className="v3-config-title">{vt(lang, 'invite.myCodes')}</h2>
+                  <span className="pill-tag mono num">
+                    {unusedCount} / {displayList.length}
+                  </span>
+                </div>
+              </div>
+
+              <div className="v3-config-body">
+                <div className="v3-config-grid-wrap">
+                  <div className="v3-config-cols is-invite is-readonly" aria-hidden="true">
+                    <span>{vt(lang, 'invite.myCodes')}</span>
+                    <span>{vt(lang, 'invite.colStatus')}</span>
+                    <span>{vt(lang, 'invite.colInvited')}</span>
+                    <span className="is-right">{vt(lang, 'invite.colDate')}</span>
+                  </div>
+                  <div className="v3-config-rows">
+                    {displayList.map((item: Rec, i: number) => {
+                      const val = s(item.code)
+                      const usedBy = s(item.usedby)
+                      return (
+                        <div key={`${val}-${i}`} className="v3-config-row is-invite is-readonly">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minInlineSize: 0 }}>
                             <code className="mono" style={{ fontSize: 13.5, color: 'var(--ink-900)' }}>
                               {val}
                             </code>
@@ -212,22 +221,24 @@ export default function Invite() {
                               </button>
                             )}
                           </div>
-                        </td>
-                        <td>
-                          <span className={`pill-tag${!usedBy ? ' is-ink' : ''}`}>
-                            {usedBy ? vt(lang, 'invite.used') : vt(lang, 'invite.unused')}
-                          </span>
-                        </td>
-                        <td>{usedBy || '—'}</td>
-                        <td className="num" style={{ textAlign: 'right', color: 'var(--ink-500)' }}>
-                          {s(item.time_str ?? item.time) || '—'}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          <div>
+                            <span className={`pill-tag${!usedBy ? ' is-ink' : ''}`}>
+                              {usedBy ? vt(lang, 'invite.used') : vt(lang, 'invite.unused')}
+                            </span>
+                          </div>
+                          <div style={{ color: usedBy ? 'var(--ink-800)' : 'var(--ink-400)' }}>
+                            {usedBy || '—'}
+                          </div>
+                          <div className="num is-right" style={{ color: 'var(--ink-500)', whiteSpace: 'nowrap' }}>
+                            {s(item.time_str ?? item.time) || '—'}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            </article>
           )}
         </section>
       ) : null}

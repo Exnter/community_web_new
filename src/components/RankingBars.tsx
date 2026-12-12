@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Link } from '../context/RouterContext'
 import { useI18n } from '../i18n'
 import { ct } from '../utils/clarityText'
-import { avatarUidUrl } from '../utils/formatters'
+import { avatarUidUrl, avatarUrl } from '../utils/formatters'
 import { usePlayerBanners } from '../hooks/usePlayerBanners'
 import AvatarImage from './AvatarImage'
 import { ModIcons, decodeModKeys, modLabelFor } from './ModIcons'
@@ -36,6 +36,7 @@ export type RankingBarItem = {
   name?: string
   value?: number
   rank?: number
+  avatar?: string
 }
 
 type RankingBarsProps = {
@@ -129,7 +130,10 @@ export function RankingBars({
   const {
     handleRowPointerEnter,
     handleRowPointerLeave,
+    handleNamePointerEnter,
+    handleNamePointerLeave,
     getRowBannerState,
+    getPlayerNameColor,
     markBannerLoaded,
     markBannerFailed,
   } = usePlayerBanners(top3Uids, 220)
@@ -200,13 +204,6 @@ export function RankingBars({
             if (accCount > 0) avgAccText = `${(accSum / accCount).toFixed(2)}%`
           }
 
-          const handleMainClick = (ev: MouseEvent<HTMLDivElement>) => {
-            if (!canExpand) return
-            const target = ev.target as HTMLElement | null
-            if (target?.closest('a, button')) return
-            toggleExpanded(uid)
-          }
-
           return (
             <div
               key={`${uid || 'row'}-${rank}-${index}`}
@@ -225,10 +222,14 @@ export function RankingBars({
                 .filter(Boolean)
                 .join(' ')}
               onPointerEnter={(ev) => {
-                if (podiumBanners && uid) handleRowPointerEnter(uid, isTop3, ev.pointerType)
+                if (!uid) return
+                if (podiumBanners) handleRowPointerEnter(uid, isTop3, ev.pointerType)
+                else handleNamePointerEnter(uid, ev.pointerType)
               }}
               onPointerLeave={() => {
-                if (podiumBanners && uid) handleRowPointerLeave(uid)
+                if (!uid) return
+                if (podiumBanners) handleRowPointerLeave(uid)
+                else handleNamePointerLeave(uid)
               }}
             >
               {podiumBanners && banner.url && (
@@ -246,10 +247,15 @@ export function RankingBars({
                 </div>
               )}
 
-              <div
-                className={`event-rank-main${canExpand ? ' is-clickable' : ''}`}
-                onClick={handleMainClick}
-              >
+              <div className={`event-rank-main${uid ? ' is-clickable-player' : ''}`}>
+                {uid > 0 && (
+                  <Link
+                    href={`/player/${uid}`}
+                    className="event-rank-hitarea"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                  />
+                )}
                 <div className="rank-cell-col">
                   <span
                     className={`rank-circle${rank === 1 ? ' is-top' : ''}${isTop3 ? ' is-podium' : ''}`}
@@ -261,21 +267,37 @@ export function RankingBars({
                 <div className="rank-cell-col">
                   <div className="table-player-cell">
                     <AvatarImage
-                      src={uid ? avatarUidUrl(uid) : undefined}
+                      src={
+                        item.avatar
+                          ? avatarUrl(item.avatar, uid || displayName, isTop3 ? 128 : 64)
+                          : uid
+                            ? avatarUidUrl(uid, isTop3 ? 128 : 64)
+                            : undefined
+                      }
                       seed={uid || displayName}
                       alt={displayName}
                       className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
                       width={isTop3 ? 52 : 28}
                       height={isTop3 ? 52 : 28}
                     />
-                    {uid ? (
-                      <Link
-                        href={`/player/${uid}`}
-                        className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}
-                      >
-                        {displayName}
-                      </Link>
-                    ) : (
+                    {uid ? (() => {
+                      const nameColor = getPlayerNameColor(uid)
+                      return (
+                        <Link
+                          href={`/player/${uid}`}
+                          className={`rank-player-name${isTop3 ? ' is-top3' : ''}${nameColor ? ' is-colored-name' : ''}`}
+                          style={
+                            nameColor
+                              ? ({ '--player-name-color': nameColor } as CSSProperties)
+                              : undefined
+                          }
+                          onPointerEnter={(ev) => handleNamePointerEnter(uid, ev.pointerType)}
+                          onPointerLeave={() => handleNamePointerLeave(uid)}
+                        >
+                          {displayName}
+                        </Link>
+                      )
+                    })() : (
                       <span className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}>
                         {displayName}
                       </span>
@@ -310,24 +332,27 @@ export function RankingBars({
                         )}
                       </div>
 
-                      <div className="event-rank-micro-ranks num" aria-hidden="true">
+                      <div className="event-rank-micro-ranks num">
                         {breakdownCharts.map((chart) => {
                           const entry = playerChartMap?.[chart.cid]
                           const tooltip = buildChartTooltip(chart, entry, noRecordLabel)
                           if (!entry?.rank) {
                             return (
-                              <span
+                              <Link
                                 key={chart.cid}
+                                href={`/chart/${chart.cid}`}
                                 className="event-rank-micro-rank is-miss"
                                 title={tooltip}
+                                onClick={(ev) => ev.stopPropagation()}
                               >
                                 —
-                              </span>
+                              </Link>
                             )
                           }
                           return (
-                            <span
+                            <Link
                               key={chart.cid}
+                              href={`/chart/${chart.cid}`}
                               className={`event-rank-micro-rank${
                                 entry.rank === 1
                                   ? ' is-first'
@@ -336,9 +361,10 @@ export function RankingBars({
                                     : ''
                               }`}
                               title={tooltip}
+                              onClick={(ev) => ev.stopPropagation()}
                             >
                               #{entry.rank}
-                            </span>
+                            </Link>
                           )
                         })}
                       </div>
@@ -360,7 +386,10 @@ export function RankingBars({
                         aria-controls={drawerId}
                         aria-label={isExpanded ? collapseLabel : expandLabel}
                         title={isExpanded ? collapseLabel : expandLabel}
-                        onClick={() => toggleExpanded(uid)}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          toggleExpanded(uid)
+                        }}
                       >
                         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                           <path

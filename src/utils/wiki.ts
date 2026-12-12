@@ -312,18 +312,93 @@ export const renderChat = (raw: string): string => {
   return `<p>${line}</p>`
 }
 
+const replaceColorTags = (input: string): string => {
+  let out = input
+  let searchFrom = 0
+  const openRe = /\[#([a-f0-9]{6}):/gi
+  while (searchFrom < out.length) {
+    openRe.lastIndex = searchFrom
+    const m = openRe.exec(out)
+    if (!m) break
+    const start = m.index
+    const color = m[1]
+    const bodyStart = start + m[0].length
+    let depth = 1
+    let pos = bodyStart
+    while (pos < out.length && depth > 0) {
+      const ch = out[pos]
+      if (ch === '[') depth += 1
+      else if (ch === ']') depth -= 1
+      pos += 1
+    }
+    if (depth !== 0) {
+      searchFrom = bodyStart
+      continue
+    }
+    const inner = replaceColorTags(out.slice(bodyStart, pos - 1))
+    const replacement = `<span style="color:#${color};">${inner}</span>`
+    out = out.slice(0, start) + replacement + out.slice(pos)
+    searchFrom = start + replacement.length
+  }
+  return out
+}
+
+const hasUnclosedInlineMark = (text: string): boolean => {
+  const openRe = /\[#[a-f0-9]{6}:/gi
+  let m: RegExpExecArray | null
+  while ((m = openRe.exec(text)) !== null) {
+    let depth = 1
+    let pos = m.index + m[0].length
+    while (pos < text.length && depth > 0) {
+      if (text[pos] === '[') depth += 1
+      else if (text[pos] === ']') depth -= 1
+      pos += 1
+    }
+    if (depth > 0) return true
+  }
+  const boldCount = text.match(/\*\*/g)?.length ?? 0
+  return boldCount % 2 === 1
+}
+
+const isBlockLineStart = (line: string): boolean =>
+  line.startsWith('=') ||
+  line.startsWith('* ') ||
+  line.startsWith('|-') ||
+  line.startsWith('"""') ||
+  line.startsWith('~~~') ||
+  line === '{{' ||
+  line === '}}' ||
+  line === '#hidden' ||
+  line === '#end'
+
+const linkifyBareUrls = (html: string): string =>
+  html
+    .split(/(<[^>]+>)/g)
+    .map((part, idx) => {
+      if (idx % 2 === 1 || !part.includes('://')) return part
+      return part.replace(/(https?:\/\/[^\s<>"'\]]+)/gi, (full) => {
+        const clean = full.replace(/[.,;:!?)]+$/, '')
+        const trail = full.slice(clean.length)
+        const href = sanitizeUrl(clean)
+        if (href === '#') return full
+        return `<a href="${href}" target="_blank" rel="noopener noreferrer">${clean}</a>${trail}`
+      })
+    })
+    .join('')
+
 const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } = {}) => {
   let line = escapeHtml(rawLine)
 
-  const imageRegex = /\[img:([^@\s\]]+)(@(left|right|center))?(@(\d{1,3}))?\]/i
+  const imageRegex = /\[img:([^@\s\]]+)(@(left|right|center|\d{1,4}))?(@(left|right|center|\d{1,4}))?\]/i
   let imageMatch = line.match(imageRegex)
   while (imageMatch) {
     const url = sanitizeUrl(imageMatch[1])
-    let align = imageMatch[3] ?? ''
-    let size = imageMatch[5]
-    if (align && /^\d+$/.test(align)) {
-      size = align
-      align = 'right'
+    let align = ''
+    let size = ''
+    for (const token of [imageMatch[3], imageMatch[5]]) {
+      if (!token) continue
+      if (/^\d+$/.test(token)) size = token
+      else align = token.toLowerCase()
     }
     const width = clamp(size ? Number(size) : 240)
     let replacement = ''
@@ -342,7 +417,7 @@ const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } =
     imageMatch = line.match(imageRegex)
   }
 
-  const videoRegex = /\[video:([^@\s\]]+)(@(left|right|center))?(@(\d{1,3}))?(@(\d{1,3}))?\]/i
+  const videoRegex = /\[video:([^@\s\]]+)(@(left|right|center))?(@(\d{1,4}))?(@(\d{1,4}))?\]/i
   let videoMatch = line.match(videoRegex)
   while (videoMatch) {
     const url = sanitizeUrl(videoMatch[1])
@@ -371,7 +446,7 @@ const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } =
     videoMatch = line.match(videoRegex)
   }
 
-  const exLinkRegex = /\[(xiami|soundcloud|youtube|bili):(.+)\]/i
+  const exLinkRegex = /\[(xiami|soundcloud|youtube|bili):([^\]]+)\]/i
   let exLinkMatch = line.match(exLinkRegex)
   while (exLinkMatch) {
     const type = exLinkMatch[1].toLowerCase()
@@ -396,14 +471,16 @@ const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } =
     linkMatch = line.match(linkRegex)
   }
 
-  const styleRegex = /\[#([a-f0-9]{6}):([^\]]+)\]/i
-  let styleMatch = line.match(styleRegex)
-  while (styleMatch) {
-    const color = styleMatch[1]
-    const text = styleMatch[2]
-    line = line.replace(styleRegex, `<span style="color:#${color};">${text}</span>`)
-    styleMatch = line.match(styleRegex)
+  const bareBracketLinkRegex = /\[((?:https?):\/\/[^\s\]]+)\]/i
+  let bareBracketMatch = line.match(bareBracketLinkRegex)
+  while (bareBracketMatch) {
+    const href = sanitizeUrl(bareBracketMatch[1])
+    const replacement = `<a href="${href}" target="_blank" rel="noopener noreferrer">${href}</a>`
+    line = line.replace(bareBracketLinkRegex, replacement)
+    bareBracketMatch = line.match(bareBracketLinkRegex)
   }
+
+  line = replaceColorTags(line)
 
   const innerIdRegex = /\[#(\d+)\s+([^\]]+)\]/i
   let innerIdMatch = line.match(innerIdRegex)
@@ -414,11 +491,19 @@ const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } =
     innerIdMatch = line.match(innerIdRegex)
   }
 
+  const innerBareIdRegex = /\[#(\d+)\]/i
+  let innerBareIdMatch = line.match(innerBareIdRegex)
+  while (innerBareIdMatch) {
+    const target = innerBareIdMatch[1]
+    line = line.replace(innerBareIdRegex, `<a href="/wiki/${target}">#${target}</a>`)
+    innerBareIdMatch = line.match(innerBareIdRegex)
+  }
+
   const innerLinkRegex = /\[#([^\s\]]+)\]/i
   let innerLinkMatch = line.match(innerLinkRegex)
   while (innerLinkMatch) {
     const keyword = innerLinkMatch[1]
-    const link = `/page/?query=${encodeURIComponent(keyword)}`
+    const link = `/search?type=wiki&keyword=${encodeURIComponent(keyword)}`
     line = line.replace(innerLinkRegex, `<a href="${link}">${keyword}</a>`)
     innerLinkMatch = line.match(innerLinkRegex)
   }
@@ -445,6 +530,11 @@ const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } =
   const strikeRegex = /--\s*([\s\S]+?)\s*--/g
   line = line.replace(underlineRegex, '<u>$1</u>')
   line = line.replace(strikeRegex, '<s>$1</s>')
+
+  line = linkifyBareUrls(line)
+  if (line.includes('\n')) {
+    line = line.replace(/\n/g, '<br/>')
+  }
 
   return newLine ? `<p>${line}</p>` : line
 }
@@ -566,14 +656,14 @@ export const renderWiki = (content: string, options: WikiRenderOptions): WikiRen
   const lines = content.split(/\r?\n/)
   const output: string[] = []
   const templates: WikiTemplate[] = []
-  let mode: BlockMode = BlockMode.None
+  const state: { mode: BlockMode } = { mode: BlockMode.None }
   let inHidden = false
   let inTemplate = false
   let templateLines: string[] = []
   let tableMode: 'default' | 'right' | 'floatRight' = 'default'
 
   const openMode = (next: BlockMode, line?: string) => {
-    mode = next
+    state.mode = next
     if (next === BlockMode.List) {
       output.push('<ul>')
     } else if (next === BlockMode.Table) {
@@ -595,75 +685,75 @@ export const renderWiki = (content: string, options: WikiRenderOptions): WikiRen
   }
 
   const closeMode = () => {
-    if (mode === BlockMode.List) {
+    if (state.mode === BlockMode.List) {
       output.push('</ul>')
-    } else if (mode === BlockMode.Table) {
+    } else if (state.mode === BlockMode.Table) {
       if (tableMode === 'right') {
         output.push("</tbody></table></div><span class='clear'></span>")
       } else {
         output.push('</tbody></table>')
       }
-    } else if (mode === BlockMode.Block) {
+    } else if (state.mode === BlockMode.Block) {
       output.push('</blockquote>')
     }
-    mode = BlockMode.None
+    state.mode = BlockMode.None
   }
 
-  lines.forEach((rawLine) => {
-    const line = rawLine ?? ''
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? ''
     if (line === '') {
-      if (mode !== BlockMode.None) {
+      if (state.mode !== BlockMode.None) {
         closeMode()
       }
-      return
+      continue
     }
 
-    if (mode === BlockMode.List && !line.startsWith('* ')) {
+    if (state.mode === BlockMode.List && !line.startsWith('* ')) {
       closeMode()
-    } else if (mode === BlockMode.Table && !line.startsWith('|')) {
+    } else if (state.mode === BlockMode.Table && !line.startsWith('|')) {
       closeMode()
     }
 
-    if (!inTemplate && mode === BlockMode.None && line.startsWith('"""')) {
-      mode = BlockMode.Org
-      return
+    if (!inTemplate && state.mode === BlockMode.None && line.startsWith('"""')) {
+      state.mode = BlockMode.Org
+      continue
     }
-    if (!inTemplate && mode === BlockMode.None && line.startsWith('~~~')) {
+    if (!inTemplate && state.mode === BlockMode.None && line.startsWith('~~~')) {
       openMode(BlockMode.Block)
-      return
+      continue
     }
-    if (!inTemplate && mode === BlockMode.None && line.startsWith('|-')) {
+    if (!inTemplate && state.mode === BlockMode.None && line.startsWith('|-')) {
       openMode(BlockMode.Table, line)
-      return
+      continue
     }
     if (!inTemplate && line === '{{') {
-      if (mode !== BlockMode.None) {
+      if (state.mode !== BlockMode.None) {
         closeMode()
       }
       inTemplate = true
       templateLines = []
       if (options.literalTemplates) output.push(escapeHtml(line))
-      return
+      continue
     }
 
     if (line === '#hidden') {
       if (!inHidden) {
-        output.push(`<div class="hidden"><span class="hide-top">${options.hiddenLabel}</span><div class="hide-body">`)
+        output.push(`<div class="hidden"><span class="hide-top">${options.hiddenLabel}</span><div class="hide-body"><div class="hide-body-inner">`)
         inHidden = true
       }
-      return
+      continue
     }
     if (line === '#end' && inHidden) {
-      output.push('</div></div>')
+      output.push('</div></div></div>')
       inHidden = false
-      return
+      continue
     }
 
     if (inTemplate) {
       if (options.literalTemplates) {
         output.push(escapeHtml(line))
         if (line === '}}') inTemplate = false
-        return
+        continue
       }
       if (line === '}}') {
         inTemplate = false
@@ -677,64 +767,84 @@ export const renderWiki = (content: string, options: WikiRenderOptions): WikiRen
       } else {
         templateLines.push(line)
       }
-      return
+      continue
     }
 
-    if (mode === BlockMode.None || mode === BlockMode.Block) {
-      if (line === '~~~' && mode === BlockMode.Block) {
+    if (state.mode === BlockMode.None || state.mode === BlockMode.Block) {
+      if (line === '~~~' && state.mode === BlockMode.Block) {
         closeMode()
-        return
+        continue
       }
 
-      if (line.startsWith('=') && mode === BlockMode.None) {
+      if (line.startsWith('=') && state.mode === BlockMode.None) {
         const prefix = line.match(/^(=*)/)?.[1] ?? ''
         const level = Math.min(prefix.length, 4)
         const text = line.replace(/^[=\s]*|[=\s]*$/g, '')
         output.push(`<h${level}>${escapeHtml(text)}</h${level}>`)
-        return
+        continue
       }
 
       if (line.startsWith('* ')) {
         openMode(BlockMode.List)
         output.push(parseList(line))
-        return
+        continue
       }
 
-      if (mode === BlockMode.None && line === '"""') {
-        mode = BlockMode.Org
-        return
+      if (state.mode === BlockMode.None && line === '"""') {
+        state.mode = BlockMode.Org
+        continue
+      }
+
+      if (hasUnclosedInlineMark(line)) {
+        const maxLookahead = Math.min(lines.length, i + 16)
+        let mergedEnd = -1
+        let candidate = line
+        for (let j = i + 1; j < maxLookahead; j += 1) {
+          const nextLine = lines[j] ?? ''
+          if (nextLine !== '' && isBlockLineStart(nextLine)) break
+          candidate += `\n${nextLine}`
+          if (!hasUnclosedInlineMark(candidate)) {
+            mergedEnd = j
+            break
+          }
+        }
+        if (mergedEnd !== -1) {
+          output.push(parseInnerMark(candidate, { newLine: true }))
+          i = mergedEnd
+          continue
+        }
       }
 
       output.push(parseInnerMark(line, { newLine: true }))
-      return
+      continue
     }
 
-    if (mode === BlockMode.Org) {
+    if (state.mode === BlockMode.Org) {
       if (line === '"""') {
-        mode = BlockMode.None
-        return
+        state.mode = BlockMode.None
+        continue
       }
       output.push(`<p>${escapeHtml(line)}</p>`)
-      return
+      continue
     }
 
-    if (mode === BlockMode.List) {
+    if (state.mode === BlockMode.List) {
       output.push(parseList(line))
-      return
+      continue
     }
 
-    if (mode === BlockMode.Table) {
+    if (state.mode === BlockMode.Table) {
       if (line.startsWith('|!')) {
         output.push(parseTableRow(line.slice(2), { head: true }))
       } else if (line.startsWith('|-')) {
       } else if (line.startsWith('|')) {
         output.push(parseTableRow(line.slice(1)))
       }
-      return
+      continue
     }
-  })
+  }
 
-  if (mode !== BlockMode.None) {
+  if (state.mode !== BlockMode.None) {
     closeMode()
   }
   if (inTemplate && templateLines.length && !options.ignoreTemplates) {
@@ -746,7 +856,7 @@ export const renderWiki = (content: string, options: WikiRenderOptions): WikiRen
     }
   }
   if (inHidden) {
-    output.push('</div></div>')
+    output.push('</div></div></div>')
   }
 
   return { html: output.join(''), templates }

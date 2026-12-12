@@ -19,6 +19,11 @@ export const JUDGE_LABELS: Record<number, string> = {
 
 export function normalizeJudgeLevel(judge: unknown): number | undefined {
   if (judge === undefined || judge === null || judge === '') return undefined
+  if (typeof judge === 'string') {
+    const trimmed = judge.trim().toUpperCase().replace(/^JUDGE\s+/, '')
+    const letterIdx = JUDGE_LETTERS.indexOf(trimmed as (typeof JUDGE_LETTERS)[number])
+    if (letterIdx >= 0) return letterIdx
+  }
   const num = Number(judge)
   if (!Number.isFinite(num)) return undefined
   const int = Math.trunc(num)
@@ -66,6 +71,7 @@ export function resolveMGrade(params: {
     return 'M5'
   }
   if (acc !== undefined && Number.isFinite(acc)) {
+    if ((zeroMiss || (miss === undefined && fc === undefined)) && acc >= 99.995) return 'M5'
     if (zeroMiss && acc >= 95) return 'M4'
     if (acc >= 90) return 'M3'
     if (acc >= 80) return 'M2'

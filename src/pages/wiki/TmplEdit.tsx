@@ -10,6 +10,7 @@ import Error404 from '../errors/Error404'
 import { useLoad } from '../../lib/useLoad'
 import { fetchWikiTmplPage, saveWikiTemplate } from '../../network/pageWeb'
 import { isEditor } from '../../utils/auth'
+import { looksLikeLegacyHtml } from '../../utils/wiki'
 import { wikiToHtml } from '../../utils/wikiRender'
 import { sanitizeHtml } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
@@ -87,7 +88,12 @@ export default function TmplEdit() {
   }
 
   const handlePreview = () => {
-    setPreviewHtml(sanitizeHtml(wikiToHtml(content, { ignoreTemplates: true }).html))
+    const unwrapped = content.replace(/^\s*"""\r?\n([\s\S]*?)\r?\n"""\s*$/, '$1')
+    setPreviewHtml(
+      looksLikeLegacyHtml(unwrapped)
+        ? sanitizeHtml(unwrapped)
+        : sanitizeHtml(wikiToHtml(content, { ignoreTemplates: true }).html)
+    )
   }
 
   const perform = (type: string) => {

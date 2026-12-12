@@ -99,6 +99,16 @@ function ClarityEventRoute() {
   )
 }
 
+function ClarityPageQueryRedirect() {
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  const q = (params.get('query') ?? params.get('keyword') ?? '').trim()
+  if (q) {
+    return <Navigate to={`/search?type=wiki&keyword=${encodeURIComponent(q)}`} replace />
+  }
+  return <Navigate to="/page/all" replace />
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -180,6 +190,7 @@ export default function App() {
       <Route path="/page/tmpl/:name" element={<V3Route Component={V3TmplPage} />} />
       <Route path="/page/download/:id" element={<V3Route Component={V3ChartDownload} />} />
       <Route path="/page/:pageId" element={<PageRedirect />} />
+      <Route path="/page" element={<ClarityPageQueryRedirect />} />
 
       {/* V3 Account, Auth & Upload Routes */}
       <Route path="/accounts/login" element={<V3Route Component={V3AuthPage} />} />

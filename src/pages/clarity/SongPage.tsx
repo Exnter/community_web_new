@@ -10,9 +10,11 @@ import { Link, useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { isEditor, isPublisher } from '../../utils/auth'
 import { avatarUidUrl, avatarUrl, chartTypeBadge, coverUrl, modeLabel } from '../../utils/formatters'
 import { parsePositiveIntId } from '../../utils/security'
+import { handleInteractiveRowClick } from '../../utils/rowClick'
 import { ct } from '../../utils/clarityText'
 import AvatarImage from '../../components/AvatarImage'
 import WikiViewer from '../../components/WikiViewer'
@@ -48,7 +50,7 @@ const readViewPref = (): 'grid' | 'list' => {
 
 export function SongPage() {
   const { lang, t } = useI18n()
-  const { location } = useRouter()
+  const { location, navigate } = useRouter()
   const { isLoggedIn, groups } = useAuth()
   const { toast } = useToast()
   const canEditSong = useMemo(
@@ -157,6 +159,11 @@ export function SongPage() {
     const target = Number(modeFilter)
     return charts.filter((c) => c.mode === target)
   }, [charts, modeFilter])
+
+  usePageAmbient({
+    imageUrl: info?.cover ? coverUrl(info.cover) : undefined,
+    mode: modeFilter === 'all' ? availableModes[0] : Number(modeFilter),
+  })
 
   const handleCopyId = async () => {
     if (!songId) return
@@ -371,7 +378,7 @@ export function SongPage() {
           )
         ) : (
           <div className="table-scroll">
-            <table className="clarity-spaced-table">
+            <table className="clarity-spaced-table" style={{ minInlineSize: 740 }}>
               <thead>
                 <tr>
                   <th style={{ inlineSize: 96 }}>{t('song.charts.table.mode')}</th>
@@ -400,7 +407,11 @@ export function SongPage() {
                         ? avatarUidUrl(c.uid)
                         : undefined
                     return (
-                      <tr key={c.cid}>
+                      <tr
+                        key={c.cid}
+                        className="is-clickable-row"
+                        onClick={(ev) => handleInteractiveRowClick(ev, `/chart/${c.cid}`, navigate)}
+                      >
                         <td>
                           <span className="pill-tag">
                             <ModeIcon mode={c.mode} size={12} />

@@ -54,7 +54,10 @@ export default function Command() {
   }, [lang, hasAdminRole])
 
   const { data: allowed, loading } = useLoad<boolean>(
-    async () => (hasAdminRole ? (await fetchCommandAccess()).data?.allowed === true : false),
+    async () => {
+      if (!hasAdminRole) return false
+      return (await fetchCommandAccess()).data?.allowed === true
+    },
     [hasAdminRole],
     false,
   )
@@ -339,6 +342,7 @@ export default function Command() {
               ref={logRef}
               className="v3-terminal-log"
               onClick={() => {
+                if (window.matchMedia('(hover: none) and (pointer: coarse)').matches) return
                 if (!window.getSelection()?.toString()) {
                   textareaRef.current?.focus()
                 }

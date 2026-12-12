@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { fetchGlobalRank, type RespGlobalRankItem } from '../../network/api'
 import { useI18n } from '../../i18n'
 import { Link, useRouter } from '../../context/RouterContext'
 import { useAuth } from '../../context/AuthContext'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { avatarUidUrl } from '../../utils/formatters'
 import { MODE_OPTIONS } from '../../utils/clarityText'
 import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
+import {
+  useAdaptiveInfiniteScroll,
+  type AdaptiveLoadPlan,
+} from '../../hooks/useAdaptiveInfiniteScroll'
+import { useStickyDock } from '../../hooks/useStickyDock'
 import AvatarImage from '../../components/AvatarImage'
+import BackToTopButton from '../../components/BackToTopButton'
 import LoadMoreButton from '../../components/LoadMoreButton'
 import ModeIcon from '../../components/ModeIcon'
 import { RankBoardSkeletonRows } from '../../components/Skeletons'
@@ -36,14 +43,24 @@ export function PlayerRankPage() {
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
+  const [loadMoreError, setLoadMoreError] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [next, setNext] = useState<number | undefined>()
 
   const reqTokenRef = useRef(0)
+  const loadingMoreRef = useRef(false)
+  const nextRef = useRef(next)
+  nextRef.current = next
+  const queryRef = useRef({ rankType, mode })
+  queryRef.current = { rankType, mode }
 
   useEffect(() => {
     document.title = `${t('rank.title')} · Malody V`
   }, [t])
+
+  usePageAmbient({
+    mode: mode >= 0 ? mode : undefined,
+  })
 
   useEffect(() => {
     const parsed = parseInitial(location.search)
@@ -52,44 +69,109 @@ export function PlayerRankPage() {
   }, [location.search])
 
   const loadRank = useCallback(
-    async (reset: boolean, targetType: RankType, targetMode: number, cursor?: number) => {
+    async (
+      reset: boolean,
+      targetType: RankType,
+      targetMode: number,
+      cursor?: number,
+      plan?: AdaptiveLoadPlan,
+    ) => {
+      if (!reset && loadingMoreRef.current) return
       const token = ++reqTokenRef.current
-      if (reset) setLoading(true)
-      else setLoadingMore(true)
+      if (reset) {
+        loadingMoreRef.current = false
+        setLoading(true)
+        setLoadingMore(false)
+      } else {
+        loadingMoreRef.current = true
+        setLoadingMore(true)
+      }
       setError('')
+      setLoadMoreError(false)
+
+      const desiredPages = reset ? 1 : Math.max(1, Math.min(3, plan?.pages ?? 1))
+      let currentCursor = reset ? 0 : (cursor ?? 0)
 
       try {
-        const resp = await fetchGlobalRank({
-          mm: targetType === 'mm' ? 1 : 0,
-          mode: targetMode,
-          from: reset ? 0 : (cursor ?? 0),
-          ver: 0,
-        })
-        if (token !== reqTokenRef.current) return
-        if (resp.code !== 0 || !resp.data) {
-          setError(t('rank.error.fetch'))
-          if (reset) setRows([])
-          setHasMore(false)
-          setNext(undefined)
-          return
+        for (let pageIdx = 0; pageIdx < desiredPages; pageIdx += 1) {
+          const resp = await fetchGlobalRank({
+            mm: targetType === 'mm' ? 1 : 0,
+            mode: targetMode,
+            from: currentCursor,
+            ver: 0,
+          })
+          if (token !== reqTokenRef.current) return
+          if (resp.code !== 0 || !resp.data) {
+            setError(t('rank.error.fetch'))
+            if (reset) {
+              setRows([])
+              setHasMore(false)
+              setNext(undefined)
+            } else {
+              setLoadMoreError(true)
+            }
+            return
+          }
+          seedPlayerBanners(resp.data)
+          const pageRows = resp.data
+          const isInitialChunk = reset && pageIdx === 0
+          setRows((prev) => {
+            if (isInitialChunk) return pageRows
+            const seen = new Set(prev.map((r) => `${r.rank}-${r.uid}`))
+            const fresh = pageRows.filter((r) => !seen.has(`${r.rank}-${r.uid}`))
+            return fresh.length > 0 ? [...prev, ...fresh] : prev
+          })
+
+          const more = Boolean(resp.hasMore)
+          setHasMore(more)
+          setNext(resp.next)
+          nextRef.current = resp.next
+
+          if (
+            !more ||
+            resp.next === undefined ||
+            resp.next === currentCursor ||
+            pageRows.length === 0
+          ) {
+            break
+          }
+          currentCursor = resp.next
         }
-        seedPlayerBanners(resp.data)
-        setRows((prev) => (reset ? resp.data! : [...prev, ...resp.data!]))
-        setHasMore(Boolean(resp.hasMore))
-        setNext(resp.next)
       } catch (err) {
         console.error(err)
         if (token !== reqTokenRef.current) return
         setError(t('rank.error.network'))
+        if (!reset) setLoadMoreError(true)
       } finally {
         if (token === reqTokenRef.current) {
           if (reset) setLoading(false)
-          else setLoadingMore(false)
+          else {
+            loadingMoreRef.current = false
+            setLoadingMore(false)
+          }
         }
       }
     },
     [t]
   )
+
+  const handleAutoLoadMore = useCallback(
+    (plan: AdaptiveLoadPlan) => {
+      const { rankType: rt, mode: m } = queryRef.current
+      void loadRank(false, rt, m, nextRef.current, plan)
+    },
+    [loadRank],
+  )
+
+  const { sentinelRef } = useAdaptiveInfiniteScroll({
+    hasMore,
+    loading: loading || loadingMore,
+    paused: loadMoreError,
+    baseBatchSize: 40,
+    maxPages: 3,
+    onLoadMore: handleAutoLoadMore,
+    resetKey: `${rankType}-${mode}`,
+  })
 
   useEffect(() => {
     loadRank(true, rankType, mode)
@@ -106,58 +188,149 @@ export function PlayerRankPage() {
 
   const {
     getRowBannerState,
+    getPlayerNameColor,
     handleRowPointerEnter,
     handleRowPointerLeave,
+    handleNamePointerEnter,
+    handleNamePointerLeave,
     markBannerLoaded,
     markBannerFailed,
   } = usePlayerBanners(top3Uids, 220)
 
+  const {
+    anchorRef: dockAnchorRef,
+    dockRef,
+    isVisible: isDockVisible,
+    phase: dockPhase,
+  } = useStickyDock()
+
+  const scrollToListTop = () => {
+    if (typeof window === 'undefined' || window.scrollY <= 120) return
+    window.scrollTo({ top: 0, behavior: window.scrollY > 1800 ? 'auto' : 'smooth' })
+  }
+
   return (
     <>
-      <section className="page-head">
+      <section className="page-head has-sticky-dock">
         <div className="page-head-row">
           <div>
             <h1>{t('rank.title')}</h1>
             <p className="page-head-sub">{t('rank.desc')}</p>
           </div>
         </div>
-
-        <SubtabsBar activeKey={rankType}>
-          <button
-            type="button"
-            role="tab"
-            className="subtab"
-            aria-selected={rankType === 'exp'}
-            onClick={() => setRankType('exp')}
-          >
-            {t('rank.table.score.exp')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className="subtab"
-            aria-selected={rankType === 'mm'}
-            onClick={() => setRankType('mm')}
-          >
-            {t('rank.table.score.mm')}
-          </button>
-        </SubtabsBar>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {MODE_OPTIONS.map((m) => (
-            <button
-              key={m.value}
-              type="button"
-              className="chip"
-              aria-pressed={mode === m.value}
-              onClick={() => setMode(m.value)}
-            >
-              <ModeIcon mode={m.value} size={14} />
-              {t(m.key)}
-            </button>
-          ))}
-        </div>
       </section>
+
+      <div ref={dockAnchorRef} className="sticky-filter-dock is-rank">
+        <div className="rank-dock-inner">
+          <SubtabsBar activeKey={rankType}>
+            <button
+              type="button"
+              role="tab"
+              className="subtab"
+              aria-selected={rankType === 'exp'}
+              onClick={() => {
+                if (rankType !== 'exp') scrollToListTop()
+                setRankType('exp')
+              }}
+            >
+              {t('rank.table.score.exp')}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="subtab"
+              aria-selected={rankType === 'mm'}
+              onClick={() => {
+                if (rankType !== 'mm') scrollToListTop()
+                setRankType('mm')
+              }}
+            >
+              {t('rank.table.score.mm')}
+            </button>
+          </SubtabsBar>
+
+          <div className="rank-dock-modes">
+            {MODE_OPTIONS.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                className="chip"
+                aria-pressed={mode === m.value}
+                onClick={() => {
+                  if (mode !== m.value) scrollToListTop()
+                  setMode(m.value)
+                }}
+              >
+                <ModeIcon mode={m.value} size={14} />
+                {t(m.key)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="sticky-dock-shell is-stuck" aria-hidden={!isDockVisible || undefined}>
+        <div className="sticky-dock-inner">
+          <div
+            ref={dockRef}
+            className={`sticky-filter-dock is-rank is-stuck is-dock-${dockPhase}`}
+          >
+            <div className="rank-dock-inner">
+              <div className="subtabs-line">
+                <div className="subtabs-row" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    className="subtab"
+                    tabIndex={isDockVisible ? 0 : -1}
+                    aria-selected={rankType === 'exp'}
+                    onClick={() => {
+                      if (rankType !== 'exp') scrollToListTop()
+                      setRankType('exp')
+                    }}
+                  >
+                    {t('rank.table.score.exp')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="subtab"
+                    tabIndex={isDockVisible ? 0 : -1}
+                    aria-selected={rankType === 'mm'}
+                    onClick={() => {
+                      if (rankType !== 'mm') scrollToListTop()
+                      setRankType('mm')
+                    }}
+                  >
+                    {t('rank.table.score.mm')}
+                  </button>
+                </div>
+              </div>
+
+              <span className="rank-dock-sep" aria-hidden="true" />
+
+              <div className="rank-dock-modes">
+                {MODE_OPTIONS.map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    className="chip"
+                    tabIndex={isDockVisible ? 0 : -1}
+                    aria-pressed={mode === m.value}
+                    onClick={() => {
+                      if (mode !== m.value) scrollToListTop()
+                      setMode(m.value)
+                    }}
+                  >
+                    <ModeIcon mode={m.value} size={14} />
+                    {t(m.key)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <section className="section-block">
         {error && <div className="clarity-notice is-error">{error}</div>}
@@ -187,6 +360,7 @@ export function PlayerRankPage() {
                   const isTop3 = rankNo <= 3
                   const isMe = Boolean(sessionUid && row.uid === sessionUid)
                   const banner = getRowBannerState(row.uid, isTop3)
+                  const nameColor = getPlayerNameColor(row.uid)
                   const accText =
                     row.acc !== undefined && Number.isFinite(row.acc)
                       ? `${row.acc.toFixed(2)}%`
@@ -199,16 +373,25 @@ export function PlayerRankPage() {
                       data-uid={row.uid}
                       className={[
                         'rank-row',
+                        row.uid > 0 ? 'is-clickable' : '',
                         isTop3 ? 'is-top3' : '',
                         isMe ? 'is-me' : '',
                         banner.visible ? 'has-banner' : '',
-                        'stagger-item',
+                        idx < 20 ? 'stagger-item' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
                       onPointerEnter={(ev) => handleRowPointerEnter(row.uid, isTop3, ev.pointerType)}
                       onPointerLeave={() => handleRowPointerLeave(row.uid)}
                     >
+                      {row.uid > 0 && (
+                        <Link
+                          href={`/player/${row.uid}`}
+                          className="rank-row-hitarea"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                        />
+                      )}
                       {banner.url && (
                         <div
                           className={`rank-row-banner${banner.visible ? ' is-visible' : ''}`}
@@ -224,7 +407,7 @@ export function PlayerRankPage() {
                         </div>
                       )}
 
-                      <div className="rank-cell-col" role="cell">
+                      <div className="rank-cell-col" data-col="rank" role="cell">
                         <span
                           className={`rank-circle${rankNo === 1 ? ' is-top' : ''}${isTop3 ? ' is-podium' : ''}`}
                         >
@@ -232,7 +415,7 @@ export function PlayerRankPage() {
                         </span>
                       </div>
 
-                      <div className="rank-cell-col" role="cell">
+                      <div className="rank-cell-col" data-col="player" role="cell">
                         <div className="table-player-cell">
                           <AvatarImage
                             src={avatarUidUrl(row.uid)}
@@ -244,28 +427,50 @@ export function PlayerRankPage() {
                           />
                           <Link
                             href={`/player/${row.uid}`}
-                            className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}
+                            className={`rank-player-name${isTop3 ? ' is-top3' : ''}${nameColor ? ' is-colored-name' : ''}`}
+                            style={
+                              nameColor
+                                ? ({ '--player-name-color': nameColor } as CSSProperties)
+                                : undefined
+                            }
+                            onPointerEnter={(ev) => handleNamePointerEnter(row.uid, ev.pointerType)}
+                            onPointerLeave={() => handleNamePointerLeave(row.uid)}
                           >
                             {row.username || `${t('rank.table.player')} ${row.uid}`}
                           </Link>
                         </div>
                       </div>
 
-                      <div className="rank-cell-col is-num table-score-val" role="cell">
+                      <div className="rank-cell-col is-num table-score-val" data-col="score" role="cell">
                         {Number.isFinite(row.value) ? row.value.toLocaleString() : '—'}
                       </div>
-                      <div className="rank-cell-col is-num" role="cell">
+                      <div className="rank-cell-col is-num" data-col="level" data-label="Lv." role="cell">
                         {row.level ?? '—'}
                       </div>
-                      <div className="rank-cell-col is-num" role="cell">
+                      <div
+                        className="rank-cell-col is-num"
+                        data-col="plays"
+                        data-label={t('player.stat.playcount')}
+                        role="cell"
+                      >
                         {typeof row.playcount === 'number' && Number.isFinite(row.playcount)
                           ? row.playcount.toLocaleString()
                           : '—'}
                       </div>
-                      <div className="rank-cell-col is-num" role="cell">
+                      <div
+                        className="rank-cell-col is-num"
+                        data-col="acc"
+                        data-label={t('player.stat.acc')}
+                        role="cell"
+                      >
                         {accText}
                       </div>
-                      <div className="rank-cell-col is-num" role="cell">
+                      <div
+                        className="rank-cell-col is-num"
+                        data-col="combo"
+                        data-label={t('player.stat.combo')}
+                        role="cell"
+                      >
                         {typeof row.combo === 'number' && Number.isFinite(row.combo)
                           ? row.combo.toLocaleString()
                           : '—'}
@@ -278,15 +483,29 @@ export function PlayerRankPage() {
           </div>
         </div>
 
-        {hasMore && !loading && (
-          <LoadMoreButton
-            label={t('rank.table.loadMore')}
-            loadingLabel={t('rank.table.loading')}
-            loading={loadingMore}
-            onClick={() => loadRank(false, rankType, mode, next)}
-          />
+        {!loading && rows.length > 0 && (hasMore || loadingMore) && (
+          <div ref={sentinelRef} className="auto-load-sentinel" aria-live="polite">
+            {loadingMore ? (
+              <div className="auto-load-indicator">
+                <span className="loading-spinner" aria-hidden="true" />
+                <span>{t('rank.table.loading')}</span>
+              </div>
+            ) : loadMoreError && hasMore ? (
+              <LoadMoreButton
+                label={t('rank.table.loadMore')}
+                loadingLabel={t('rank.table.loading')}
+                loading={false}
+                onClick={() => {
+                  setLoadMoreError(false)
+                  void loadRank(false, rankType, mode, next)
+                }}
+              />
+            ) : null}
+          </div>
         )}
       </section>
+
+      <BackToTopButton />
     </>
   )
 }

@@ -41,10 +41,13 @@ export default function StoreAll() {
   }, [lang])
 
   const { data: rows, loading, reload } = useLoad<StoreItemRow[]>(
-    async () => asArray<StoreItemRow>(payloadOf(await fetchMyItems())),
+    async () => {
+      return asArray<StoreItemRow>(payloadOf(await fetchMyItems()))
+    },
     [isLoggedIn],
     [] as StoreItemRow[],
   )
+  const displayRows: StoreItemRow[] = rows
   const [buyingId, setBuyingId] = useState<string | null>(null)
 
   const handleBuy = async (id: number | string, name: string, price: number) => {
@@ -111,13 +114,13 @@ export default function StoreAll() {
               </div>
             ))}
           </div>
-        ) : rows.length === 0 ? (
+        ) : displayRows.length === 0 ? (
           <div className="empty-state">
             <p>{vt(lang, 'store.empty')}</p>
           </div>
         ) : (
           <div className="v3-store-grid">
-            {rows.map((row, idx) => {
+            {displayRows.map((row, idx) => {
               const it = row.item ?? row
               const id = it.id ?? ''
               const name = String(it.name ?? '')

@@ -5,13 +5,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { PageShell } from '../../components/PageShell'
-import { Link } from '../../context/RouterContext'
+import { Link, useRouter } from '../../context/RouterContext'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useI18n, type Locale } from '../../i18n'
@@ -27,17 +28,21 @@ import { num } from '../../utils/data'
 import { listOf } from '../../utils/response'
 import { vt } from '../../utils/v3Text'
 import { ct } from '../../utils/clarityText'
-import { FEATURES } from '../../config/features'
+import { useFeatureFlag } from '../../config/features'
 import { formatGradePill, normalizeJudgeLevel, resolveMGrade } from '../../utils/scoreGrade'
+import { handleInteractiveRowClick } from '../../utils/rowClick'
 import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
 import AvatarImage from '../../components/AvatarImage'
 import { SubtabsBar } from '../../components/SubtabsBar'
 import ModeIcon from '../../components/ModeIcon'
+import BeatmapCardBg, { pickBeatmapBgUrl } from '../../components/BeatmapCardBg'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import OverlayScrollbar from '../../components/OverlayScrollbar'
 import { BeatmapSkeletonGrid, RankBoardSkeletonRows } from '../../components/Skeletons'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 
 type HubTab = 'daily' | 'quest'
+type BoardTab = 'today' | 'chart'
 
 type DailyItem = {
   id: number | string
@@ -207,6 +212,7 @@ const writeSavedPosts = (dayKey: string, posts: SavedBoardPost[]) => {
 
 export default function AllDaily() {
   const { lang, t } = useI18n()
+  const { navigate } = useRouter()
   const { pathname } = useLocation()
   const { isLoggedIn, uid: sessionUid, userName } = useAuth()
   const { toast } = useToast()
@@ -253,6 +259,9 @@ export default function AllDaily() {
     [questLoaded],
     FALLBACK_QUEST,
   )
+  const showDailyOverallRank = useFeatureFlag('dailyOverallRank')
+  const showDailyLounge = useFeatureFlag('dailyLounge')
+
   const questItems = useMemo(() => questData ?? [], [questData])
 
   // Mode filter synced with ?mode= query param
@@ -286,16 +295,59 @@ export default function AllDaily() {
     setSearchParams(next, { replace: true })
   }
 
-  // Live leaderboard state
+  // Leaderboard state & animated segmented pill glider ("今日总榜" / "单曲实况")
+  const [boardTab, setBoardTab] = useState<BoardTab>(() =>
+    showDailyOverallRank ? 'today' : 'chart',
+  )
+  const effectiveBoardTab: BoardTab = showDailyOverallRank ? boardTab : 'chart'
   const [selectedChartId, setSelectedChartId] = useState<number>(0)
   const [liveScores, setLiveScores] = useState<RespRankingItem[]>([])
   const [liveLoading, setLiveLoading] = useState(false)
   const [liveError, setLiveError] = useState(false)
   const [liveReloadNonce, setLiveReloadNonce] = useState(0)
+  const segTabsRef = useRef<HTMLDivElement>(null)
+  const segGliderRef = useRef<HTMLSpanElement>(null)
+  const prevBoardTabRef = useRef<BoardTab | null>(null)
 
-  // Message board state (hidden until upstream implements /web/daily/lounge; see FEATURES.dailyLounge)
+  const syncSegGlider = useCallback((animate: boolean) => {
+    const wrapEl = segTabsRef.current
+    const gliderEl = segGliderRef.current
+    if (!wrapEl || !gliderEl) return
+    const activeEl = wrapEl.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!activeEl) return
+    const wrapRect = wrapEl.getBoundingClientRect()
+    const btnRect = activeEl.getBoundingClientRect()
+    if (!btnRect.width) return
+    wrapEl.classList.toggle('seg-glider-anim', animate)
+    gliderEl.style.transform = `translateX(${(btnRect.left - wrapRect.left).toFixed(2)}px)`
+    gliderEl.style.inlineSize = `${btnRect.width.toFixed(2)}px`
+    wrapEl.classList.add('has-seg-glider')
+  }, [])
+
+  useLayoutEffect(() => {
+    if (activeTab !== 'daily' || !showDailyOverallRank) {
+      prevBoardTabRef.current = null
+      return
+    }
+    const shouldAnimate =
+      prevBoardTabRef.current !== null && prevBoardTabRef.current !== effectiveBoardTab
+    prevBoardTabRef.current = effectiveBoardTab
+    syncSegGlider(shouldAnimate)
+  }, [activeTab, showDailyOverallRank, effectiveBoardTab, lang, syncSegGlider])
+
+  useEffect(() => {
+    if (!showDailyOverallRank) return
+    const onResize = () => syncSegGlider(false)
+    window.addEventListener('resize', onResize)
+    if (document.fonts?.ready) {
+      document.fonts.ready.then(() => syncSegGlider(false))
+    }
+    return () => window.removeEventListener('resize', onResize)
+  }, [showDailyOverallRank, syncSegGlider])
+
+  // Message board state (controlled by `useFeatureFlag('dailyLounge')` — visible on dev branch, hidden in PR)
   const [userPosts, setUserPosts] = useState<SavedBoardPost[]>(() =>
-    FEATURES.dailyLounge ? readSavedPosts(dayKey) : [],
+    showDailyLounge ? readSavedPosts(dayKey) : [],
   )
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set())
   const [draft, setDraft] = useState('')
@@ -311,7 +363,7 @@ export default function AllDaily() {
   const attachWrapRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!FEATURES.dailyLounge || activeTab !== 'daily' || !isLoggedIn) {
+    if (!showDailyLounge || activeTab !== 'daily' || !isLoggedIn) {
       setComposerAtTop(false)
       setAttachOpen(false)
       return
@@ -338,20 +390,20 @@ export default function AllDaily() {
       window.removeEventListener('resize', syncAtTop)
       ro?.disconnect()
     }
-  }, [activeTab, isLoggedIn, userPosts.length, isMultiline])
+  }, [showDailyLounge, activeTab, isLoggedIn, userPosts.length, isMultiline])
 
   useLayoutEffect(() => {
-    if (!FEATURES.dailyLounge) return
+    if (!showDailyLounge) return
     const el = textareaRef.current
     if (!el) return
     el.style.height = '0px'
     const nextH = Math.min(144, Math.max(24, el.scrollHeight))
     el.style.height = `${nextH}px`
     setIsMultiline(nextH > 28 || draft.includes('\n'))
-  }, [draft, attachedChartId, activeTab, isLoggedIn])
+  }, [showDailyLounge, draft, attachedChartId, activeTab, isLoggedIn])
 
   useEffect(() => {
-    if (!FEATURES.dailyLounge || !attachOpen) return
+    if (!showDailyLounge || !attachOpen) return
     const onDown = (e: globalThis.MouseEvent) => {
       if (attachWrapRef.current && !attachWrapRef.current.contains(e.target as Node)) {
         setAttachOpen(false)
@@ -377,7 +429,7 @@ export default function AllDaily() {
   }, [filteredItems, selectedChartId])
 
   useEffect(() => {
-    if (activeTab !== 'daily' || selectedChartId <= 0) return
+    if (activeTab !== 'daily' || effectiveBoardTab !== 'chart' || selectedChartId <= 0) return
 
     const cached = liveRankCache.get(selectedChartId)
     if (cached && Date.now() - cached.fetchedAt < RANK_CACHE_TTL_MS && liveReloadNonce === 0) {
@@ -421,9 +473,10 @@ export default function AllDaily() {
       cancelled = true
       controller.abort()
     }
-  }, [activeTab, selectedChartId, liveReloadNonce])
+  }, [activeTab, effectiveBoardTab, selectedChartId, liveReloadNonce])
 
   const normalizedScores = useMemo<NormalizedScoreRow[]>(() => {
+    if (effectiveBoardTab === 'today') return []
     return liveScores.map((row, idx) => ({
       key: `${row.uid}-${row.ranking ?? idx + 1}-${idx}`,
       uid: row.uid,
@@ -444,21 +497,24 @@ export default function AllDaily() {
       mod: row.mod,
       time: row.time,
     }))
-  }, [liveScores, t])
+  }, [effectiveBoardTab, liveScores, t])
 
   const liveTop3Uids = useMemo(
     () =>
-      liveScores
-        .filter((row, idx) => (row.ranking ?? idx + 1) <= 3 && row.uid > 0)
+      normalizedScores
+        .filter((row, idx) => (row.ranking ?? idx + 1) <= 3 && (row.uid ?? 0) > 0)
         .slice(0, 3)
-        .map((row) => row.uid),
-    [liveScores],
+        .map((row) => row.uid!),
+    [normalizedScores],
   )
 
   const {
     getRowBannerState,
+    getPlayerNameColor,
     handleRowPointerEnter,
     handleRowPointerLeave,
+    handleNamePointerEnter,
+    handleNamePointerLeave,
     markBannerLoaded,
     markBannerFailed,
   } = usePlayerBanners(liveTop3Uids, 220)
@@ -482,6 +538,18 @@ export default function AllDaily() {
     [items, selectedChartId],
   )
 
+  usePageAmbient({
+    imageUrl:
+      activeTab === 'daily' && effectiveBoardTab === 'chart' && selectedChart?.cover
+        ? coverUrl(selectedChart.cover)
+        : undefined,
+    mode:
+      activeTab === 'daily' && effectiveBoardTab === 'chart' && typeof selectedChart?.mode === 'number'
+        ? selectedChart.mode
+        : undefined,
+    tone: 'daily',
+  })
+
   const copyChartId = async (id: number | string, e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -500,6 +568,7 @@ export default function AllDaily() {
   const handleSelectChartForBoard = useCallback((cid: number, scrollToBoard = false) => {
     if (cid <= 0) return
     setSelectedChartId(cid)
+    setBoardTab('chart')
     if (scrollToBoard && boardSectionRef.current) {
       boardSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
@@ -692,7 +761,7 @@ export default function AllDaily() {
                   {filteredItems.map((it) => {
                     const cid = num(it.id, 0)
                     const modeId = num(it.mode, 0)
-                    const isSelected = selectedChartId === cid
+                    const isSelected = effectiveBoardTab === 'chart' && selectedChartId === cid
                     const isCopied = copiedId === String(it.id)
                     return (
                       <article
@@ -700,6 +769,10 @@ export default function AllDaily() {
                         className={`bm-card has-trailing stagger-item daily-bm-card${isSelected ? ' is-daily-selected' : ''}`}
                         onClick={() => handleSelectChartForBoard(cid, false)}
                       >
+                        <BeatmapCardBg
+                          bg={pickBeatmapBgUrl(it as Record<string, unknown>)}
+                          cover={coverUrl(it.cover)}
+                        />
                         <Link
                           href={`/chart/${it.id}`}
                           className="bm-thumb"
@@ -762,21 +835,46 @@ export default function AllDaily() {
               <div className="section-bar daily-pool-bar">
                 <div className="daily-panel-title-wrap">
                   <h2>{vt(lang, 'daily.board.title')}</h2>
-                  {selectedChartId > 0 && (
+                  {effectiveBoardTab === 'chart' && selectedChartId > 0 && (
                     <span className="pill-tag is-live-pill">
                       <span className="daily-live-dot" aria-hidden="true" />
                       {vt(lang, 'daily.board.liveBadge')}
                     </span>
                   )}
                 </div>
-                {selectedChart && (
-                  <Link href={`/chart/${selectedChart.id}`} className="btn-ghost">
-                    {vt(lang, 'daily.openChart')} →
-                  </Link>
+
+                {showDailyOverallRank ? (
+                  <div className="daily-seg-tabs" role="tablist" ref={segTabsRef}>
+                    <span className="daily-seg-glider" ref={segGliderRef} aria-hidden="true" />
+                    <button
+                      type="button"
+                      role="tab"
+                      className={`daily-seg-btn${effectiveBoardTab === 'today' ? ' is-active' : ''}`}
+                      aria-selected={effectiveBoardTab === 'today'}
+                      onClick={() => setBoardTab('today')}
+                    >
+                      {vt(lang, 'daily.board.tabToday')}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      className={`daily-seg-btn${effectiveBoardTab === 'chart' ? ' is-active' : ''}`}
+                      aria-selected={effectiveBoardTab === 'chart'}
+                      onClick={() => setBoardTab('chart')}
+                    >
+                      {vt(lang, 'daily.board.tabChart')}
+                    </button>
+                  </div>
+                ) : (
+                  selectedChart && (
+                    <Link href={`/chart/${selectedChart.id}`} className="btn-ghost">
+                      {vt(lang, 'daily.openChart')} →
+                    </Link>
+                  )
                 )}
               </div>
 
-              {items.length > 0 && (
+              {effectiveBoardTab === 'chart' && items.length > 0 && (
                 <div className="daily-chart-picker">
                   <div className="daily-chart-pills">
                     {items.map((it) => {
@@ -796,10 +894,15 @@ export default function AllDaily() {
                       )
                     })}
                   </div>
+                  {showDailyOverallRank && selectedChart && (
+                    <Link href={`/chart/${selectedChart.id}`} className="btn-ghost">
+                      {vt(lang, 'daily.openChart')} →
+                    </Link>
+                  )}
                 </div>
               )}
 
-              {liveError ? (
+              {effectiveBoardTab === 'chart' && liveError ? (
                 <div className="empty-state">
                   <p>{vt(lang, 'daily.board.error')}</p>
                   <button
@@ -830,11 +933,11 @@ export default function AllDaily() {
                     </div>
 
                     <div
-                      key={selectedChartId}
+                      key={`${effectiveBoardTab}-${effectiveBoardTab === 'chart' ? selectedChartId : 'today'}`}
                       className="rank-board-body daily-rank-body-anim"
                       role="rowgroup"
                     >
-                      {liveLoading || (dailyLoading && selectedChartId <= 0) ? (
+                      {effectiveBoardTab === 'chart' && (liveLoading || (dailyLoading && selectedChartId <= 0)) ? (
                         <RankBoardSkeletonRows rows={8} cols={8} />
                       ) : normalizedScores.length === 0 ? (
                         <div className="rank-board-empty">{vt(lang, 'daily.board.empty')}</div>
@@ -877,6 +980,7 @@ export default function AllDaily() {
                               className={[
                                 'rank-row',
                                 'daily-rank-anim-row',
+                                item.uid ? 'is-clickable' : '',
                                 isTop3 ? 'is-top3' : '',
                                 isMe ? 'is-me' : '',
                                 banner.visible ? 'has-banner' : '',
@@ -889,7 +993,18 @@ export default function AllDaily() {
                               onPointerLeave={() => {
                                 if (item.uid) handleRowPointerLeave(item.uid)
                               }}
+                              onClick={(ev) => {
+                                if (item.uid) handleInteractiveRowClick(ev, `/player/${item.uid}`, navigate)
+                              }}
                             >
+                              {item.uid && (
+                                <Link
+                                  href={`/player/${item.uid}`}
+                                  className="rank-row-hitarea"
+                                  tabIndex={-1}
+                                  aria-hidden="true"
+                                />
+                              )}
                               {banner.url && (
                                 <div
                                   className={`rank-row-banner${banner.visible ? ' is-visible' : ''}`}
@@ -905,7 +1020,7 @@ export default function AllDaily() {
                                 </div>
                               )}
 
-                              <div className="rank-cell-col" role="cell">
+                              <div className="rank-cell-col" data-col="rank" role="cell">
                                 <span
                                   className={`rank-circle${rankNo === 1 ? ' is-top' : ''}${isTop3 ? ' is-podium' : ''}`}
                                 >
@@ -913,7 +1028,7 @@ export default function AllDaily() {
                                 </span>
                               </div>
 
-                              <div className="rank-cell-col" role="cell">
+                              <div className="rank-cell-col" data-col="player" role="cell">
                                 <div className="table-player-cell">
                                   <AvatarImage
                                     src={
@@ -929,14 +1044,26 @@ export default function AllDaily() {
                                     width={isTop3 ? 52 : 28}
                                     height={isTop3 ? 52 : 28}
                                   />
-                                  {item.uid ? (
-                                    <Link
-                                      href={`/player/${item.uid}`}
-                                      className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}
-                                    >
-                                      {item.username}
-                                    </Link>
-                                  ) : (
+                                  {item.uid ? (() => {
+                                    const nameColor = getPlayerNameColor(item.uid)
+                                    return (
+                                      <Link
+                                        href={`/player/${item.uid}`}
+                                        className={`rank-player-name${isTop3 ? ' is-top3' : ''}${nameColor ? ' is-colored-name' : ''}`}
+                                        style={
+                                          nameColor
+                                            ? ({ '--player-name-color': nameColor } as CSSProperties)
+                                            : undefined
+                                        }
+                                        onPointerEnter={(ev) =>
+                                          handleNamePointerEnter(item.uid!, ev.pointerType)
+                                        }
+                                        onPointerLeave={() => handleNamePointerLeave(item.uid!)}
+                                      >
+                                        {item.username}
+                                      </Link>
+                                    )
+                                  })() : (
                                     <span className={isTop3 ? 'rank-player-name is-top3' : 'rank-player-name'}>
                                       {item.username}
                                     </span>
@@ -944,11 +1071,11 @@ export default function AllDaily() {
                                 </div>
                               </div>
 
-                              <div className="rank-cell-col is-num rank-mod-cell" role="cell">
+                              <div className="rank-cell-col is-num rank-mod-cell" data-col="mod" role="cell">
                                 {modKeys.length > 0 && <ModIcons value={item.mod} size={24} />}
                               </div>
 
-                              <div className="rank-cell-col is-num" role="cell">
+                              <div className="rank-cell-col is-num" data-col="grade" role="cell">
                                 <div className="grade-cell" tabIndex={hasTooltip ? 0 : undefined}>
                                   {validJudge !== undefined && (
                                     <span className={`judge-dot is-j${validJudge}`} />
@@ -978,15 +1105,15 @@ export default function AllDaily() {
                                 </div>
                               </div>
 
-                              <div className="rank-cell-col is-num table-score-val" role="cell">
+                              <div className="rank-cell-col is-num table-score-val" data-col="score" role="cell">
                                 {Number.isFinite(item.score) ? item.score.toLocaleString() : '—'}
                               </div>
 
-                              <div className="rank-cell-col is-num" role="cell">
+                              <div className="rank-cell-col is-num" data-col="acc" role="cell">
                                 {Number.isFinite(item.acc) ? `${item.acc.toFixed(2)}%` : '—'}
                               </div>
 
-                              <div className="rank-cell-col is-num table-combo-cell" role="cell">
+                              <div className="rank-cell-col is-num table-combo-cell" data-col="combo" role="cell">
                                 <span style={{ fontWeight: item.fc ? 700 : 400 }}>
                                   {Number.isFinite(item.combo) ? item.combo.toLocaleString() : 0}x
                                 </span>
@@ -999,6 +1126,7 @@ export default function AllDaily() {
 
                               <div
                                 className="rank-cell-col is-num table-time-cell"
+                                data-col="time"
                                 role="cell"
                                 title={item.time ? new Date(item.time * 1000).toLocaleString() : undefined}
                               >
@@ -1013,7 +1141,7 @@ export default function AllDaily() {
                 </div>
               )}
 
-              {selectedChartId > 0 && !liveLoading && !liveError && (
+              {effectiveBoardTab === 'chart' && selectedChartId > 0 && !liveLoading && !liveError && (
                 <div className="rank-board-foot">
                   <Link href={`/score/${selectedChartId}`} className="rank-board-more-link">
                     <span>{ct(lang, 'chart.ranking.fullBoard')}</span>
@@ -1025,13 +1153,10 @@ export default function AllDaily() {
 
             {/*
               3. Full-Width Message Board (每日课题留言板)
-              [DISABLED — 产品决定不做]
-              `FEATURES.dailyLounge` 固定为 false（无环境变量覆盖），该 section 与
-              上面的 sessionStorage 原型 handler 均不可达。后端不实现
-              `/web/daily/lounge`，也不再作为 Phase 2 待办；保留代码只是隔离，
-              不代表存在待启用的功能。
+              [DISABLED — 产品决定不做，样式已迁移至每张谱面详情页的展开留言板]
+              `FEATURES.dailyLounge` 固定为 false，后端不实现 `/web/daily/lounge`。
             */}
-            {FEATURES.dailyLounge && (
+            {showDailyLounge && (
             <section className="section-block" aria-label={vt(lang, 'daily.lounge.title')}>
               <div className="section-bar">
                 <h2>{vt(lang, 'daily.lounge.title')}</h2>

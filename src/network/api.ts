@@ -513,8 +513,7 @@ const handleBizCode = (text: string, opts: { requiresAuth: boolean; allowBizErro
   if (!pack || pack.code >= 0) return
   if (pack.code === CODE_NOT_LOGIN) {
     expireSessionIfNeeded(opts.requiresAuth)
-    // 登录态失效统一在此终止，不受 allowBizError 影响：否则 -1000 会被交回页面
-    // 自行兜底，出现全局「Please login」与「激活失败/网络错误」双重且误导的提示。
+    // 登录态失效统一在此终止，不受 allowBizError 影响：避免 -1000 被页面兜底成网络错误。
     throw new BizError(pack.code, 'Please login')
   }
   if (!opts.allowBizError) {
@@ -853,6 +852,11 @@ export type RespPlayerRecentScore = {
   combo?: number
   acc?: number
   fc?: boolean
+  rank?: number
+  best?: number
+  cool?: number
+  good?: number
+  miss?: number
   judge?: number
   judge_str?: string
   mod?: number
@@ -972,6 +976,10 @@ export type RespStoreListItem = {
   title: string
   artist: string
   cover: string
+  bg?: string
+  bgImage?: string
+  bg_image?: string
+  background?: string
   length: number
   bpm: number
   mode: number
@@ -1850,13 +1858,18 @@ export const fetchEventRanking = (params: { eid: number; withCharts?: number }) 
 
 // Phase 2 聚合接口：一次拿活动元信息 + 活动谱面，替代翻页找活动与逐图反查。
 export const fetchEventDetail = (params: { eid: number; org?: number }) =>
-  getJson<{ code: number; data?: { event?: RespStoreEventItem; charts?: RespEventChartItem[]; scoreId?: number }; message?: string }>(
-    '/event/detail', { params, allowBizError: true })
+  getJson<{
+    code: number
+    data?: { event?: RespStoreEventItem; charts?: RespEventChartItem[]; scoreId?: number }
+    message?: string
+  }>('/event/detail', { params, allowBizError: true })
 
 // Phase 2 聚合接口：与 /player/info 同源的基础字段 + 可选 sections。
 export const fetchPlayerProfile = (params: { touid: number; sections?: string }) =>
   getJson<{ code: number; data?: RespPlayerInfoData & { activity?: unknown[] } }>(
-    '/player/profile', { params, allowBizError: true })
+    '/player/profile',
+    { params, allowBizError: true },
+  )
 
 export const fetchComments = (params: { cid: number; from?: number; ver?: number; bver?: number }) =>
   getJson<RespCommentList>('/comment/list', { params, allowBizError: true })

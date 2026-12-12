@@ -490,6 +490,8 @@ const SAFE_DATA_ATTRS = new Set([
   'data-template',
   'data-template-idx',
   'data-fallback-uid',
+  'data-eid',
+  'data-choice',
 ])
 
 const SAFE_ROLES = new Set(['note', 'region', 'list', 'listitem', 'navigation'])
