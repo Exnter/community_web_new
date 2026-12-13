@@ -3,7 +3,7 @@ import { fetchPlayerInfo, type RespPlayerInfoData } from '../network/api'
 import { playerBannerUrl } from '../utils/formatters'
 import { resolvePlayerNameColor } from '../utils/profile'
 
-const STORAGE_BANNER_CACHE = 'malody_player_banners_v1'
+const STORAGE_BANNER_CACHE = 'malody_player_banners_v2'
 const STORAGE_NAME_COLOR_CACHE = 'malody_player_namecolors_v1'
 const CACHE_TTL_MS = 30 * 60_000
 const CACHE_MAX = 250
@@ -36,7 +36,7 @@ const hydrateCaches = () => {
           const uid = Number(k)
           if (Number.isSafeInteger(uid) && uid > 0 && entry && typeof entry.exp === 'number' && entry.exp > now) {
             const v = entry.url ?? entry.val
-            bannerCache.set(uid, typeof v === 'string' ? v : null)
+            bannerCache.set(uid, typeof v === 'string' ? (playerBannerUrl(v) ?? null) : null)
           }
         }
       }

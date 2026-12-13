@@ -331,8 +331,8 @@ export default function SkinDetail() {
             {previewArr.map((img) => (
               <a
                 className="img" key={img}
-                style={{ backgroundImage: `url(//cni.machart.top/${img.replace(/^\/+/, '')}${thumbParam})` }}
-                href={`//cni.mugzone.net/${img.replace(/^\/+/, '')}`} target="_blank" rel="noreferrer"
+                style={{ backgroundImage: `url(https://cni.mugzone.net/${img.replace(/^\/+/, '')}${thumbParam})` }}
+                href={`https://cni.mugzone.net/${img.replace(/^\/+/, '')}`} target="_blank" rel="noreferrer"
               ></a>
             ))}
           </div>
