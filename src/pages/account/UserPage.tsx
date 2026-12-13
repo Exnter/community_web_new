@@ -20,7 +20,7 @@ import {
 } from '../../network/api'
 import { fetchAchieveList } from '../../network/pageAccount'
 import { fetchUserPageWiki } from '../../network/pageWeb'
-import { avatarUrl, coverUrl } from '../../utils/formatters'
+import { avatarUrl, coverUrl, playerBannerUrl, playerLabelUrl } from '../../utils/formatters'
 import { isRedName, regionMap } from '../../utils/profile'
 import { t as i18nT } from '../../i18n'
 import { useWikiHtml } from '../../utils/wikiRender'
@@ -111,14 +111,7 @@ const groupLabel = (g: number | Rec): string => {
 const groupVisible = (g: number | Rec): boolean =>
   (typeof g === 'object' && g !== null ? n(g.id) : n(g)) > 1
 
-const BANNER_CDN = '//cni.machart.top'
-const PLAYER_LABEL_IMG_BASE = '//cdn1.machart.top/static/img/plabel/'
-const bannerUrl = (v: unknown): string => {
-  const raw = s(v)
-  if (!raw) return ''
-  if (/^https?:\/\//.test(raw) || raw.startsWith('//')) return raw
-  return BANNER_CDN + (raw.startsWith('/') ? '' : '/') + raw
-}
+const bannerUrl = (v: unknown): string => playerBannerUrl(s(v)) ?? ''
 const bgCover = (v: unknown): string => {
   const raw = s(v)
   if (!raw) return staticUrl('img/cover.png')
@@ -472,7 +465,7 @@ export default function UserPage() {
                 {data.labels.map((label, i) => (
                   <div className="badge_item" key={`${label.item}-${i}`}>
                     <img
-                      src={`${PLAYER_LABEL_IMG_BASE}${label.item}`}
+                      src={playerLabelUrl(label.item)}
                       alt={`badge-${label.item}`}
                       width={258}
                       height={120}

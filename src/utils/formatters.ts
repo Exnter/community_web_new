@@ -79,18 +79,43 @@ export const avatarUidUrl = (avatar?: number, size = 64) => {
   return `https://cni.mugzone.net/avatar/${avatar}${avatarSizeSuffix(size)}`
 }
 
+const stripLegacyBannerSuffix = (pathWithQuery: string): string => {
+  const sepIdx = pathWithQuery.search(/[?#]/)
+  const pathPart = sepIdx >= 0 ? pathWithQuery.slice(0, sepIdx) : pathWithQuery
+  const tailPart = sepIdx >= 0 ? pathWithQuery.slice(sepIdx) : ''
+  // cni.mugzone.net serves banners at /banner/<uid> (and !small), returning 404 XML for legacy !banner
+  const cleanedPath = pathPart.replace(/!banner$/i, '')
+  return `${cleanedPath}${tailPart}`
+}
+
+const normalizeBannerCdnUrl = (rawUrl: string): string | undefined => {
+  const safe = sanitizeExternalUrl(rawUrl)
+  if (!safe) return undefined
+  try {
+    const parsed = new URL(safe)
+    const host = parsed.hostname.toLowerCase()
+    if (host === 'cni.machart.top' || host === 'cdn1.machart.top' || host === 'cni.mugzone.net') {
+      const cleanedPath = parsed.pathname.replace(/!banner$/i, '')
+      return `https://cni.mugzone.net${cleanedPath}${parsed.search}${parsed.hash}`
+    }
+    return safe
+  } catch {
+    return safe
+  }
+}
+
 export const playerBannerUrl = (banner?: string) => {
   const raw = banner?.trim()
   if (!raw || hasControlChars(raw)) return undefined
   if (raw.startsWith('http://') || raw.startsWith('https://')) {
-    return sanitizeExternalUrl(raw)
+    return normalizeBannerCdnUrl(raw)
   }
   if (raw.startsWith('//')) {
-    return sanitizeExternalUrl(`http:${raw}`)
+    return normalizeBannerCdnUrl(`https:${raw}`)
   }
   if (isUntrustedScheme(raw)) return undefined
   const normalized = raw.startsWith('/') ? raw : `/${raw}`
-  return `http://cni.machart.top${normalized}`
+  return `https://cni.mugzone.net${stripLegacyBannerSuffix(normalized)}`
 }
 
 export const achieveCoverUrl = (cover?: string) => {
