@@ -30,7 +30,7 @@ const buildAvatarFallbackSvg = (seed?: string | number) => {
 const isUntrustedScheme = (raw: string) => /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)
 
 const avatarSizeSuffix = (size: number) =>
-  size <= 64 ? '!avatar64' : size <= 128 ? '!avatar128' : '!avatar'
+  size <= 128 ? '!avatar128' : '!avatar'
 
 const withAvatarSuffix = (url: string, size: number): string => {
   if (/!avatar(64|128)?(\?|$)/.test(url)) return url

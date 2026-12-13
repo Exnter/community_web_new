@@ -14,7 +14,7 @@ import { useToast } from '../context/ToastContext'
 import { fetchTalkInbox, fetchTalkNotify, fetchUnreadMsg, markUserMsgRead } from '../network/pageAccount'
 import { formatTime, num } from '../utils/data'
 import { avatarUidUrl } from '../utils/formatters'
-import { isAdmin, isAssistant, isEditor, isOrgMember, isPublisher } from '../utils/auth'
+import { isAssistant, isEditor, isOrgMember, isPublisher } from '../utils/auth'
 import { ct, MODE_OPTIONS } from '../utils/clarityText'
 import { vt } from '../utils/v3Text'
 import { parsePositiveIntId, resolveSafeTopicLink } from '../utils/security'
@@ -144,7 +144,6 @@ export function SiteHeader() {
     () => getActiveNav(location.pathname, location.search),
     [location.pathname, location.search],
   )
-  const canAdmin = useMemo(() => isLoggedIn && isAdmin(groups), [isLoggedIn, groups])
   const canPublish = useMemo(
     () => isLoggedIn && (isPublisher(groups) || isAssistant(groups)),
     [isLoggedIn, groups],
@@ -520,7 +519,7 @@ export function SiteHeader() {
       return
     }
     setFlyoutHeight(Math.ceil(flyoutStageRef.current.scrollHeight))
-  }, [activeFlyout, lang, isLoggedIn, canAdmin, canPublish, canEditWiki, canManageOrg])
+  }, [activeFlyout, lang, isLoggedIn, canPublish, canEditWiki, canManageOrg])
 
   const syncScrollProgress = useCallback(() => {
     const y = Math.max(0, window.scrollY || 0)
@@ -1022,30 +1021,12 @@ export function SiteHeader() {
                         <Link href="/history" role="menuitem" onClick={() => setAccountOpen(false)}>
                           {ct(lang, 'menu.history')}
                         </Link>
-                        {(canManageOrg || canAdmin) && (
+                        {canManageOrg && (
                           <>
                             <hr />
-                            {canManageOrg && (
-                              <Link href="/score/event/edit" role="menuitem" onClick={() => setAccountOpen(false)}>
-                                {ct(lang, 'menu.createEvent')}
-                              </Link>
-                            )}
-                            {canAdmin && (
-                              <>
-                                <Link href="/emiria" role="menuitem" onClick={() => setAccountOpen(false)}>
-                                  {ct(lang, 'menu.emiria')}
-                                </Link>
-                                <Link href="/emiri/command" role="menuitem" onClick={() => setAccountOpen(false)}>
-                                  {ct(lang, 'menu.adminCommand')}
-                                </Link>
-                                <Link href="/emiri/running" role="menuitem" onClick={() => setAccountOpen(false)}>
-                                  {ct(lang, 'menu.adminRunning')}
-                                </Link>
-                                <Link href="/emiri/skinhash" role="menuitem" onClick={() => setAccountOpen(false)}>
-                                  {vt(lang, 'nav.skinHash')}
-                                </Link>
-                              </>
-                            )}
+                            <Link href="/score/event/edit" role="menuitem" onClick={() => setAccountOpen(false)}>
+                              {ct(lang, 'menu.createEvent')}
+                            </Link>
                           </>
                         )}
                         <hr />
@@ -1415,24 +1396,15 @@ export function SiteHeader() {
                       {vt(lang, 'nav.tmplList')}
                     </button>
                   </div>
-                  {(canEditWiki || canAdmin) && (
+                  {canEditWiki && (
                     <div className="nav-flyout-col">
                       <div className="nav-flyout-eyebrow">{vt(lang, 'flyout.wiki.maintain')}</div>
-                      {canEditWiki && (
-                        <>
-                          <button type="button" className="flyout-link-sm" onClick={() => goTo('/page/change')}>
-                            {vt(lang, 'nav.wikiChange')}
-                          </button>
-                          <button type="button" className="flyout-link-sm" onClick={() => goTo('/upload/internal')}>
-                            {vt(lang, 'nav.uploadInternal')}
-                          </button>
-                        </>
-                      )}
-                      {canAdmin && (
-                        <button type="button" className="flyout-link-sm" onClick={() => goTo('/emiria')}>
-                          {ct(lang, 'flyout.wiki.emiria')}
-                        </button>
-                      )}
+                      <button type="button" className="flyout-link-sm" onClick={() => goTo('/page/change')}>
+                        {vt(lang, 'nav.wikiChange')}
+                      </button>
+                      <button type="button" className="flyout-link-sm" onClick={() => goTo('/upload/internal')}>
+                        {vt(lang, 'nav.uploadInternal')}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1705,14 +1677,6 @@ export function SiteHeader() {
               )}
               {canManageOrg && (
                 <button type="button" onClick={() => goTo('/score/event/edit')}>{ct(lang, 'flyout.events.create')}</button>
-              )}
-              {canAdmin && (
-                <>
-                  <button type="button" onClick={() => goTo('/emiria')}>{ct(lang, 'flyout.wiki.emiria')}</button>
-                  <button type="button" onClick={() => goTo('/emiri/command')}>{ct(lang, 'menu.adminCommand')}</button>
-                  <button type="button" onClick={() => goTo('/emiri/running')}>{ct(lang, 'menu.adminRunning')}</button>
-                  <button type="button" onClick={() => goTo('/emiri/skinhash')}>{vt(lang, 'nav.skinHash')}</button>
-                </>
               )}
             </div>
           </div>
