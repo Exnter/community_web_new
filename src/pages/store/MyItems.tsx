@@ -44,6 +44,7 @@ export default function MyItems() {
     [isLoggedIn],
     [] as MyItemRow[],
   )
+  const displayRows: MyItemRow[] = rows
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const handleUse = async (id: number | string) => {
@@ -111,7 +112,7 @@ export default function MyItems() {
               </div>
             ))}
           </div>
-        ) : rows.length === 0 ? (
+        ) : displayRows.length === 0 ? (
           <div className="empty-state">
             <p>{vt(lang, 'myItems.empty')}</p>
             <Link href="/store/all" className="btn-ink btn-sm" style={{ marginBlockStart: 12 }}>
@@ -120,7 +121,7 @@ export default function MyItems() {
           </div>
         ) : (
           <div className="v3-store-grid">
-            {rows.map((row, idx) => {
+            {displayRows.map((row, idx) => {
               const it = row.item ?? row
               const id = it.id ?? ''
               const type = num(it.type, 0)

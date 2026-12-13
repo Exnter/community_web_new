@@ -90,6 +90,8 @@ export default function TalkUser() {
     EMPTY,
   )
 
+  const displayItems: TopicUserItem[] = data.items
+
   const profileUid = num(data.user?.id, uid ?? 0)
 
   const switchBox = (nextGuest: number) => {
@@ -151,13 +153,13 @@ export default function TalkUser() {
               </div>
             ))}
           </div>
-        ) : data.items.length === 0 ? (
+        ) : displayItems.length === 0 ? (
           <div className="empty-state">
             <p>{vt(lang, 'talk.inbox.empty')}</p>
           </div>
         ) : (
           <div className="v3-list-sheet">
-            {data.items.map((item, i) => {
+            {displayItems.map((item, i) => {
               const host = item.host_user ?? {}
               const send = item.send_user ?? {}
               const peer = guest === 1 ? host : send

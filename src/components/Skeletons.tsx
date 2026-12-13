@@ -65,7 +65,7 @@ export function RankBoardSkeletonRows({ rows = 10, cols = 7 }: { rows?: number; 
         return (
           <div
             key={rIdx}
-            className={`rank-row${isTop3 ? ' is-top3' : ''}`}
+            className={`rank-row is-skeleton${isTop3 ? ' is-top3' : ''}`}
             aria-hidden="true"
           >
             {Array.from({ length: cols }).map((__, cIdx) => (

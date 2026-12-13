@@ -19,7 +19,7 @@ import { ct, MODE_OPTIONS } from '../utils/clarityText'
 import { vt } from '../utils/v3Text'
 import { parsePositiveIntId, resolveSafeTopicLink } from '../utils/security'
 import { stripMessageSnippet } from '../utils/snippet'
-import { FEATURES } from '../config/features'
+import { useFeatureFlag } from '../config/features'
 import AvatarImage from './AvatarImage'
 import BrandMark from './BrandMark'
 import ClarityDialog from './ClarityDialog'
@@ -137,6 +137,8 @@ export function SiteHeader() {
   const { isLoggedIn, uid, userName, groups, openAuth, signOut } = useAuth()
   const { lang, t } = useI18n()
   const { toast } = useToast()
+  const showNotifyMarkAll = useFeatureFlag('notifyMarkAllRead')
+  const showWikiCategories = useFeatureFlag('wikiCategories')
 
   const activeNav = useMemo(
     () => getActiveNav(location.pathname, location.search),
@@ -152,6 +154,7 @@ export function SiteHeader() {
 
   const [isStuck, setIsStuck] = useState(false)
   const [activeFlyout, setActiveFlyout] = useState<NavId | null>(null)
+  const [flyoutLayerActive, setFlyoutLayerActive] = useState(false)
   const [flyoutHeight, setFlyoutHeight] = useState(0)
   const [headerHeight, setHeaderHeight] = useState(68)
   const [accountOpen, setAccountOpen] = useState(false)
@@ -163,11 +166,12 @@ export function SiteHeader() {
   const [serverUnreadCount, setServerUnreadCount] = useState(0)
   const [notifications, setNotifications] = useState<NotifyEntry[]>([])
   const [readIds, setReadIds] = useState<Set<string>>(() =>
-    FEATURES.notifyMarkAllRead ? readMarkedIds() : new Set()
+    showNotifyMarkAll ? readMarkedIds() : new Set()
   )
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchTarget, setSearchTarget] = useState<QuickSearchTarget>('wiki')
   const [searchQuery, setSearchQuery] = useState('')
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const headerRef = useRef<HTMLElement>(null)
   const blurDropRef = useRef<HTMLDivElement>(null)
@@ -203,6 +207,15 @@ export function SiteHeader() {
     ],
     [lang, t]
   )
+
+  useEffect(() => {
+    if (activeFlyout) {
+      setFlyoutLayerActive(true)
+      return
+    }
+    const timer = window.setTimeout(() => setFlyoutLayerActive(false), 290)
+    return () => window.clearTimeout(timer)
+  }, [activeFlyout])
 
   // Keep inbox, notification & account popovers centered under their trigger as closely as viewport margins allow
   useLayoutEffect(() => {
@@ -365,7 +378,7 @@ export function SiteHeader() {
         })
         setNotifications(entries)
         const unreadFromList = entries.filter(
-          (e) => e.serverUnread && (!FEATURES.notifyMarkAllRead || !readIds.has(e.id))
+          (e) => e.serverUnread && (!showNotifyMarkAll || !readIds.has(e.id))
         ).length
         setServerUnreadCount(unreadFromList)
       })
@@ -378,20 +391,20 @@ export function SiteHeader() {
     return () => {
       cancelled = true
     }
-  }, [notifyOpen, isLoggedIn, uid, lang, readIds])
+  }, [notifyOpen, isLoggedIn, uid, lang, readIds, showNotifyMarkAll])
 
   const unreadCount = useMemo(() => {
     if (notifications.length > 0) {
       return notifications.filter(
-        (item) => item.serverUnread && (!FEATURES.notifyMarkAllRead || !readIds.has(item.id))
+        (item) => item.serverUnread && (!showNotifyMarkAll || !readIds.has(item.id))
       ).length
     }
     return serverUnreadCount
-  }, [notifications, readIds, serverUnreadCount])
+  }, [notifications, readIds, serverUnreadCount, showNotifyMarkAll])
 
   const markRead = (id: string) => {
-    if (!FEATURES.notifyMarkAllRead) return
-    // 服务端非破坏性已读（跨端同步）；本地 readIds 保留作即时反馈与失败兜底。
+    if (!showNotifyMarkAll) return
+    // 服务端非破坏性已读（跨端同步）；本地 readIds 作即时反馈。
     const serverId = notifications.find((n) => n.id === id)?.serverId
     if (serverId) void markUserMsgRead({ id: serverId }).catch(() => {})
     setReadIds((prev) => {
@@ -404,7 +417,7 @@ export function SiteHeader() {
   }
 
   const markAllRead = () => {
-    if (!FEATURES.notifyMarkAllRead) return
+    if (!showNotifyMarkAll) return
     void markUserMsgRead({ all: 1 }).catch(() => {})
     setReadIds((prev) => {
       const next = new Set(prev)
@@ -546,7 +559,14 @@ export function SiteHeader() {
   }, [closeFlyout, syncGlider])
 
   useEffect(() => {
-    const onClickOutside = (ev: MouseEvent) => {
+    setMobileMenuOpen(false)
+    setAccountOpen(false)
+    setInboxOpen(false)
+    setNotifyOpen(false)
+  }, [location.pathname, location.search])
+
+  useEffect(() => {
+    const onClickOutside = (ev: PointerEvent) => {
       const target = ev.target as Node
       if (accountOpen && accountWrapRef.current && !accountWrapRef.current.contains(target)) {
         setAccountOpen(false)
@@ -558,8 +578,8 @@ export function SiteHeader() {
         setNotifyOpen(false)
       }
     }
-    document.addEventListener('mousedown', onClickOutside)
-    return () => document.removeEventListener('mousedown', onClickOutside)
+    document.addEventListener('pointerdown', onClickOutside)
+    return () => document.removeEventListener('pointerdown', onClickOutside)
   }, [accountOpen, inboxOpen, notifyOpen])
 
   useEffect(() => {
@@ -597,8 +617,13 @@ export function SiteHeader() {
     setAccountOpen(false)
     setInboxOpen(false)
     setNotifyOpen(false)
+    setMobileMenuOpen(false)
     navigate(href)
   }
+
+  const mobileMoreLabel = lang === 'en' ? 'More' : lang === 'ja' ? 'その他' : '更多'
+  const mobileMoreActive =
+    mobileMenuOpen || activeNav === 'events' || activeNav === 'skins' || activeNav === 'wiki'
 
   const handleQuickSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -631,7 +656,7 @@ export function SiteHeader() {
 
       <header
         ref={headerRef}
-        className={`site-header${isStuck ? ' is-stuck' : ''}${activeFlyout ? ' is-flyout-open' : ''}`}
+        className={`site-header${isStuck ? ' is-stuck' : ''}${activeFlyout ? ' is-flyout-open' : ''}${flyoutLayerActive ? ' is-flyout-layer' : ''}${inboxOpen || notifyOpen || accountOpen ? ' is-dropdown-open' : ''}`}
         onPointerEnter={() => {
           if (closeTimerRef.current !== null) {
             window.clearTimeout(closeTimerRef.current)
@@ -857,7 +882,7 @@ export function SiteHeader() {
                             `POST /account/msg/read` ({ all: 1 } / { id }). It is non-destructive
                             and keeps history, unlike `/account/msg/delete` on `/talk/user/notify`.
                           */}
-                          {FEATURES.notifyMarkAllRead && (
+                          {showNotifyMarkAll && (
                             <button
                               type="button"
                               className="btn-ghost notify-read-btn"
@@ -883,7 +908,7 @@ export function SiteHeader() {
                               notifications.map((item) => {
                                 const isUnread =
                                   Boolean(item.serverUnread) &&
-                                  (!FEATURES.notifyMarkAllRead || !readIds.has(item.id))
+                                  (!showNotifyMarkAll || !readIds.has(item.id))
                                 return (
                                   <button
                                     key={item.id}
@@ -1375,7 +1400,7 @@ export function SiteHeader() {
                   </div>
                   <div className="nav-flyout-col">
                     <div className="nav-flyout-eyebrow">{vt(lang, 'nav.wikiExplore')}</div>
-                    {FEATURES.wikiCategories && (
+                    {showWikiCategories && (
                       <button type="button" className="flyout-link-sm" onClick={() => goTo('/page/all/cate')}>
                         {vt(lang, 'nav.cate')}
                       </button>
@@ -1440,13 +1465,7 @@ export function SiteHeader() {
           <h2 id="quick-search-title">{ct(lang, 'search.modal.title')}</h2>
           <button
             type="button"
-            className="circle-pill"
-            style={{
-              inlineSize: 32,
-              blockSize: 32,
-              boxShadow: 'none',
-              background: 'var(--canvas)',
-            }}
+            className="circle-pill dlg-close-btn"
             onClick={() => setSearchOpen(false)}
             aria-label={ct(lang, 'common.close')}
           >
@@ -1492,6 +1511,212 @@ export function SiteHeader() {
             </button>
           </div>
         </form>
+      </ClarityDialog>
+
+      {/* Mobile Floating Glass Bottom Tab Bar (<=860px only) */}
+      <nav className="mobile-bottom-nav" aria-label={ct(lang, 'nav.ariaMain')}>
+        <Link
+          href="/"
+          className={`mobile-tab-item${activeNav === 'home' && !mobileMenuOpen ? ' is-active' : ''}`}
+          aria-current={activeNav === 'home' ? 'page' : undefined}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5" />
+            <path d="M5.5 9.5V20h13V9.5" />
+          </svg>
+          <span>{t('nav.home')}</span>
+        </Link>
+        <Link
+          href="/all_chart"
+          className={`mobile-tab-item${activeNav === 'charts' && !mobileMenuOpen ? ' is-active' : ''}`}
+          aria-current={activeNav === 'charts' ? 'page' : undefined}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+          <span>{t('nav.charts')}</span>
+        </Link>
+        <Link
+          href="/page/all/player"
+          className={`mobile-tab-item${activeNav === 'rankings' && !mobileMenuOpen ? ' is-active' : ''}`}
+          aria-current={activeNav === 'rankings' ? 'page' : undefined}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M8 21h8" />
+            <path d="M12 17v4" />
+            <path d="M7 4h10v6a5 5 0 0 1-10 0V4Z" />
+            <path d="M7 6H4v2a3 3 0 0 0 3 3" />
+            <path d="M17 6h3v2a3 3 0 0 1-3 3" />
+          </svg>
+          <span>{t('nav.players')}</span>
+        </Link>
+        <Link
+          href="/page/all/daily"
+          className={`mobile-tab-item${activeNav === 'daily' && !mobileMenuOpen ? ' is-active' : ''}`}
+          aria-current={activeNav === 'daily' ? 'page' : undefined}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="4.5" width="18" height="16.5" rx="3" />
+            <path d="M8 2.5v4M16 2.5v4M3 10h18" />
+          </svg>
+          <span>{t('nav.daily')}</span>
+        </Link>
+        <button
+          type="button"
+          className={`mobile-tab-item${mobileMoreActive ? ' is-active' : ''}`}
+          aria-expanded={mobileMenuOpen}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setAccountOpen(false)
+            setInboxOpen(false)
+            setNotifyOpen(false)
+            setMobileMenuOpen((v) => !v)
+          }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="6.5" height="6.5" rx="1.8" />
+            <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8" />
+            <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" />
+            <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8" />
+          </svg>
+          <span>{mobileMoreLabel}</span>
+        </button>
+      </nav>
+
+      {/* Mobile Full-Portal Clarity Navigation Sheet (restores all desktop flyout destinations) */}
+      <ClarityDialog
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        className="mobile-nav-sheet"
+        ariaLabel={mobileMoreLabel}
+      >
+        <div className="dlg-head">
+          <h2>{ct(lang, 'footer.explore')}</h2>
+          <button
+            type="button"
+            className="circle-pill dlg-close-btn"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label={ct(lang, 'common.close')}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="dlg-body mobile-nav-sheet-body">
+          {/* Secondary Primary Sections */}
+          <div className="mobile-nav-primary-grid">
+            <button
+              type="button"
+              className={`mobile-nav-tile${activeNav === 'events' ? ' is-active' : ''}`}
+              onClick={() => goTo('/score/event')}
+            >
+              <strong>{t('nav.events')}</strong>
+              <span>{ct(lang, 'flyout.events.active')}</span>
+            </button>
+            <button
+              type="button"
+              className={`mobile-nav-tile${activeNav === 'skins' ? ' is-active' : ''}`}
+              onClick={() => goTo('/store/skin')}
+            >
+              <strong>{t('nav.skins')}</strong>
+              <span>{vt(lang, 'nav.storeAll')}</span>
+            </button>
+            <button
+              type="button"
+              className={`mobile-nav-tile${activeNav === 'wiki' ? ' is-active' : ''}`}
+              onClick={() => goTo('/wiki/2147')}
+            >
+              <strong>{ct(lang, 'nav.wiki')}</strong>
+              <span>{ct(lang, 'flyout.wiki.home')}</span>
+            </button>
+          </div>
+
+          {/* Mode Quick Jump Rail */}
+          <div className="mobile-nav-group">
+            <div className="mobile-nav-eyebrow">{ct(lang, 'flyout.charts.modes')}</div>
+            <div className="mobile-nav-mode-grid">
+              {MODE_OPTIONS.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  className="mobile-nav-mode-pill"
+                  onClick={() => goTo(`/all_chart?mode=${m.value}`)}
+                >
+                  <ModeIcon mode={m.value} size={14} />
+                  <span>{t(m.key)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Charts & Rankings */}
+          <div className="mobile-nav-group">
+            <div className="mobile-nav-eyebrow">{ct(lang, 'flyout.charts.eyebrow')}</div>
+            <div className="mobile-nav-links">
+              <button type="button" onClick={() => goTo('/all_chart?type=2')}>{ct(lang, 'flyout.charts.stable')}</button>
+              <button type="button" onClick={() => goTo('/all_chart?sort=hot&order=desc')}>{ct(lang, 'flyout.charts.hot')}</button>
+              <button type="button" onClick={() => goTo('/submit/all')}>{vt(lang, 'nav.submitAll')}</button>
+              <button type="button" onClick={() => goTo('/page/all?type=song')}>{vt(lang, 'nav.songDirectory')}</button>
+              <button type="button" onClick={() => goTo('/page/all/quest')}>{vt(lang, 'nav.quest')}</button>
+              <button type="button" onClick={() => goTo('/accounts/limit')}>{vt(lang, 'nav.limit')}</button>
+              {canPublish && (
+                <button type="button" onClick={() => goTo('/accounts/publish')}>{vt(lang, 'nav.publisher')}</button>
+              )}
+            </div>
+          </div>
+
+          {/* Community & Store */}
+          <div className="mobile-nav-group">
+            <div className="mobile-nav-eyebrow">{ct(lang, 'footer.community')}</div>
+            <div className="mobile-nav-links">
+              <button type="button" onClick={() => goTo('/history')}>{ct(lang, 'flyout.wiki.history')}</button>
+              <button type="button" onClick={() => goTo('/store/all')}>{vt(lang, 'nav.storeAll')}</button>
+              <button type="button" onClick={() => goTo('/code')}>{ct(lang, 'flyout.wiki.code')}</button>
+              {isLoggedIn && (
+                <>
+                  <button type="button" onClick={() => goTo('/store/my')}>{vt(lang, 'nav.myItems')}</button>
+                  <button type="button" onClick={() => goTo('/store/skin/entry')}>{vt(lang, 'nav.skinEntry')}</button>
+                  <button type="button" onClick={() => goTo('/accounts/friend')}>{vt(lang, 'nav.friends')}</button>
+                  <button type="button" onClick={() => goTo('/accounts/invite')}>{vt(lang, 'nav.invite')}</button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Wiki & Tools */}
+          <div className="mobile-nav-group">
+            <div className="mobile-nav-eyebrow">{ct(lang, 'flyout.wiki.eyebrow')}</div>
+            <div className="mobile-nav-links">
+              <button type="button" onClick={() => goTo('/search?type=wiki')}>{ct(lang, 'flyout.wiki.search')}</button>
+              {showWikiCategories && (
+                <button type="button" onClick={() => goTo('/page/all/cate')}>{vt(lang, 'nav.cate')}</button>
+              )}
+              <button type="button" onClick={() => goTo('/page/latest')}>{vt(lang, 'nav.latest')}</button>
+              <button type="button" onClick={() => goTo('/page/all?type=wiki')}>{vt(lang, 'nav.allPages')}</button>
+              <button type="button" onClick={() => goTo('/page/special/tmpl')}>{vt(lang, 'nav.tmplList')}</button>
+              {canEditWiki && (
+                <>
+                  <button type="button" onClick={() => goTo('/wiki/create')}>{ct(lang, 'flyout.wiki.create')}</button>
+                  <button type="button" onClick={() => goTo('/page/change')}>{vt(lang, 'nav.wikiChange')}</button>
+                  <button type="button" onClick={() => goTo('/upload/internal')}>{vt(lang, 'nav.uploadInternal')}</button>
+                </>
+              )}
+              {canManageOrg && (
+                <button type="button" onClick={() => goTo('/score/event/edit')}>{ct(lang, 'flyout.events.create')}</button>
+              )}
+              {canAdmin && (
+                <>
+                  <button type="button" onClick={() => goTo('/emiria')}>{ct(lang, 'flyout.wiki.emiria')}</button>
+                  <button type="button" onClick={() => goTo('/emiri/command')}>{ct(lang, 'menu.adminCommand')}</button>
+                  <button type="button" onClick={() => goTo('/emiri/running')}>{ct(lang, 'menu.adminRunning')}</button>
+                  <button type="button" onClick={() => goTo('/emiri/skinhash')}>{vt(lang, 'nav.skinHash')}</button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
       </ClarityDialog>
     </>
   )

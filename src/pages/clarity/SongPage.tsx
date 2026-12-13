@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   fetchSongCharts,
   fetchSongInfo,
@@ -10,13 +10,16 @@ import { Link, useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { isEditor, isPublisher } from '../../utils/auth'
 import { avatarUidUrl, avatarUrl, chartTypeBadge, coverUrl, modeLabel } from '../../utils/formatters'
 import { parsePositiveIntId } from '../../utils/security'
+import { handleInteractiveRowClick } from '../../utils/rowClick'
 import { ct } from '../../utils/clarityText'
 import AvatarImage from '../../components/AvatarImage'
 import WikiViewer from '../../components/WikiViewer'
 import ModeIcon from '../../components/ModeIcon'
+import SongChartHoverCard from '../../components/SongChartHoverCard'
 import { BeatmapSkeletonGrid, TableSkeletonRows } from '../../components/Skeletons'
 
 const parseSongId = (pathname: string, search: string): number | undefined => {
@@ -48,7 +51,7 @@ const readViewPref = (): 'grid' | 'list' => {
 
 export function SongPage() {
   const { lang, t } = useI18n()
-  const { location } = useRouter()
+  const { location, navigate } = useRouter()
   const { isLoggedIn, groups } = useAuth()
   const { toast } = useToast()
   const canEditSong = useMemo(
@@ -71,6 +74,19 @@ export function SongPage() {
 
   const [chartView, setChartView] = useState<'grid' | 'list'>(readViewPref)
   const [modeFilter, setModeFilter] = useState<string>('all')
+  const [openHoverCid, setOpenHoverCid] = useState<number | null>(null)
+
+  const handleRequestOpenHover = useCallback((cid: number) => {
+    setOpenHoverCid(cid)
+  }, [])
+
+  const handleRequestCloseHover = useCallback((cid: number) => {
+    setOpenHoverCid((prev) => (prev === cid ? null : prev))
+  }, [])
+
+  useEffect(() => {
+    setOpenHoverCid(null)
+  }, [songId, modeFilter, chartView])
 
   useEffect(() => {
     try {
@@ -157,6 +173,11 @@ export function SongPage() {
     const target = Number(modeFilter)
     return charts.filter((c) => c.mode === target)
   }, [charts, modeFilter])
+
+  usePageAmbient({
+    imageUrl: info?.cover ? coverUrl(info.cover) : undefined,
+    mode: modeFilter === 'all' ? availableModes[0] : Number(modeFilter),
+  })
 
   const handleCopyId = async () => {
     if (!songId) return
@@ -258,33 +279,36 @@ export function SongPage() {
             {t('song.charts.title')} ({filteredCharts.length})
           </h2>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="song-charts-toolbar">
             {availableModes.length > 1 && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="chip"
-                  aria-pressed={modeFilter === 'all'}
-                  onClick={() => setModeFilter('all')}
-                >
-                  {t('charts.mode.all')}
-                </button>
-                {availableModes.map((m) => (
+              <>
+                <div className="song-mode-filter-group">
                   <button
-                    key={m}
                     type="button"
                     className="chip"
-                    aria-pressed={modeFilter === String(m)}
-                    onClick={() => setModeFilter(String(m))}
+                    aria-pressed={modeFilter === 'all'}
+                    onClick={() => setModeFilter('all')}
                   >
-                    <ModeIcon mode={m} size={14} />
-                    {modeLabel(m)}
+                    {t('charts.mode.all')}
                   </button>
-                ))}
-              </div>
+                  {availableModes.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className="chip"
+                      aria-pressed={modeFilter === String(m)}
+                      onClick={() => setModeFilter(String(m))}
+                    >
+                      <ModeIcon mode={m} size={14} />
+                      {modeLabel(m)}
+                    </button>
+                  ))}
+                </div>
+                <span className="adv-filter-sep" aria-hidden="true" />
+              </>
             )}
 
-            <div style={{ display: 'inline-flex', gap: 4 }}>
+            <div className="song-view-toggle-group">
               <button
                 type="button"
                 className="chip"
@@ -316,62 +340,22 @@ export function SongPage() {
             </div>
           ) : (
             <div className="beatmap-grid stagger-list">
-              {filteredCharts.map((c) => {
-                const badge = chartTypeBadge(c.type)
-                const creatorAvatar = c.avatar
-                  ? avatarUrl(c.avatar, c.uid || c.creator)
-                  : c.uid
-                    ? avatarUidUrl(c.uid)
-                    : undefined
-                return (
-                  <Link
-                    key={c.cid}
-                    href={`/chart/${c.cid}`}
-                    className="song-chart-card stagger-item"
-                  >
-                    <div className="song-chart-head">
-                      <strong className="song-chart-title">
-                        {c.version || t('song.charts.untitled')}
-                      </strong>
-                      <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
-                        <span className="pill-tag">
-                          <ModeIcon mode={c.mode} size={12} />
-                          {modeLabel(c.mode)}
-                        </span>
-                        {badge && (
-                          <span className={badge.className}>
-                            {badge.label}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="song-chart-foot">
-                      <span className="song-creator-inline">
-                        <AvatarImage
-                          src={creatorAvatar}
-                          seed={c.uid || c.creator}
-                          alt={c.creator || ''}
-                          className="avatar-img avatar-xs"
-                          width={24}
-                          height={24}
-                          loading="lazy"
-                        />
-                        <span className="song-creator-name">
-                          {c.creator
-                            ? t('song.charts.creator', { name: c.creator })
-                            : t('song.charts.creatorUnknown')}
-                        </span>
-                      </span>
-                      <span className="num" style={{ flex: 'none' }}>{formatDate(c.time)}</span>
-                    </div>
-                  </Link>
-                )
-              })}
+              {filteredCharts.map((c) => (
+                <SongChartHoverCard
+                  key={c.cid}
+                  chart={c}
+                  songBpm={info?.bpm}
+                  isOpen={openHoverCid === c.cid}
+                  onRequestOpen={handleRequestOpenHover}
+                  onRequestClose={handleRequestCloseHover}
+                  formatDate={formatDate}
+                />
+              ))}
             </div>
           )
         ) : (
           <div className="table-scroll">
-            <table className="clarity-spaced-table">
+            <table className="clarity-spaced-table" style={{ minInlineSize: 740 }}>
               <thead>
                 <tr>
                   <th style={{ inlineSize: 96 }}>{t('song.charts.table.mode')}</th>
@@ -399,8 +383,16 @@ export function SongPage() {
                       : c.uid
                         ? avatarUidUrl(c.uid)
                         : undefined
+                    const levelVal =
+                      typeof c.level === 'number' && Number.isFinite(c.level) && c.level > 0
+                        ? c.level
+                        : undefined
                     return (
-                      <tr key={c.cid}>
+                      <tr
+                        key={c.cid}
+                        className="is-clickable-row"
+                        onClick={(ev) => handleInteractiveRowClick(ev, `/chart/${c.cid}`, navigate)}
+                      >
                         <td>
                           <span className="pill-tag">
                             <ModeIcon mode={c.mode} size={12} />
@@ -408,12 +400,18 @@ export function SongPage() {
                           </span>
                         </td>
                         <td>
-                          <Link
-                            href={`/chart/${c.cid}`}
-                            style={{ fontWeight: 600, color: 'var(--ink-900)' }}
-                          >
-                            {c.version || t('song.charts.untitled')}
-                          </Link>
+                          <div className="song-table-ver-cell">
+                            <Link
+                              href={`/chart/${c.cid}`}
+                              className="song-table-ver-link"
+                              title={c.version || t('song.charts.untitled')}
+                            >
+                              {c.version || t('song.charts.untitled')}
+                            </Link>
+                            {levelVal !== undefined && (
+                              <span className="song-chart-lv num">Lv.{levelVal}</span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <span className={badge?.className ?? 'pill-tag'}>

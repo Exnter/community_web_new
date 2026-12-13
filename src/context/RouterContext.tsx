@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -139,11 +140,35 @@ const saveStoredStack = (entries: NavHistoryEntry[]) => {
   }
 }
 
+const MAX_SCROLL_ENTRIES = 48
+const routeScrollMap = new Map<string, number>()
+
+const makeScrollKey = (pathname: string, search: string): string =>
+  `${normalizePathname(pathname)}${search || ''}`
+
+const saveRouteScroll = (key: string, y: number) => {
+  if (!key || !Number.isFinite(y)) return
+  const clamped = Math.max(0, Math.round(y))
+  if (routeScrollMap.has(key)) {
+    routeScrollMap.delete(key)
+  } else if (routeScrollMap.size >= MAX_SCROLL_ENTRIES) {
+    const oldest = routeScrollMap.keys().next().value
+    if (oldest !== undefined) routeScrollMap.delete(oldest)
+  }
+  routeScrollMap.set(key, clamped)
+}
+
+const readRouteScroll = (key: string): number | undefined => routeScrollMap.get(key)
+
 type NavHistoryContextValue = {
   stack: NavHistoryEntry[]
   previousEntry: NavHistoryEntry | null
   canGoBack: boolean
   backDepth: number
+  isRestoringBack: boolean
+  restoreScrollY: number | null
+  saveCurrentScroll: () => void
+  markRestoringScroll: (active: boolean) => void
   goBack: (fallback?: string) => void
 }
 
@@ -180,6 +205,90 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const stackRef = useRef<NavHistoryEntry[]>(stack)
   stackRef.current = stack
   const pendingBackTargetRef = useRef<string | null>(null)
+  const activeScrollKeyRef = useRef<string>(makeScrollKey(loc.pathname, loc.search))
+  const isProgrammaticScrollRef = useRef<boolean>(false)
+
+  // Synchronously classify whether the current navigation (`loc.key`) is a Back/POP
+  // return so child pages can restore cached list snapshots on their very first render.
+  const navIntentRef = useRef<{
+    locKey: string
+    isBack: boolean
+    restoreY: number | null
+  }>({
+    locKey: loc.key,
+    isBack: false,
+    restoreY: null,
+  })
+
+  const currentHref = `${loc.pathname || '/'}${loc.search || ''}${loc.hash || ''}`
+  const currentScrollKey = makeScrollKey(loc.pathname, loc.search)
+
+  if (navIntentRef.current.locKey !== loc.key) {
+    const isGoBackMatch =
+      pendingBackTargetRef.current !== null &&
+      (pendingBackTargetRef.current === currentHref ||
+        makeScrollKey(
+          new URL(pendingBackTargetRef.current, 'https://malody.invalid').pathname,
+          new URL(pendingBackTargetRef.current, 'https://malody.invalid').search,
+        ) === currentScrollKey)
+    const savedY = readRouteScroll(currentScrollKey)
+    const isPopBack = navigationType === 'POP' && savedY !== undefined
+    const isBack = isGoBackMatch || isPopBack
+    navIntentRef.current = {
+      locKey: loc.key,
+      isBack,
+      restoreY: isBack ? (savedY ?? 0) : null,
+    }
+  }
+
+  const isRestoringBack = navIntentRef.current.isBack
+  const restoreScrollY = navIntentRef.current.restoreY
+
+  // Ensure browser's native scrollRestoration does not fight SPA restoration.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if ('scrollRestoration' in window.history) {
+      try {
+        window.history.scrollRestoration = 'manual'
+      } catch {
+        // Ignore restricted history environments
+      }
+    }
+  }, [])
+
+  // Track live scroll position for the active route so leaving via any link,
+  // navigate(), or browser Back/Forward preserves the exact scrollY.
+  useEffect(() => {
+    activeScrollKeyRef.current = currentScrollKey
+  }, [currentScrollKey])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    let rafId: number | null = null
+    const handleScroll = () => {
+      if (isProgrammaticScrollRef.current) return
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        if (isProgrammaticScrollRef.current) return
+        saveRouteScroll(activeScrollKeyRef.current, window.scrollY)
+      })
+    }
+    window.addEventListener('scroll', handleScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', handleScroll)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
+  }, [])
+
+  const saveCurrentScroll = useCallback(() => {
+    if (typeof window === 'undefined' || isProgrammaticScrollRef.current) return
+    saveRouteScroll(activeScrollKeyRef.current, window.scrollY)
+  }, [])
+
+  const markRestoringScroll = useCallback((active: boolean) => {
+    isProgrammaticScrollRef.current = active
+  }, [])
 
   useEffect(() => {
     const current = makeEntry(loc.pathname, loc.search, loc.hash)
@@ -248,6 +357,9 @@ export function RouterProvider({ children }: { children: ReactNode }) {
 
   const goBack = useCallback(
     (fallback = '/') => {
+      if (typeof window !== 'undefined' && !isProgrammaticScrollRef.current) {
+        saveRouteScroll(activeScrollKeyRef.current, window.scrollY)
+      }
       const safeFallback =
         sanitizeHref(fallback, { allowExternal: false, allowHash: true })?.href ?? '/'
       const currentStack = stackRef.current
@@ -277,18 +389,168 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       previousEntry,
       canGoBack: previousEntry !== null,
       backDepth: Math.max(0, stack.length - 1),
+      isRestoringBack,
+      restoreScrollY,
+      saveCurrentScroll,
+      markRestoringScroll,
       goBack,
     }
-  }, [stack, goBack])
+  }, [
+    stack,
+    isRestoringBack,
+    restoreScrollY,
+    saveCurrentScroll,
+    markRestoringScroll,
+    goBack,
+  ])
 
-  return <NavHistoryContext.Provider value={value}>{children}</NavHistoryContext.Provider>
+  return (
+    <NavHistoryContext.Provider value={value}>
+      {children}
+      <RouteScrollManager />
+    </NavHistoryContext.Provider>
+  )
 }
 
+function RouteScrollManager() {
+  const loc = useLocation()
+  const historyCtx = useContext(NavHistoryContext)
+  const prevPathRef = useRef<string>(loc.pathname)
+  const prevKeyRef = useRef<string>(loc.key)
+
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined') return
+    const pathChanged = prevPathRef.current !== loc.pathname
+    const keyChanged = prevKeyRef.current !== loc.key
+    prevPathRef.current = loc.pathname
+    prevKeyRef.current = loc.key
+    if (!keyChanged && !pathChanged) return
+
+    const isBack = Boolean(historyCtx?.isRestoringBack)
+    const targetY = historyCtx?.restoreScrollY
+
+    if (!isBack) {
+      historyCtx?.markRestoringScroll(false)
+      if (pathChanged && !loc.hash) {
+        window.scrollTo({ top: 0, behavior: 'auto' })
+      }
+      return
+    }
+
+    if (targetY === null || targetY === undefined || targetY <= 0) {
+      historyCtx?.markRestoringScroll(false)
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      return
+    }
+
+    // Immediate frame-0 restore (lands pixel-exact immediately for cached lists!)
+    historyCtx?.markRestoringScroll(true)
+    window.scrollTo({ top: targetY, behavior: 'auto' })
+
+    const isReached = () => {
+      const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+      return maxY >= targetY - 2 && Math.abs(window.scrollY - targetY) <= 2
+    }
+
+    if (isReached()) {
+      const releaseId = window.requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'auto' })
+        historyCtx?.markRestoringScroll(false)
+      })
+      return () => {
+        window.cancelAnimationFrame(releaseId)
+        historyCtx?.markRestoringScroll(false)
+      }
+    }
+
+    // Async page still growing (e.g. ChartPage / SongPage / PlayerPage / WikiPage):
+    // re-apply as layout height expands, cancelling immediately on manual user input.
+    let cancelled = false
+    let settleTimer: number | null = null
+    let rafId: number | null = null
+    const deadline = performance.now() + 2400
+
+    const finish = () => {
+      if (cancelled) return
+      cancelled = true
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer)
+        settleTimer = null
+      }
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+        rafId = null
+      }
+      ro?.disconnect()
+      window.removeEventListener('wheel', cancelOnUser)
+      window.removeEventListener('touchstart', cancelOnUser)
+      window.removeEventListener('pointerdown', cancelOnUser)
+      window.removeEventListener('keydown', cancelOnKey)
+      historyCtx?.markRestoringScroll(false)
+    }
+
+    const cancelOnUser = () => finish()
+    const cancelOnKey = (e: KeyboardEvent) => {
+      if (
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'PageDown' ||
+        e.key === 'PageUp' ||
+        e.key === 'Home' ||
+        e.key === 'End' ||
+        e.key === ' '
+      ) {
+        finish()
+      }
+    }
+
+    const applyTarget = () => {
+      if (cancelled) return
+      window.scrollTo({ top: targetY, behavior: 'auto' })
+      if (isReached()) {
+        if (settleTimer !== null) window.clearTimeout(settleTimer)
+        settleTimer = window.setTimeout(finish, 180)
+      } else if (performance.now() >= deadline) {
+        finish()
+      }
+    }
+
+    const scheduleApply = () => {
+      if (cancelled || rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        applyTarget()
+      })
+    }
+
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => scheduleApply())
+        : null
+    ro?.observe(document.documentElement)
+
+    window.addEventListener('wheel', cancelOnUser, { passive: true })
+    window.addEventListener('touchstart', cancelOnUser, { passive: true })
+    window.addEventListener('pointerdown', cancelOnUser, { passive: true })
+    window.addEventListener('keydown', cancelOnKey)
+
+    const hardStopTimer = window.setTimeout(finish, 2500)
+    scheduleApply()
+
+    return () => {
+      window.clearTimeout(hardStopTimer)
+      finish()
+    }
+  }, [loc.key, loc.pathname, loc.hash, historyCtx])
+
+  return null
+}
+
+/**
+ * Legacy export kept for `main.tsx` compatibility; scroll management now runs
+ * inside `RouterProvider` (`RouteScrollManager`) so it has full `NavHistoryContext`.
+ */
 export function ScrollToTop() {
-  const { pathname } = useLocation()
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' })
-  }, [pathname])
   return null
 }
 
@@ -316,14 +578,17 @@ export function useRouter() {
         hash: loc.hash || '',
       } as RouterLocation,
       navigate: (to: string, opts?: { replace?: boolean; transition?: boolean }) => {
+        historyCtx?.saveCurrentScroll()
         nav(to, { replace: Boolean(opts?.replace) })
       },
       replace: (to: string) => {
+        historyCtx?.saveCurrentScroll()
         nav(to, { replace: true })
       },
       previousEntry: historyCtx?.previousEntry ?? null,
       canGoBack: historyCtx?.canGoBack ?? false,
       backDepth: historyCtx?.backDepth ?? 0,
+      isRestoringBack: historyCtx?.isRestoringBack ?? false,
       goBack: fallbackGoBack,
     }),
     [
@@ -331,9 +596,7 @@ export function useRouter() {
       loc.search,
       loc.hash,
       nav,
-      historyCtx?.previousEntry,
-      historyCtx?.canGoBack,
-      historyCtx?.backDepth,
+      historyCtx,
       fallbackGoBack,
     ]
   )
@@ -344,6 +607,7 @@ type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & {
 }
 
 export function Link({ href, onClick, target, rel, children, ...rest }: LinkProps) {
+  const historyCtx = useContext(NavHistoryContext)
   const safe = sanitizeHref(href, { allowExternal: true, allowHash: true, allowMailto: true })
 
   if (!safe) {
@@ -376,6 +640,9 @@ export function Link({ href, onClick, target, rel, children, ...rest }: LinkProp
   }
 
   const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+      historyCtx?.saveCurrentScroll()
+    }
     onClick?.(e)
   }
 

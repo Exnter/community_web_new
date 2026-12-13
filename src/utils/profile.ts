@@ -87,10 +87,20 @@ export const chartStatsForMode = (
   return { stable: asNum(byModeStable?.[key]), unstable: asNum(byModeUnstable?.[key]) }
 }
 
+export const PLAYER_RED_NAME_COLOR = '#ef6666'
+
 export const isRedName = (info: Record<string, unknown>): boolean => {
   if (info.red_name ?? info.redName) return true
   const active = Number(info.active ?? info.active_type ?? 0)
   return Number.isFinite(active) && active !== 0
+}
+
+export const resolvePlayerNameColor = (info: Record<string, unknown>): string | null => {
+  const custom = info.nameColor ?? info.name_color
+  if (typeof custom === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(custom.trim())) {
+    return custom.trim()
+  }
+  return isRedName(info) ? PLAYER_RED_NAME_COLOR : null
 }
 
 export const formatBirthPayload = (value: string): string | undefined => {

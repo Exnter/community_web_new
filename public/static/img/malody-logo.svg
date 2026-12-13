@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="156 216 712 652" width="356" height="326" role="img" aria-label="Malody" fill="none">
+  <title>Malody</title>
+  <defs>
+    <!-- Exact M silhouette -->
+    <path id="m-silhouette" d="M 184 243 L 300.9 243 L 512.5 510.9 L 724.1 243 L 841 243 L 841 750 L 693 844 L 693 493 L 512.5 795.8 L 330 490 L 329.8 844 L 184 738 Z"/>
+
+    <!-- Exact V chevron outer boundary -->
+    <path id="v-chevron" d="M 184 243 L 300.9 243 L 512.5 510.9 L 724.1 243 L 841 243 L 512.5 795.8 Z"/>
+
+    <!-- Exact V middle aqua band -->
+    <path id="v-mid-band" d="M 184 243 L 261.8 243 L 512.5 563.3 L 766.4 243 L 841 243 L 756.4 386.5 L 512.5 679 L 257.8 367.6 Z"/>
+
+    <!-- Exact V inner golden-white ridge -->
+    <path id="v-top-ridge" d="M 248 243 L 300.9 243 L 512.5 510.9 L 724.1 243 L 782 243 L 512.5 609 Z"/>
+
+    <!-- Clip paths -->
+    <clipPath id="clip-m">
+      <use href="#m-silhouette" xlink:href="#m-silhouette"/>
+    </clipPath>
+    <clipPath id="clip-v">
+      <use href="#v-chevron" xlink:href="#v-chevron"/>
+    </clipPath>
+    <clipPath id="clip-v-top">
+      <use href="#v-top-ridge" xlink:href="#v-top-ridge"/>
+    </clipPath>
+
+    <!-- Mask: strictly outside M silhouette -->
+    <mask id="mask-outside-m" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect x="0" y="0" width="1024" height="1024" fill="#FFFFFF"/>
+      <use href="#m-silhouette" xlink:href="#m-silhouette" fill="#000000"/>
+    </mask>
+
+    <!-- ========== GRADIENTS ========== -->
+
+    <!-- Pillar legs base gradient -->
+    <linearGradient id="grad-legs-base" x1="512" y1="243" x2="512" y2="844" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1042A2"/>
+      <stop offset="30%" stop-color="#074AB2"/>
+      <stop offset="50%" stop-color="#0264C4"/>
+      <stop offset="68%" stop-color="#008CE0"/>
+      <stop offset="85%" stop-color="#00A8F2"/>
+      <stop offset="100%" stop-color="#00B8FA"/>
+    </linearGradient>
+
+    <!-- Left & right outer icy pearl-lavender bevel facets -->
+    <linearGradient id="grad-bevel-left" x1="202" y1="243" x2="202" y2="758" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1559AC"/>
+      <stop offset="20%" stop-color="#1657A8"/>
+      <stop offset="34%" stop-color="#2268BC"/>
+      <stop offset="48%" stop-color="#4A8ED0"/>
+      <stop offset="63%" stop-color="#7EB2E6"/>
+      <stop offset="78%" stop-color="#B5D3F8"/>
+      <stop offset="91%" stop-color="#D7E2FB"/>
+      <stop offset="100%" stop-color="#EEEBFF"/>
+    </linearGradient>
+    <linearGradient id="grad-bevel-right" x1="822" y1="243" x2="822" y2="762" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1454A6"/>
+      <stop offset="20%" stop-color="#1553A4"/>
+      <stop offset="34%" stop-color="#2065B9"/>
+      <stop offset="48%" stop-color="#478BCE"/>
+      <stop offset="63%" stop-color="#7AAFE5"/>
+      <stop offset="78%" stop-color="#B4D3F8"/>
+      <stop offset="91%" stop-color="#D9E4FE"/>
+      <stop offset="100%" stop-color="#EEEBFF"/>
+    </linearGradient>
+
+    <!-- V Tier 3: Outer electric cyan-blue chevron -->
+    <linearGradient id="grad-v-outer" x1="512" y1="243" x2="512" y2="796" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#17AEEB"/>
+      <stop offset="26%" stop-color="#25B8DF"/>
+      <stop offset="52%" stop-color="#1BB5E8"/>
+      <stop offset="76%" stop-color="#05C3FA"/>
+      <stop offset="91%" stop-color="#05D5FF"/>
+      <stop offset="100%" stop-color="#14ECFF"/>
+    </linearGradient>
+
+    <!-- V Tier 2: Mid glowing aqua-turquoise band -->
+    <linearGradient id="grad-v-mid" x1="512" y1="243" x2="512" y2="679" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1FB0E7"/>
+      <stop offset="18%" stop-color="#30BBD4"/>
+      <stop offset="42%" stop-color="#36C2CE"/>
+      <stop offset="68%" stop-color="#32C8D2"/>
+      <stop offset="86%" stop-color="#1ECBE6"/>
+      <stop offset="100%" stop-color="#0ECBF4"/>
+    </linearGradient>
+
+    <!-- V Tier 1: Inner warm golden-peach to luminous cream-white ridge -->
+    <linearGradient id="grad-v-top" x1="512" y1="243" x2="512" y2="609" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD294"/>
+      <stop offset="22%" stop-color="#FFDBA2"/>
+      <stop offset="45%" stop-color="#FFE8B6"/>
+      <stop offset="68%" stop-color="#FFF5CC"/>
+      <stop offset="86%" stop-color="#FFFCD9"/>
+      <stop offset="100%" stop-color="#FFFEDB"/>
+    </linearGradient>
+
+    <!-- Specular white ridge gradient along inner V edges -->
+    <linearGradient id="grad-inner-beam" x1="512" y1="243" x2="512" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF6E2" stop-opacity="0.56"/>
+      <stop offset="42%" stop-color="#FFFCF2" stop-opacity="0.76"/>
+      <stop offset="76%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+    </linearGradient>
+
+    <!-- Inner V crook radial white-gold star bloom -->
+    <radialGradient id="grad-crook-bloom" cx="512.5" cy="516" r="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="36%" stop-color="#FFFFFF" stop-opacity="0.88"/>
+      <stop offset="68%" stop-color="#FFFBE0" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FFF7C0" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Seamless continuous outer V edge laser beams (smooth from y=243 down to blazing white apex y=796!) -->
+    <linearGradient id="grad-v-beam-wide" x1="512" y1="243" x2="512" y2="796" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14D4FF" stop-opacity="0.14"/>
+      <stop offset="42%" stop-color="#08E0FF" stop-opacity="0.30"/>
+      <stop offset="74%" stop-color="#0CEEFF" stop-opacity="0.54"/>
+      <stop offset="89%" stop-color="#5CF6FF" stop-opacity="0.76"/>
+      <stop offset="96%" stop-color="#C4FDFF" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="grad-v-beam-core" x1="512" y1="320" x2="512" y2="796" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2AEBFF" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#44F2FF" stop-opacity="0.22"/>
+      <stop offset="76%" stop-color="#88F9FF" stop-opacity="0.52"/>
+      <stop offset="90%" stop-color="#D4FEFF" stop-opacity="0.84"/>
+      <stop offset="96%" stop-color="#F2FFFF" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+    </linearGradient>
+
+    <!-- Ultra-smooth elongated vertical teardrop apex glow (melts seamlessly into the two beams!) -->
+    <radialGradient id="grad-tip-teardrop" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512.5 795.5) scale(19 36)">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="28%" stop-color="#F2FFFF" stop-opacity="0.96"/>
+      <stop offset="52%" stop-color="#A6FAFF" stop-opacity="0.64"/>
+      <stop offset="76%" stop-color="#2CEEFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#00D8FF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Outer whisper-light cyan-blue flank aura (calibrated to true subtle intensity on original blue bg!) -->
+    <linearGradient id="grad-outer-flank-glow" x1="512" y1="300" x2="512" y2="796" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E96FF" stop-opacity="0.02"/>
+      <stop offset="45%" stop-color="#22B2FF" stop-opacity="0.09"/>
+      <stop offset="82%" stop-color="#28C6FF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#38D6FF" stop-opacity="0.24"/>
+    </linearGradient>
+
+    <!-- Optical crossed continuation rays below bottom V tip (TRUE whisper-light intensity on original blue bg!) -->
+    <linearGradient id="grad-opt-ray-bl" x1="512.5" y1="788" x2="412" y2="965" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3AD2FF" stop-opacity="0.11"/>
+      <stop offset="32%" stop-color="#34C4FF" stop-opacity="0.065"/>
+      <stop offset="70%" stop-color="#2EB4FF" stop-opacity="0.025"/>
+      <stop offset="100%" stop-color="#28A8FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="grad-opt-ray-br" x1="512.5" y1="788" x2="613" y2="965" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3AD2FF" stop-opacity="0.11"/>
+      <stop offset="32%" stop-color="#34C4FF" stop-opacity="0.065"/>
+      <stop offset="70%" stop-color="#2EB4FF" stop-opacity="0.025"/>
+      <stop offset="100%" stop-color="#28A8FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="grad-opt-halo-bl" x1="512.5" y1="788" x2="395" y2="990" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#32C8FF" stop-opacity="0.10"/>
+      <stop offset="45%" stop-color="#2CB8FF" stop-opacity="0.045"/>
+      <stop offset="100%" stop-color="#26A6FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="grad-opt-halo-br" x1="512.5" y1="788" x2="630" y2="990" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#32C8FF" stop-opacity="0.10"/>
+      <stop offset="45%" stop-color="#2CB8FF" stop-opacity="0.045"/>
+      <stop offset="100%" stop-color="#26A6FF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Ultra-subtle outer upper corner continuation rays -->
+    <linearGradient id="grad-ray-up-l" x1="184" y1="243" x2="96" y2="95" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2494FF" stop-opacity="0.07"/>
+      <stop offset="50%" stop-color="#1E82FA" stop-opacity="0.025"/>
+      <stop offset="100%" stop-color="#1872F0" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="grad-ray-up-r" x1="841" y1="243" x2="929" y2="95" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2494FF" stop-opacity="0.07"/>
+      <stop offset="50%" stop-color="#1E82FA" stop-opacity="0.025"/>
+      <stop offset="100%" stop-color="#1872F0" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- ========== sRGB PHOTOSHOP-MATCHED FILTERS ========== -->
+
+    <!-- V Chevron Cast Shadow onto Legs (internal 3D depth) -->
+    <filter id="filter-v-cast-shadow" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+      <feMorphology operator="dilate" radius="8" in="SourceGraphic" result="spread"/>
+      <feGaussianBlur stdDeviation="52" in="spread"/>
+    </filter>
+
+    <!-- Warm chartreuse-gold bloom from Tier 1 onto Tier 2 -->
+    <filter id="filter-gold-bloom" x="-35%" y="-35%" width="170%" height="170%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="46"/>
+    </filter>
+
+    <!-- Soft blurs -->
+    <filter id="blur-2" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.2"/>
+    </filter>
+    <filter id="blur-5" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="blur-9" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <filter id="blur-18" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="blur-34" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+  </defs>
+
+  <!-- ==================== 1. OUTER WHISPER-LIGHT CYAN-BLUE GLOW (NO DARK DROP SHADOW) ==================== -->
+  <g id="outer-blue-glow" mask="url(#mask-outside-m)">
+    <!-- Subtle cyan-blue flank glow -->
+    <line x1="185" y1="243" x2="512.5" y2="795.8" stroke="url(#grad-outer-flank-glow)" stroke-width="30" stroke-linecap="round" filter="url(#blur-34)"/>
+    <line x1="841" y1="243" x2="512.5" y2="795.8" stroke="url(#grad-outer-flank-glow)" stroke-width="30" stroke-linecap="round" filter="url(#blur-34)"/>
+    <line x1="330" y1="490" x2="512.5" y2="795.8" stroke="#30CCFF" stroke-width="12" stroke-linecap="round" opacity="0.16" filter="url(#blur-18)"/>
+    <line x1="693" y1="493" x2="512.5" y2="795.8" stroke="#30CCFF" stroke-width="12" stroke-linecap="round" opacity="0.16" filter="url(#blur-18)"/>
+
+    <!-- Ultra-faint upper corner continuation rays -->
+    <line x1="185" y1="243" x2="96" y2="95" stroke="url(#grad-ray-up-l)" stroke-width="16" stroke-linecap="round" filter="url(#blur-18)"/>
+    <line x1="841" y1="243" x2="929" y2="95" stroke="url(#grad-ray-up-r)" stroke-width="16" stroke-linecap="round" filter="url(#blur-18)"/>
+
+    <!-- Bottom V tip whisper-light crossed continuation glow (very subtle, matching PS original blue bg) -->
+    <line x1="518" y1="788" x2="395" y2="990" stroke="url(#grad-opt-halo-bl)" stroke-width="34" stroke-linecap="round" filter="url(#blur-18)"/>
+    <line x1="507" y1="788" x2="630" y2="990" stroke="url(#grad-opt-halo-br)" stroke-width="34" stroke-linecap="round" filter="url(#blur-18)"/>
+    <line x1="518" y1="788" x2="412" y2="965" stroke="url(#grad-opt-ray-bl)" stroke-width="10" stroke-linecap="round" filter="url(#blur-9)"/>
+    <line x1="507" y1="788" x2="613" y2="965" stroke="url(#grad-opt-ray-br)" stroke-width="10" stroke-linecap="round" filter="url(#blur-9)"/>
+  </g>
+
+  <!-- ==================== 2. LOGO BODY (ISOLATED & CLIPPED TO EXACT M SILHOUETTE) ==================== -->
+  <g id="logo-body" clip-path="url(#clip-m)" style="isolation: isolate">
+
+    <!-- 2A. Pillar Legs Base Body -->
+    <use href="#m-silhouette" xlink:href="#m-silhouette" fill="url(#grad-legs-base)"/>
+
+    <!-- 2B. Left & Right Outer Icy Pearl-Lavender Bevel Facets -->
+    <path id="bevel-left" d="M 180 240 L 221 304 L 221 800 L 180 800 Z" fill="url(#grad-bevel-left)"/>
+    <path id="bevel-right" d="M 802 313 L 845 240 L 845 800 L 802 800 Z" fill="url(#grad-bevel-right)"/>
+
+    <!-- 2C. Deep Navy 3D Cast Shadow Beneath V Chevron onto Both Legs -->
+    <g style="mix-blend-mode: multiply" opacity="0.78">
+      <use href="#v-chevron" xlink:href="#v-chevron" fill="#163263" filter="url(#filter-v-cast-shadow)"/>
+    </g>
+    <g style="mix-blend-mode: multiply" opacity="0.18">
+      <path d="M 184 243 L 330 490 M 841 243 L 693 493" stroke="#0C245C" stroke-width="22" stroke-linecap="round" filter="url(#blur-9)"/>
+    </g>
+
+    <!-- 2D. Bounced Cyan Light Kissing the Shadowed Legs Right Under V Outer Edges -->
+    <g opacity="0.38" style="mix-blend-mode: screen">
+      <line x1="185" y1="243" x2="512.5" y2="795.8" stroke="#18BEFF" stroke-width="34" stroke-linecap="round" filter="url(#blur-18)"/>
+      <line x1="841" y1="243" x2="512.5" y2="795.8" stroke="#18BEFF" stroke-width="34" stroke-linecap="round" filter="url(#blur-18)"/>
+    </g>
+
+    <!-- 2E. V Chevron — 3-Tier Luminous Crystal Facets -->
+    <g id="v-chevron-group" clip-path="url(#clip-v)">
+      <!-- Tier 3: Outer Electric Cyan-Blue V Base -->
+      <use href="#v-chevron" xlink:href="#v-chevron" fill="url(#grad-v-outer)"/>
+
+      <!-- Tier 2: Mid Luminous Aqua-Turquoise Facet Band -->
+      <use href="#v-mid-band" xlink:href="#v-mid-band" fill="url(#grad-v-mid)"/>
+
+      <!-- Warm golden-chartreuse outer glow cast from Tier 1 onto Tier 2 -->
+      <use href="#v-top-ridge" xlink:href="#v-top-ridge" fill="#ECFF38" opacity="0.35" filter="url(#filter-gold-bloom)"/>
+
+      <!-- Tier 1: Inner Golden-Peach to Cream-White Luminous Ridge -->
+      <use href="#v-top-ridge" xlink:href="#v-top-ridge" fill="url(#grad-v-top)"/>
+
+      <!-- Inner V Edge Specular White Beams & Crook Star Bloom -->
+      <g id="inner-v-glow" clip-path="url(#clip-v-top)">
+        <path d="M 300.9 243 L 512.5 510.9 L 724.1 243" stroke="url(#grad-inner-beam)" stroke-width="34" stroke-linejoin="miter" filter="url(#blur-9)"/>
+        <path d="M 300.9 243 L 512.5 510.9 L 724.1 243" stroke="url(#grad-inner-beam)" stroke-width="13" stroke-linejoin="miter" filter="url(#blur-2)"/>
+        <circle cx="512.5" cy="516" r="82" fill="url(#grad-crook-bloom)"/>
+        <path d="M 468 456 L 552 566 M 557 456 L 473 566" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" opacity="0.52" filter="url(#blur-9)"/>
+      </g>
+
+      <!-- Outer V Edge Seamless Converging Laser Rim Light & Monolithic Tip Apex -->
+      <g id="outer-v-rim-glow">
+        <line x1="185" y1="243" x2="512.5" y2="795.8" stroke="url(#grad-v-beam-wide)" stroke-width="24" stroke-linecap="round" filter="url(#blur-9)"/>
+        <line x1="841" y1="243" x2="512.5" y2="795.8" stroke="url(#grad-v-beam-wide)" stroke-width="24" stroke-linecap="round" filter="url(#blur-9)"/>
+        <line x1="185" y1="243" x2="512.5" y2="795.8" stroke="url(#grad-v-beam-core)" stroke-width="7.5" stroke-linecap="round" filter="url(#blur-2)"/>
+        <line x1="841" y1="243" x2="512.5" y2="795.8" stroke="url(#grad-v-beam-core)" stroke-width="7.5" stroke-linecap="round" filter="url(#blur-2)"/>
+        <ellipse cx="512.5" cy="795.5" rx="19" ry="36" fill="url(#grad-tip-teardrop)"/>
+      </g>
+    </g>
+  </g>
+</svg>

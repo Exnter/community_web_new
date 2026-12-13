@@ -75,26 +75,31 @@ export default function Limit() {
             <p>{vt(lang, 'limit.empty')}</p>
           </div>
         ) : (
-          <div className="v3-table-sheet">
-            <table className="v3-table">
-              <thead>
-                <tr>
-                  <th>{vt(lang, 'limit.colUser')}</th>
-                  <th>{vt(lang, 'limit.colType')}</th>
-                  <th style={{ textAlign: 'right' }}>{vt(lang, 'limit.colRelease')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((item: Rec, i: number) => {
-                  const u: Rec = (item.user ?? item) as Rec
-                  const uid = num(u.id ?? u.uid ?? item.uid ?? item.user_id, 0)
-                  const name = s(u.username ?? item.username ?? item.name) || '—'
-                  const tags = decodeLimits(num(item.level), lang)
-                  const release = s(item.end_str ?? item.end ?? item.time_str) || '—'
-                  return (
-                    <tr key={`${uid}-${i}`}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <article className="v3-config-sheet">
+            <div className="v3-config-head">
+              <div className="v3-config-title-group">
+                <h2 className="v3-config-title">{vt(lang, 'limit.title')}</h2>
+                <span className="pill-tag mono num">{data.items.length}</span>
+              </div>
+            </div>
+
+            <div className="v3-config-body">
+              <div className="v3-config-grid-wrap">
+                <div className="v3-config-cols is-limit is-readonly" aria-hidden="true">
+                  <span>{vt(lang, 'limit.colUser')}</span>
+                  <span>{vt(lang, 'limit.colType')}</span>
+                  <span className="is-right">{vt(lang, 'limit.colRelease')}</span>
+                </div>
+                <div className="v3-config-rows">
+                  {data.items.map((item: Rec, i: number) => {
+                    const u: Rec = (item.user ?? item) as Rec
+                    const uid = num(u.id ?? u.uid ?? item.uid ?? item.user_id, 0)
+                    const name = s(u.username ?? item.username ?? item.name) || '—'
+                    const tags = decodeLimits(num(item.level), lang)
+                    const release = s(item.end_str ?? item.end ?? item.time_str) || '—'
+                    const rowInner = (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minInlineSize: 0 }}>
                           {uid > 0 && (
                             <AvatarImage
                               src={avatarUidUrl(uid)}
@@ -105,19 +110,8 @@ export default function Limit() {
                               className="avatar-img"
                             />
                           )}
-                          {uid > 0 ? (
-                            <Link
-                              href={`/accounts/user/${uid}`}
-                              style={{ fontWeight: 600, color: 'var(--ink-900)', textDecoration: 'none' }}
-                            >
-                              {name}
-                            </Link>
-                          ) : (
-                            <span style={{ fontWeight: 600, color: 'var(--ink-900)' }}>{name}</span>
-                          )}
+                          <span style={{ fontWeight: 600, color: 'var(--ink-900)' }}>{name}</span>
                         </div>
-                      </td>
-                      <td>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {tags.length > 0 ? (
                             tags.map((tag) => (
@@ -129,16 +123,29 @@ export default function Limit() {
                             <span style={{ color: 'var(--ink-400)' }}>—</span>
                           )}
                         </div>
-                      </td>
-                      <td className="num" style={{ textAlign: 'right', whiteSpace: 'nowrap', color: 'var(--ink-500)' }}>
-                        {release}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <div className="num is-right" style={{ whiteSpace: 'nowrap', color: 'var(--ink-500)' }}>
+                          {release}
+                        </div>
+                      </>
+                    )
+                    return uid > 0 ? (
+                      <Link
+                        key={`${uid}-${i}`}
+                        href={`/accounts/user/${uid}`}
+                        className="v3-config-row is-limit is-readonly is-row-link"
+                      >
+                        {rowInner}
+                      </Link>
+                    ) : (
+                      <div key={`${uid}-${i}`} className="v3-config-row is-limit is-readonly">
+                        {rowInner}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          </article>
         )}
 
         {data.total > 1 && !loading && (

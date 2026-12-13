@@ -228,19 +228,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const isLoggedIn = Boolean(session && Number.isSafeInteger(session.uid) && session.uid > 1)
+  const userName = session?.username ?? (session?.uid ? `UID ${session.uid}` : undefined)
+  const groups = session?.groups ?? []
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
-      isLoggedIn: Boolean(session && Number.isSafeInteger(session.uid) && session.uid > 1),
+      isLoggedIn,
       uid: session?.uid,
-      userName:
-        session?.username ?? (session?.uid ? `UID ${session.uid}` : undefined),
-      groups: session?.groups ?? [],
+      userName,
+      groups,
       openAuth,
       signOut,
       updateUserName,
     }),
-    [openAuth, session, signOut, updateUserName]
+    [groups, isLoggedIn, openAuth, session, signOut, updateUserName, userName]
   )
 
   return (

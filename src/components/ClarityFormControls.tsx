@@ -173,6 +173,10 @@ export function ClaritySelect({
       return
     }
     if (searchable) {
+      const isTouch =
+        window.innerWidth <= 768 ||
+        window.matchMedia('(hover: none) and (pointer: coarse)').matches
+      if (isTouch) return
       const id = window.requestAnimationFrame(() => searchRef.current?.focus())
       return () => window.cancelAnimationFrame(id)
     }

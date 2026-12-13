@@ -57,8 +57,6 @@ export default function Notify() {
   const { confirm } = useDialog()
   const { toast } = useToast()
 
-  const [clearedLocal, setClearedLocal] = useState(false)
-
   const { data, loading, reload } = useLoad<NotifyState>(
     async () => {
       if (!isLoggedIn) return EMPTY
@@ -68,7 +66,7 @@ export default function Notify() {
     EMPTY,
   )
 
-  const effectiveItems = clearedLocal ? [] : data.items
+  const effectiveItems = data.items
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const [viewed, setViewed] = useState<Record<number, boolean>>({})
@@ -108,7 +106,6 @@ export default function Notify() {
     try {
       await deleteUserMsg()
       toast(vt(lang, 'notify.page.clearSuccess'), 'success')
-      setClearedLocal(true)
       reload()
     } catch {
       toast(vt(lang, 'notify.page.clearFailed'), 'error')
@@ -206,28 +203,26 @@ export default function Notify() {
                 item.talk?.content ?? item.talk?.raw ?? item.talk?.msg ?? item.content ?? ''
               const snippet = stripMessageSnippet(rawSnippet)
               return (
-                <div key={`${key}-${idx}`} className={`v3-row-card${isNew ? ' is-unread' : ''}`}>
-                  <Link href={senderId > 0 ? `/accounts/user/${senderId}` : '#'}>
-                    <AvatarImage
-                      src={avatarUidUrl(senderId)}
-                      seed={senderId || senderName}
-                      alt={senderName}
-                      width={38}
-                      height={38}
-                      className="avatar-img"
-                    />
-                  </Link>
+                <Link
+                  key={`${key}-${idx}`}
+                  href={href}
+                  className={`v3-row-card v3-notify-card${isNew ? ' is-unread' : ''}`}
+                  onClick={() => setViewed((prev) => ({ ...prev, [idx]: true }))}
+                >
+                  <AvatarImage
+                    src={avatarUidUrl(senderId)}
+                    seed={senderId || senderName}
+                    alt={senderName}
+                    width={38}
+                    height={38}
+                    className="avatar-img"
+                  />
                   <div className="v3-row-main">
                     <div className="v3-row-title">
                       {isNew && (
                         <span className="pill-tag is-ink">{vt(lang, 'notify.page.newBadge')}</span>
                       )}
-                      <Link
-                        href={senderId > 0 ? `/accounts/user/${senderId}` : '#'}
-                        style={{ color: 'var(--ink-900)', textDecoration: 'none' }}
-                      >
-                        <strong>{senderName}</strong>
-                      </Link>
+                      <strong>{senderName}</strong>
                       <span style={{ color: 'var(--ink-600)' }}>{vt(lang, 'notify.page.replied')}</span>
                       <span className="pill-tag">{vt(lang, tagKey)}</span>
                     </div>
@@ -241,15 +236,9 @@ export default function Notify() {
                     )}
                   </div>
                   <div className="v3-row-trail">
-                    <Link
-                      href={href}
-                      className="btn-white btn-sm"
-                      onClick={() => setViewed((prev) => ({ ...prev, [idx]: true }))}
-                    >
-                      {vt(lang, 'notify.page.view')} →
-                    </Link>
+                    <span className="v3-row-arrow" aria-hidden="true">→</span>
                   </div>
-                </div>
+                </Link>
               )
             })}
           </div>

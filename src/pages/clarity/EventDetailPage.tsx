@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   fetchEventCharts,
   fetchEventDetail,
-  type RespEventChartScore,
   fetchEventRanking,
   fetchRankingList,
   fetchStoreEvents,
   type RespEventChartItem,
+  type RespEventChartScore,
   type RespRankingEventItem,
   type RespStoreEventItem,
 } from '../../network/api'
@@ -14,6 +14,7 @@ import { useI18n } from '../../i18n'
 import { Link, useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
+import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { isOrgMember } from '../../utils/auth'
 import { seedPlayerBanners } from '../../hooks/usePlayerBanners'
 import { chartTypeBadge, coverUrl, modeLabel } from '../../utils/formatters'
@@ -24,6 +25,7 @@ import RankingBars, {
   type EventChartSummaryItem,
 } from '../../components/RankingBars'
 import ModeIcon from '../../components/ModeIcon'
+import BeatmapCardBg, { pickBeatmapBgUrl } from '../../components/BeatmapCardBg'
 import { BeatmapSkeletonGrid } from '../../components/Skeletons'
 
 const MAX_EVENT_BREAKDOWN_CHARTS = 8
@@ -172,6 +174,7 @@ export function EventDetailPage() {
       } catch (err) {
         console.error(err)
         if (!cancelled) setInfoError(t('events.error.network'))
+        loadEventCharts()
       } finally {
         if (!cancelled) {
           setInfoLoading(false)
@@ -189,6 +192,11 @@ export function EventDetailPage() {
 
   const rankingEventId = info?.scoreId ?? info?.scoreID ?? eventId
 
+  usePageAmbient({
+    imageUrl: info?.cover ? coverUrl(info.cover) : undefined,
+    tone: 'event',
+  })
+
   useEffect(() => {
     if (!infoReady || !rankingEventId) return
     let cancelled = false
@@ -205,7 +213,9 @@ export function EventDetailPage() {
         } else {
           seedPlayerBanners(resp.data)
           setRanking(resp.data ?? [])
-          setInlineChartScores(resp.charts && Object.keys(resp.charts).length > 0 ? resp.charts : null)
+          setInlineChartScores(
+            resp.charts && Object.keys(resp.charts).length > 0 ? resp.charts : null
+          )
         }
       })
       .catch((err) => {
@@ -262,9 +272,18 @@ export function EventDetailPage() {
           if (!nextScores[uid]) nextScores[uid] = {}
           // 注意后端 grade 是 M 评级(0..5)，不是名次，不能塞进 EventChartPlayerScore.rank。
           nextScores[uid][cid] = {
-            cid, score: entry.score, acc: entry.acc, combo: entry.combo,
-            fc: entry.fc, rank: entry.ranking, judge: entry.judge, mod: entry.mod,
-            best: entry.best, cool: entry.cool, good: entry.good, miss: entry.miss,
+            cid,
+            score: entry.score,
+            acc: entry.acc,
+            combo: entry.combo,
+            fc: entry.fc,
+            rank: entry.ranking,
+            judge: entry.judge,
+            mod: entry.mod,
+            best: entry.best,
+            cool: entry.cool,
+            good: entry.good,
+            miss: entry.miss,
           }
           liveCids.add(cid)
           matchedCount += 1
@@ -272,7 +291,9 @@ export function EventDetailPage() {
       }
       if (matchedCount > 0) {
         setPlayerChartScores(nextScores)
-        setAvailableChartIds(breakdownTargets.filter((c) => liveCids.has(c.cid)).map((c) => c.cid))
+        setAvailableChartIds(
+          breakdownTargets.filter((c) => liveCids.has(c.cid)).map((c) => c.cid)
+        )
       }
       return
     }
@@ -439,6 +460,10 @@ export function EventDetailPage() {
                   href={`/chart/${c.cid}`}
                   className="bm-card stagger-item"
                 >
+                  <BeatmapCardBg
+                    bg={pickBeatmapBgUrl(c as Record<string, unknown>)}
+                    cover={coverUrl(c.cover)}
+                  />
                   <div className="bm-thumb">
                     <img
                       src={coverUrl(c.cover)}

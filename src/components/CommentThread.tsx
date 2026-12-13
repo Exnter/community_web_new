@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 import { getSession, type PackBase } from '../network/api'
 import { useI18n } from '../i18n'
 import { useAuth } from '../context/AuthContext'
@@ -9,6 +17,7 @@ import { avatarUidUrl } from '../utils/formatters'
 import { ct } from '../utils/clarityText'
 import AvatarImage from './AvatarImage'
 import LoadMoreButton from './LoadMoreButton'
+import OverlayScrollbar from './OverlayScrollbar'
 
 export type CommentItem = {
   tid: number
@@ -42,11 +51,31 @@ type CommentThreadProps = {
   resetKey?: string | number
 }
 
-const formatTime = (ts?: number) => {
+const formatFullTime = (ts?: number) => {
   if (!ts) return ''
   const date = new Date(ts * 1000)
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleString()
+}
+
+const formatCompactTime = (ts?: number, lang?: string) => {
+  if (!ts) return ''
+  const nowSec = Math.floor(Date.now() / 1000)
+  const diff = Math.max(0, nowSec - ts)
+  const isZh = lang?.startsWith('zh')
+  const isJa = lang === 'ja'
+  if (diff < 60) return isZh ? '刚刚' : isJa ? 'たった今' : 'just now'
+  if (diff < 3600) {
+    const m = Math.floor(diff / 60)
+    return isZh ? `${m} 分钟前` : isJa ? `${m}分前` : `${m}m ago`
+  }
+  if (diff < 86400) {
+    const h = Math.floor(diff / 3600)
+    return isZh ? `${h} 小时前` : isJa ? `${h}時間前` : `${h}h ago`
+  }
+  const date = new Date(ts * 1000)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString()
 }
 
 export function CommentThread({
@@ -56,7 +85,7 @@ export function CommentThread({
   resetKey,
 }: CommentThreadProps) {
   const { lang, t } = useI18n()
-  const { uid: sessionUid, userName, openAuth } = useAuth()
+  const { isLoggedIn, uid: sessionUid, userName, openAuth } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
 
@@ -67,11 +96,18 @@ export function CommentThread({
   const [hasMore, setHasMore] = useState(false)
   const [next, setNext] = useState<number | undefined>()
   const [draft, setDraft] = useState('')
+  const [isMultiline, setIsMultiline] = useState(false)
+  const [composerAtTop, setComposerAtTop] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [deletingTid, setDeletingTid] = useState<number | null>(null)
   const [deleteError, setDeleteError] = useState('')
+
   const reqTokenRef = useRef(0)
+  const boardSheetRef = useRef<HTMLDivElement>(null)
+  const msgStreamRef = useRef<HTMLDivElement>(null)
+  const composerDockRef = useRef<HTMLFormElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const loadComments = useCallback(
     async (reset = false, cursor?: number) => {
@@ -117,8 +153,46 @@ export function CommentThread({
     loadComments(true)
   }, [loadComments, resetKey])
 
-  const onSubmit = async (e: FormEvent) => {
-    e.preventDefault()
+  // Hide composer top hairline divider when docked flush against the top of the board sheet
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setComposerAtTop(false)
+      return
+    }
+    const syncAtTop = () => {
+      const sheet = boardSheetRef.current
+      const dock = composerDockRef.current
+      if (!sheet || !dock) return
+      const topGap = dock.getBoundingClientRect().top - sheet.getBoundingClientRect().top
+      setComposerAtTop(topGap <= 2)
+    }
+    syncAtTop()
+    window.addEventListener('scroll', syncAtTop, { passive: true })
+    window.addEventListener('resize', syncAtTop, { passive: true })
+    let ro: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncAtTop)
+      if (boardSheetRef.current) ro.observe(boardSheetRef.current)
+      if (composerDockRef.current) ro.observe(composerDockRef.current)
+    }
+    return () => {
+      window.removeEventListener('scroll', syncAtTop)
+      window.removeEventListener('resize', syncAtTop)
+      ro?.disconnect()
+    }
+  }, [isLoggedIn, comments.length, loading, isMultiline])
+
+  // Auto-grow composer textarea cleanly with smooth pill -> rounded-rect radius transition
+  useLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = '0px'
+    const nextH = Math.min(144, Math.max(24, el.scrollHeight))
+    el.style.height = `${nextH}px`
+    setIsMultiline(nextH > 28 || draft.includes('\n'))
+  }, [draft, isLoggedIn])
+
+  const submitDraft = async () => {
     if (submitting) return
     const session = getSession()
     if (!session || session.uid === 1) {
@@ -150,12 +224,27 @@ export function CommentThread({
       }
       setComments((prev) => [newItem, ...prev])
       setDraft('')
+      if (msgStreamRef.current) {
+        msgStreamRef.current.scrollTo({ top: 0, behavior: 'smooth' })
+      }
       toast(t('comment.submit'))
     } catch (err) {
       console.error(err)
       setSubmitError(t('comment.error.post'))
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    void submitDraft()
+  }
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      if (draft.trim()) void submitDraft()
     }
   }
 
@@ -197,127 +286,149 @@ export function CommentThread({
   }
 
   return (
-    <div className="surface-sheet" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <form className="comment-composer" onSubmit={onSubmit}>
-        {sessionUid && (
-          <AvatarImage
-            src={avatarUidUrl(sessionUid)}
-            seed={sessionUid}
-            alt={userName ?? ''}
-            className="avatar-img avatar-md"
-            width={38}
-            height={38}
-          />
-        )}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <textarea
-            className="clarity-textarea"
-            value={draft}
-            placeholder={t('comment.placeholder')}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              if (submitError) setSubmitError('')
-            }}
-            rows={3}
-          />
-          {submitError && <p className="dlg-err">{submitError}</p>}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <span className="form-hint">
-              {sessionUid ? t('comment.currentUser', { uid: sessionUid }) : t('comment.label')}
-            </span>
-            <button type="submit" className="btn-ink btn-sm" disabled={submitting}>
+    <div ref={boardSheetRef} className="surface-sheet daily-board-sheet">
+      {(error || deleteError) && (
+        <div style={{ padding: '16px 26px 0' }}>
+          {error && <div className="clarity-notice is-error">{error}</div>}
+          {deleteError && <div className="clarity-notice is-error">{deleteError}</div>}
+        </div>
+      )}
+
+      <div className="daily-msg-stream-wrap">
+        <div ref={msgStreamRef} className="daily-msg-stream">
+          {loading ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingBlock: 14 }}>
+              {[1, 2, 3].map((k) => (
+                <div key={k} style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+                  <div
+                    className="skel-block"
+                    style={{ inlineSize: 32, blockSize: 32, borderRadius: '50%', flex: 'none' }}
+                  />
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, paddingBlockStart: 2 }}>
+                    <div className="skel-block" style={{ inlineSize: '28%', blockSize: 13 }} />
+                    <div className="skel-block" style={{ inlineSize: '76%', blockSize: 13 }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : comments.length === 0 && !error ? (
+            <div className="daily-msg-empty">
+              <p>{t('comment.empty')}</p>
+            </div>
+          ) : (
+            <>
+              {comments.map((item) => {
+                const isRed = Boolean(item.active && Number(item.active) !== 0)
+                return (
+                  <div className="daily-msg-row" key={`${item.tid}-${item.time}`}>
+                    <AvatarImage
+                      src={item.uid ? avatarUidUrl(item.uid) : undefined}
+                      seed={item.uid || item.name}
+                      alt={item.name}
+                      className="avatar-img avatar-sm daily-msg-avatar"
+                      width={32}
+                      height={32}
+                    />
+                    <div className="daily-msg-body">
+                      <div className="daily-msg-head">
+                        {item.uid ? (
+                          <Link
+                            href={`/player/${item.uid}`}
+                            className={`daily-msg-author${isRed ? ' is-red-name' : ''}`}
+                          >
+                            {item.name || t('comment.user.unknown')}
+                          </Link>
+                        ) : (
+                          <strong className={`daily-msg-author${isRed ? ' is-red-name' : ''}`}>
+                            {item.name || t('comment.user.unknown')}
+                          </strong>
+                        )}
+                        {item.num !== undefined && item.num > 0 && (
+                          <span className="daily-msg-floor mono num">#{item.num}</span>
+                        )}
+                        <span
+                          className="daily-msg-time num"
+                          title={formatFullTime(item.time) || undefined}
+                        >
+                          {formatCompactTime(item.time, lang)}
+                        </span>
+                        {sessionUid === item.uid && (
+                          <button
+                            type="button"
+                            className="daily-msg-del"
+                            onClick={() => handleDelete(item.tid)}
+                            disabled={deletingTid === item.tid}
+                          >
+                            {deletingTid === item.tid ? t('comment.deleting') : t('comment.delete')}
+                          </button>
+                        )}
+                      </div>
+                      <p className="daily-msg-text">{item.content}</p>
+                    </div>
+                  </div>
+                )
+              })}
+
+              {hasMore && (
+                <div className="daily-msg-loadmore">
+                  <LoadMoreButton
+                    label={t('comment.loadMore')}
+                    loadingLabel={t('comment.loading')}
+                    loading={loadingMore}
+                    onClick={() => loadComments(false, next)}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        <OverlayScrollbar targetRef={msgStreamRef} />
+      </div>
+
+      {isLoggedIn && (
+        <form
+          ref={composerDockRef}
+          className={`daily-composer-dock${composerAtTop ? ' is-at-top' : ''}`}
+          onSubmit={onSubmit}
+        >
+          <div className="daily-composer-row">
+            {sessionUid && (
+              <AvatarImage
+                src={avatarUidUrl(sessionUid)}
+                seed={sessionUid}
+                alt={userName ?? ''}
+                className="avatar-img avatar-md daily-composer-avatar"
+                width={38}
+                height={38}
+              />
+            )}
+
+            <div className={`daily-input-shell${isMultiline ? ' is-multiline' : ''}`}>
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                className="daily-composer-textarea"
+                value={draft}
+                placeholder={t('comment.placeholder')}
+                onChange={(e) => {
+                  setDraft(e.target.value)
+                  if (submitError) setSubmitError('')
+                }}
+                onKeyDown={handleComposerKeyDown}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="btn-ink daily-send-btn"
+              disabled={!draft.trim() || submitting}
+            >
               {submitting && <span className="loading-spinner" aria-hidden="true" />}
               {submitting ? t('comment.submitting') : t('comment.submit')}
             </button>
           </div>
-        </div>
-      </form>
-
-      {error && <div className="clarity-notice is-error">{error}</div>}
-      {deleteError && <div className="clarity-notice is-error">{deleteError}</div>}
-
-      {loading ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {[1, 2, 3].map((k) => (
-            <div key={k} style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-              <div className="skel-block" style={{ inlineSize: 38, blockSize: 38, flex: 'none' }} />
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div className="skel-block" style={{ inlineSize: '36%', blockSize: 13 }} />
-                <div className="skel-block" style={{ inlineSize: '82%', blockSize: 13 }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : comments.length === 0 && !error ? (
-        <p style={{ textAlign: 'center', color: 'var(--ink-400)', paddingBlock: 18 }}>
-          {t('comment.empty')}
-        </p>
-      ) : (
-        <div>
-          {comments.map((item) => (
-            <div className="comment-item" key={`${item.tid}-${item.time}`}>
-              <AvatarImage
-                src={item.uid ? avatarUidUrl(item.uid) : undefined}
-                seed={item.uid || item.name}
-                alt={item.name}
-                className="avatar-img avatar-md"
-                width={38}
-                height={38}
-              />
-              <div style={{ minInlineSize: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  {item.uid ? (
-                    <Link
-                      href={`/player/${item.uid}`}
-                      style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink-900)' }}
-                    >
-                      {item.name || t('comment.user.unknown')}
-                    </Link>
-                  ) : (
-                    <strong style={{ fontSize: 13.5 }}>{item.name || t('comment.user.unknown')}</strong>
-                  )}
-                  {item.num !== undefined && (
-                    <span className="pill-tag mono">#{item.num}</span>
-                  )}
-                  <span style={{ fontSize: 12, color: 'var(--ink-400)' }}>
-                    {formatTime(item.time)}
-                  </span>
-                  {sessionUid === item.uid && (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      style={{ marginInlineStart: 'auto', fontSize: 12 }}
-                      onClick={() => handleDelete(item.tid)}
-                      disabled={deletingTid === item.tid}
-                    >
-                      {deletingTid === item.tid ? t('comment.deleting') : t('comment.delete')}
-                    </button>
-                  )}
-                </div>
-                <p
-                  style={{
-                    marginBlockStart: 6,
-                    color: 'var(--ink-700)',
-                    lineHeight: 1.65,
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {item.content}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {hasMore && (
-        <LoadMoreButton
-          label={t('comment.loadMore')}
-          loadingLabel={t('comment.loading')}
-          loading={loadingMore}
-          onClick={() => loadComments(false, next)}
-        />
+          {submitError && <p className="daily-composer-err">{submitError}</p>}
+        </form>
       )}
     </div>
   )

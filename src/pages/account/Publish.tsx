@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { PageShell } from '../../components/PageShell'
-import { Link } from '../../context/RouterContext'
+import { Link, useRouter } from '../../context/RouterContext'
 import { useAuth } from '../../context/AuthContext'
 import { useDialog } from '../../context/DialogContext'
 import { useToast } from '../../context/ToastContext'
@@ -13,6 +13,7 @@ import { avatarUidUrl } from '../../utils/formatters'
 import { asString as s, asArray, num } from '../../utils/data'
 import type { AnyRec as Rec } from '../../utils/data'
 import { vt } from '../../utils/v3Text'
+import { handleInteractiveRowClick } from '../../utils/rowClick'
 import AvatarImage from '../../components/AvatarImage'
 
 type PubData = { assistants: Rec[]; activities: Rec[] }
@@ -20,6 +21,7 @@ const FALLBACK: PubData = { assistants: [], activities: [] }
 
 export default function Publish() {
   const { lang, t } = useI18n()
+  const { navigate } = useRouter()
   const { isLoggedIn, groups } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
@@ -33,19 +35,23 @@ export default function Publish() {
   const { data, loading, reload } = useLoad<PubData>(
     async () => {
       if (!canAccess) return FALLBACK
-      const res = (await fetchPublisher()) as Rec
-      const inner: Rec =
-        res?.data && !Array.isArray(res.data) && typeof res.data === 'object'
-          ? (res.data as Rec)
-          : {}
-      const assistants = asArray<Rec>(
-        inner.data ??
-          inner.assistants ??
-          inner.list ??
-          (Array.isArray(res.data) ? res.data : res.list ?? res),
-      )
-      const activities = asArray<Rec>(inner.list ?? inner.activities ?? inner.records ?? res.list ?? [])
-      return { assistants, activities }
+      try {
+        const res = (await fetchPublisher()) as Rec
+        const inner: Rec =
+          res?.data && !Array.isArray(res.data) && typeof res.data === 'object'
+            ? (res.data as Rec)
+            : {}
+        const assistants = asArray<Rec>(
+          inner.data ??
+            inner.assistants ??
+            inner.list ??
+            (Array.isArray(res.data) ? res.data : res.list ?? res),
+        )
+        const activities = asArray<Rec>(inner.list ?? inner.activities ?? inner.records ?? res.list ?? [])
+        return { assistants, activities }
+      } catch {
+        return FALLBACK
+      }
     },
     [canAccess],
     FALLBACK,
@@ -101,32 +107,43 @@ export default function Publish() {
             <h1>{vt(lang, 'publish.title')}</h1>
             <p className="page-head-sub">{vt(lang, 'publish.sub')}</p>
           </div>
-          {canManage && !adding && (
-            <button type="button" className="btn-ink btn-sm" onClick={() => setAdding(true)}>
-              + {t('Add')}
-            </button>
-          )}
         </div>
       </section>
 
-      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-        {adding && (
-          <form className="v3-composer-sheet" style={{ marginBlockEnd: 0 }} onSubmit={addUser}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <article className="v3-config-sheet">
+          <div className="v3-config-head">
+            <div className="v3-config-title-group">
+              <h2 className="v3-config-title">
+                {lang.startsWith('zh') ? '审谱助手' : 'Assistants'}
+              </h2>
+              <span className="pill-tag mono num">{data.assistants.length}</span>
+            </div>
+            {canManage && !adding && (
+              <div className="v3-config-actions">
+                <button type="button" className="btn-ink btn-sm" onClick={() => setAdding(true)}>
+                  + {t('Add')}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {adding && (
+            <form className="v3-config-inline-bar" onSubmit={addUser}>
               <input
-                className="v3-input"
-                style={{ maxInlineSize: 260 }}
+                className="v3-config-input mono"
+                style={{ maxInlineSize: 220 }}
                 type="text"
                 value={newUid}
                 placeholder="UID"
                 onChange={(e) => setNewUid(e.target.value)}
               />
-              <button type="submit" className="btn-ink" disabled={busy || !newUid.trim()}>
+              <button type="submit" className="btn-ink btn-sm" disabled={busy || !newUid.trim()}>
                 {t('Confirm')}
               </button>
               <button
                 type="button"
-                className="btn-white"
+                className="btn-white btn-sm"
                 onClick={() => {
                   setAdding(false)
                   setNewUid('')
@@ -134,107 +151,149 @@ export default function Publish() {
               >
                 {t('Cancel')}
               </button>
-            </div>
-          </form>
-        )}
-
-        <div>
-          <h2 className="section-title" style={{ marginBlockEnd: 12 }}>
-            Assistants
-          </h2>
-          {loading ? (
-            <div className="v3-list-sheet" aria-busy="true">
-              <div className="v3-row-card">
-                <div className="skel-block" style={{ inlineSize: '40%', blockSize: 16 }} />
-              </div>
-            </div>
-          ) : data.assistants.length === 0 ? (
-            <div className="empty-state">
-              <p>{vt(lang, 'publish.empty')}</p>
-            </div>
-          ) : (
-            <div className="v3-list-sheet">
-              {data.assistants.map((item: Rec, i: number) => {
-                const a: Rec = (item.assistant ?? item) as Rec
-                const uid = s(a.id ?? item.uid ?? item.user_id)
-                const uidNum = num(uid, 0)
-                const name = s(a.username) || `UID ${uid}`
-                return (
-                  <div className="v3-row-card" key={`${uid}-${i}`}>
-                    <AvatarImage
-                      src={avatarUidUrl(uidNum)}
-                      seed={uidNum || name}
-                      alt={name}
-                      width={36}
-                      height={36}
-                      className="avatar-img"
-                    />
-                    <div className="v3-row-main">
-                      <div className="v3-row-title">
-                        <Link
-                          href={`/accounts/user/${uid}`}
-                          style={{ color: 'var(--ink-900)', textDecoration: 'none' }}
-                        >
-                          <strong>{name}</strong>
-                        </Link>
-                      </div>
-                      <div className="v3-row-sub num">
-                        {s(item.last_time_str ?? item.last_time) || '—'}
-                      </div>
-                    </div>
-                    {canManage && (
-                      <button
-                        type="button"
-                        className="btn-white btn-sm"
-                        onClick={() => void removeUser(uid, name)}
-                      >
-                        {t('Delete')}
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+            </form>
           )}
-        </div>
+
+          <div className="v3-config-body">
+            {loading ? (
+              <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 10 }} aria-busy="true">
+                <div className="skel-block" style={{ inlineSize: '42%', blockSize: 16 }} />
+                <div className="skel-block" style={{ inlineSize: '100%', blockSize: 38 }} />
+              </div>
+            ) : (
+              <div className="v3-config-grid-wrap">
+                <div className="v3-config-cols is-pub-assist is-readonly" aria-hidden="true">
+                  <span>{lang.startsWith('zh') ? '成员' : 'Member'}</span>
+                  <span>{lang.startsWith('zh') ? '最近活跃' : 'Last Active'}</span>
+                  <span className="is-right">{lang.startsWith('zh') ? '操作' : 'Action'}</span>
+                </div>
+                <div className="v3-config-rows">
+                  {data.assistants.length === 0 ? (
+                    <div className="v3-config-empty">{vt(lang, 'publish.empty')}</div>
+                  ) : (
+                    data.assistants.map((item: Rec, i: number) => {
+                      const a: Rec = (item.assistant ?? item) as Rec
+                      const uid = s(a.id ?? item.uid ?? item.user_id)
+                      const uidNum = num(uid, 0)
+                      const name = s(a.username) || `UID ${uid}`
+                      return (
+                        <div
+                          className={`v3-config-row is-pub-assist is-readonly${uidNum > 0 ? ' is-row-link' : ''}`}
+                          key={`${uid}-${i}`}
+                          onClick={(ev) => {
+                            if (uidNum > 0) handleInteractiveRowClick(ev, `/accounts/user/${uidNum}`, navigate)
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minInlineSize: 0 }}>
+                            <AvatarImage
+                              src={avatarUidUrl(uidNum)}
+                              seed={uidNum || name}
+                              alt={name}
+                              width={34}
+                              height={34}
+                              className="avatar-img"
+                            />
+                            <Link
+                              href={`/accounts/user/${uid}`}
+                              style={{ color: 'var(--ink-900)', fontWeight: 600, textDecoration: 'none' }}
+                            >
+                              {name}
+                            </Link>
+                          </div>
+                          <div className="num" style={{ fontSize: 13, color: 'var(--ink-500)' }}>
+                            {s(item.last_time_str ?? item.last_time) || '—'}
+                          </div>
+                          <div className="is-right">
+                            {canManage && (
+                              <button
+                                type="button"
+                                className="btn-danger-soft"
+                                onClick={() => void removeUser(uid, name)}
+                              >
+                                {t('Delete')}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </article>
 
         {data.activities.length > 0 && (
-          <div>
-            <h2 className="section-title" style={{ marginBlockEnd: 12 }}>
-              Activities
-            </h2>
-            <div className="v3-list-sheet">
-              {data.activities.map((item: Rec, i: number) => {
-                const u: Rec = (item.user_beta ?? item.user ?? item) as Rec
-                const c: Rec = (item.chart ?? {}) as Rec
-                const song: Rec = (c.song ?? {}) as Rec
-                const cid = s(c.id ?? item.chart_id)
-                const uidNum = num(u.id ?? item.user_id, 0)
-                return (
-                  <div className="v3-row-card" key={`${cid}-${i}`}>
-                    <div className="v3-row-main">
-                      <div className="v3-row-title">
-                        <Link
-                          href={`/accounts/user/${uidNum}`}
-                          style={{ color: 'var(--ink-900)', textDecoration: 'none' }}
-                        >
-                          <strong>{s(u.username)}</strong>
-                        </Link>
-                        <span className="pill-tag">Beta</span>
-                        <Link
-                          href={`/chart/${cid}`}
-                          style={{ color: 'var(--ink-800)', textDecoration: 'none' }}
-                        >
-                          {s(song.title)} {c.version ? `- ${s(c.version)}` : ''}
-                        </Link>
-                      </div>
-                    </div>
-                    <span className="v3-row-sub num">{s(item.time_now ?? item.time_str)}</span>
-                  </div>
-                )
-              })}
+          <article className="v3-config-sheet">
+            <div className="v3-config-head">
+              <div className="v3-config-title-group">
+                <h2 className="v3-config-title">
+                  {lang.startsWith('zh') ? '审谱动态' : 'Activities'}
+                </h2>
+                <span className="pill-tag mono num">{data.activities.length}</span>
+              </div>
             </div>
-          </div>
+
+            <div className="v3-config-body">
+              <div className="v3-config-grid-wrap">
+                <div className="v3-config-cols is-pub-act is-readonly" aria-hidden="true">
+                  <span>{lang.startsWith('zh') ? '操作人' : 'Reviewer'}</span>
+                  <span>{lang.startsWith('zh') ? '谱面与状态' : 'Chart & Status'}</span>
+                  <span className="is-right">{lang.startsWith('zh') ? '时间' : 'Time'}</span>
+                </div>
+                <div className="v3-config-rows">
+                  {data.activities.map((item: Rec, i: number) => {
+                    const u: Rec = (item.user_beta ?? item.user ?? item) as Rec
+                    const c: Rec = (item.chart ?? {}) as Rec
+                    const song: Rec = (c.song ?? {}) as Rec
+                    const cid = s(c.id ?? item.chart_id)
+                    const uidNum = num(u.id ?? item.user_id, 0)
+                    const chartTitle = s(song.title ?? item.title) || (cid ? `c${cid}` : '—')
+                    const badgeLabel = s(item.status) || 'Beta'
+                    const cidNum = num(cid, 0)
+                    return (
+                      <div
+                        className={`v3-config-row is-pub-act is-readonly${cidNum > 0 ? ' is-row-link' : ''}`}
+                        key={`${cid}-${i}`}
+                        onClick={(ev) => {
+                          if (cidNum > 0) handleInteractiveRowClick(ev, `/chart/${cidNum}`, navigate)
+                        }}
+                      >
+                        <div>
+                          {uidNum > 0 ? (
+                            <Link
+                              href={`/accounts/user/${uidNum}`}
+                              style={{ color: 'var(--ink-900)', fontWeight: 600, textDecoration: 'none' }}
+                            >
+                              {s(u.username) || `UID ${uidNum}`}
+                            </Link>
+                          ) : (
+                            <strong style={{ color: 'var(--ink-900)' }}>{s(u.username) || '—'}</strong>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minInlineSize: 0, flexWrap: 'wrap' }}>
+                          <span className={`pill-tag${badgeLabel === 'Stable' ? ' is-ink' : ''}`}>
+                            {badgeLabel}
+                          </span>
+                          <Link
+                            href={`/chart/${cid}`}
+                            style={{ color: 'var(--ink-800)', textDecoration: 'none' }}
+                          >
+                            {chartTitle}
+                            {c.version ? ` - ${s(c.version)}` : ''}
+                          </Link>
+                        </div>
+                        <div className="num is-right" style={{ fontSize: 12.5, color: 'var(--ink-500)', whiteSpace: 'nowrap' }}>
+                          {s(item.time_now ?? item.time_str) || '—'}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          </article>
         )}
       </section>
     </PageShell>

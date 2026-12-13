@@ -10,6 +10,7 @@ import { useI18n } from '../../i18n'
 import { isEditor } from '../../utils/auth'
 import { useLoad } from '../../lib/useLoad'
 import { operateWikiPage, fetchWikiTmplPage } from '../../network/pageWeb'
+import { looksLikeLegacyHtml } from '../../utils/wiki'
 import { wikiToHtml } from '../../utils/wikiRender'
 import { sanitizeHtml } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
@@ -53,7 +54,10 @@ export default function TmplPage() {
     params.push(m[1])
   }
 
-  const previewHtml = sanitizeHtml(wikiToHtml(data.raw, { ignoreTemplates: true }).html)
+  const unwrappedRaw = data.raw.replace(/^\s*"""\r?\n([\s\S]*?)\r?\n"""\s*$/, '$1')
+  const previewHtml = looksLikeLegacyHtml(unwrappedRaw)
+    ? sanitizeHtml(unwrappedRaw)
+    : sanitizeHtml(wikiToHtml(data.raw, { ignoreTemplates: true }).html)
 
   const handleDelete = async () => {
     const ok = await confirm({
@@ -98,7 +102,9 @@ export default function TmplPage() {
 
       <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div className="v3-editor-sheet">
-          <strong style={{ fontSize: 13.5, color: 'var(--ink-900)' }}>Usage</strong>
+          <strong style={{ fontSize: 13.5, color: 'var(--ink-900)' }}>
+            {lang.startsWith('zh') ? '调用方式' : lang === 'ja' ? '使い方' : 'Usage'}
+          </strong>
           <pre
             className="mono"
             style={{
@@ -113,7 +119,9 @@ export default function TmplPage() {
             {`{{\nname:${data.name}\n${params.map((p) => `${p}:`).join('\n')}${params.length ? '\n' : ''}}}`}
           </pre>
 
-          <strong style={{ fontSize: 13.5, color: 'var(--ink-900)', marginBlockStart: 4 }}>Source</strong>
+          <strong style={{ fontSize: 13.5, color: 'var(--ink-900)', marginBlockStart: 4 }}>
+            {lang.startsWith('zh') ? '模板源码' : lang === 'ja' ? 'ソース' : 'Source'}
+          </strong>
           <pre
             className="mono"
             style={{

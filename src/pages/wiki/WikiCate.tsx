@@ -122,7 +122,13 @@ export default function WikiCate() {
         <div className="page-head-row">
           <div>
             <h1>{data.name || `#${cateId}`}</h1>
-            <p className="page-head-sub num">{data.items.length}</p>
+            <p className="page-head-sub num">
+              {lang.startsWith('zh')
+                ? `共 ${data.items.length} 个条目`
+                : lang === 'ja'
+                  ? `全 ${data.items.length} 件`
+                  : `${data.items.length} pages`}
+            </p>
           </div>
         </div>
       </section>
@@ -135,7 +141,13 @@ export default function WikiCate() {
                 className="v3-input num"
                 style={{ maxInlineSize: 220 }}
                 type="number"
-                placeholder="Target Category ID"
+                placeholder={
+                  lang.startsWith('zh')
+                    ? '目标分类 ID'
+                    : lang === 'ja'
+                      ? '統合先カテゴリ ID'
+                      : 'Target Category ID'
+                }
                 value={mergeTarget}
                 onChange={(e) => setMergeTarget(e.target.value)}
               />
