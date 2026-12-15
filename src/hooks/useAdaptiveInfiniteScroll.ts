@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import {
+  isViewportScrollbarDragging,
+  SCROLLBAR_DRAG_END_EVENT,
+} from '../components/OverlayScrollbar'
 
 export type AdaptiveVelocityTier = 'slow' | 'medium' | 'fast'
 
@@ -132,7 +136,7 @@ export function useAdaptiveInfiniteScroll({
     (forceFromObserver = false) => {
       const { hasMore: canMore, loading: busy, paused: isPaused, baseBatchSize: bs, maxPages: mp } =
         stateRef.current
-      if (!canMore || busy || isPaused) return
+      if (!canMore || busy || isPaused || isViewportScrollbarDragging()) return
 
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
       if (now - velRef.current.lastTriggerAt < 90) return
@@ -178,6 +182,16 @@ export function useAdaptiveInfiniteScroll({
       const dt = Math.max(8, now - v.lastTime)
       const dy = curY - v.lastY
 
+      // While dragging the custom viewport scrollbar, track position silently without spiking
+      // velocity or firing mid-drag bursts that mutate scrollHeight under the cursor.
+      if (isViewportScrollbarDragging()) {
+        v.lastY = curY
+        v.lastTime = now
+        v.emaVelocity = 0
+        v.peakRecentVelocity = 0
+        return
+      }
+
       if (dy > 0) {
         const instant = Math.min(12000, (dy / dt) * 1000)
         // Fast attack on downward acceleration, gentle smoothing on steady scroll
@@ -201,15 +215,28 @@ export function useAdaptiveInfiniteScroll({
       }
     }
 
+    const onScrollbarDragEnd = () => {
+      const v = velRef.current
+      v.lastY = window.scrollY
+      v.lastTime = performance.now()
+      v.emaVelocity = 0
+      v.peakRecentVelocity = 0
+      maybeTrigger(false)
+    }
+
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    window.addEventListener(SCROLLBAR_DRAG_END_EVENT, onScrollbarDragEnd)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener(SCROLLBAR_DRAG_END_EVENT, onScrollbarDragEnd)
+    }
   }, [maybeTrigger])
 
   // IntersectionObserver for base proximity + short-page auto-fill
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return
     const el = sentinelRef.current
-    if (!el || !hasMore || paused) return
+    if (!el || loading || !hasMore || paused) return
 
     const io = new IntersectionObserver(
       (entries) => {
@@ -221,7 +248,7 @@ export function useAdaptiveInfiniteScroll({
     )
     io.observe(el)
     return () => io.disconnect()
-  }, [hasMore, paused, maybeTrigger, resetKey])
+  }, [loading, hasMore, paused, maybeTrigger, resetKey])
 
   // Re-evaluate immediately after a batch finishes in case user is still near bottom
   useEffect(() => {

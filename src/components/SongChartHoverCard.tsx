@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -19,8 +20,9 @@ import {
   avatarUidUrl,
   avatarUrl,
   chartTypeBadge,
-  modeLabel,
 } from '../utils/formatters'
+import { formatChartModeLabel } from '../utils/chartMode'
+import { ct } from '../utils/clarityText'
 import { vt } from '../utils/v3Text'
 import AvatarImage from './AvatarImage'
 import ModeIcon from './ModeIcon'
@@ -88,13 +90,18 @@ export function SongChartHoverCard({
   const { lang, t } = useI18n()
   const showNoteCount = useFeatureFlag('noteCount')
   const slotRef = useRef<HTMLDivElement>(null)
+  const mobilePanelId = useId()
   const openTimerRef = useRef<number | null>(null)
   const closeTimerRef = useRef<number | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   const [placement, setPlacement] = useState<'below' | 'above'>('below')
+  const [mobileExpanded, setMobileExpanded] = useState(false)
   const [detail, setDetail] = useState<RespChartInfo | undefined>(() => readCache(chart.cid))
   const [loading, setLoading] = useState(false)
+  const [fetchSettled, setFetchSettled] = useState(() => Boolean(readCache(chart.cid)))
+
+  const wantsDetail = isOpen || mobileExpanded
 
   const clearTimers = () => {
     if (openTimerRef.current !== null) {
@@ -108,8 +115,11 @@ export function SongChartHoverCard({
   }
 
   useEffect(() => {
-    setDetail(readCache(chart.cid))
+    const cached = readCache(chart.cid)
+    setDetail(cached)
     setLoading(false)
+    setFetchSettled(Boolean(cached))
+    setMobileExpanded(false)
   }, [chart.cid])
 
   useEffect(() => {
@@ -130,11 +140,12 @@ export function SongChartHoverCard({
   }, [isOpen])
 
   useEffect(() => {
-    if (!isOpen) return
+    if (!wantsDetail) return
     const cached = readCache(chart.cid)
     if (cached) {
       setDetail(cached)
       setLoading(false)
+      setFetchSettled(true)
       return
     }
     abortRef.current?.abort()
@@ -153,12 +164,15 @@ export function SongChartHoverCard({
         if (isAbortError(err)) return
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted) {
+          setLoading(false)
+          setFetchSettled(true)
+        }
       })
     return () => {
       controller.abort()
     }
-  }, [isOpen, chart.cid])
+  }, [wantsDetail, chart.cid])
 
   const canHoverDevice = () =>
     typeof window !== 'undefined' &&
@@ -237,10 +251,88 @@ export function SongChartHoverCard({
       .slice(0, 5)
   }, [detail?.tags, detail?.tagOptions])
 
+  const isDetailLoading = loading || (wantsDetail && !detail && !fetchSettled)
+
+  const renderDetailContent = () => (
+    <>
+      <div className={`song-pop-specs${displayNotesCell ? ' has-4' : ''}`}>
+        <div className="song-pop-spec">
+          <span className="song-pop-label">{vt(lang, 'chart.spec.length')}</span>
+          <strong className="song-pop-val mono num">{formatDuration(resolvedLength)}</strong>
+        </div>
+        <div className="song-pop-spec">
+          <span className="song-pop-label">{vt(lang, 'chart.spec.bpm')}</span>
+          <strong className="song-pop-val mono num">
+            {isDetailLoading && resolvedBpm === undefined ? (
+              <span className="skel-block song-pop-skel" aria-hidden="true" />
+            ) : (
+              formatBpm(resolvedBpm)
+            )}
+          </strong>
+        </div>
+        {displayNotesCell && (
+          <div className="song-pop-spec">
+            <span className="song-pop-label">{vt(lang, 'chart.spec.notes')}</span>
+            <strong className="song-pop-val mono num">
+              {isDetailLoading && nativeNoteCount === undefined ? (
+                <span className="skel-block song-pop-skel" aria-hidden="true" />
+              ) : nativeNoteCount !== undefined ? (
+                nativeNoteCount.toLocaleString()
+              ) : (
+                '—'
+              )}
+            </strong>
+          </div>
+        )}
+        <div
+          className="song-pop-spec"
+          title={
+            totalVotes > 0
+              ? `${likeCount} ${t('chart.score.like')} · ${dislikeCount} ${t('chart.score.dislike')}`
+              : undefined
+          }
+        >
+          <span className="song-pop-label">{t('chart.score.title')}</span>
+          <strong className="song-pop-val mono num">
+            {isDetailLoading && !detail ? (
+              <span className="skel-block song-pop-skel" aria-hidden="true" />
+            ) : (
+              ratingText
+            )}
+          </strong>
+        </div>
+      </div>
+
+      <div className="song-pop-foot">
+        <span className="song-pop-reviewer">
+          {detail?.publisher ? (
+            <>
+              <span>{t('chart.meta.publisher')}</span>
+              <strong>{detail.publisher}</strong>
+            </>
+          ) : isDetailLoading && !detail ? (
+            <span className="skel-block song-pop-skel-wide" aria-hidden="true" />
+          ) : null}
+        </span>
+        <span className="song-pop-id mono">c{chart.cid}</span>
+      </div>
+
+      {resolvedTags.length > 0 && (
+        <div className="song-pop-tags">
+          {resolvedTags.map((tag) => (
+            <span key={tag} className="pill-tag">
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <div
       ref={slotRef}
-      className={`song-chart-slot stagger-item${isOpen ? ' is-pop-open' : ''}`}
+      className={`song-chart-slot stagger-item${isOpen ? ' is-pop-open' : ''}${mobileExpanded ? ' is-mobile-open' : ''}`}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
     >
@@ -249,7 +341,12 @@ export function SongChartHoverCard({
           <div className="song-chart-head-main">
             <span className="pill-tag">
               <ModeIcon mode={chart.mode} size={12} />
-              {modeLabel(chart.mode)}
+              {formatChartModeLabel({
+                mode: chart.mode,
+                version: chart.version,
+                tags: detail?.tags,
+                tagOptions: detail?.tagOptions,
+              })}
             </span>
             <strong
               className="song-chart-title"
@@ -316,83 +413,52 @@ export function SongChartHoverCard({
         </div>
       </Link>
 
+      <button
+        type="button"
+        className="song-chart-mobile-btn"
+        aria-expanded={mobileExpanded}
+        aria-controls={mobilePanelId}
+        aria-label={
+          mobileExpanded
+            ? ct(lang, 'player.section.showLess')
+            : ct(lang, 'history.table.details')
+        }
+        data-stop-row-click="true"
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setMobileExpanded((v) => !v)
+        }}
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M4.25 6.5 8 10.25 11.75 6.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </button>
+
+      <div
+        id={mobilePanelId}
+        className={`song-chart-mobile-panel${mobileExpanded ? ' is-open' : ''}`}
+        role="region"
+        aria-label={chart.version || `c${chart.cid}`}
+        hidden={!mobileExpanded}
+      >
+        {mobileExpanded && renderDetailContent()}
+      </div>
+
       {isOpen && (
         <div
           className={`song-chart-popover${placement === 'above' ? ' is-above' : ''}`}
           role="region"
           aria-label={chart.version || `c${chart.cid}`}
         >
-          <div className={`song-pop-specs${displayNotesCell ? ' has-4' : ''}`}>
-            <div className="song-pop-spec">
-              <span className="song-pop-label">{vt(lang, 'chart.spec.length')}</span>
-              <strong className="song-pop-val mono num">{formatDuration(resolvedLength)}</strong>
-            </div>
-            <div className="song-pop-spec">
-              <span className="song-pop-label">{vt(lang, 'chart.spec.bpm')}</span>
-              <strong className="song-pop-val mono num">
-                {loading && resolvedBpm === undefined ? (
-                  <span className="skel-block song-pop-skel" aria-hidden="true" />
-                ) : (
-                  formatBpm(resolvedBpm)
-                )}
-              </strong>
-            </div>
-            {displayNotesCell && (
-              <div className="song-pop-spec">
-                <span className="song-pop-label">{vt(lang, 'chart.spec.notes')}</span>
-                <strong className="song-pop-val mono num">
-                  {loading && nativeNoteCount === undefined ? (
-                    <span className="skel-block song-pop-skel" aria-hidden="true" />
-                  ) : nativeNoteCount !== undefined ? (
-                    nativeNoteCount.toLocaleString()
-                  ) : (
-                    '—'
-                  )}
-                </strong>
-              </div>
-            )}
-            <div
-              className="song-pop-spec"
-              title={
-                totalVotes > 0
-                  ? `${likeCount} ${t('chart.score.like')} · ${dislikeCount} ${t('chart.score.dislike')}`
-                  : undefined
-              }
-            >
-              <span className="song-pop-label">{t('chart.score.title')}</span>
-              <strong className="song-pop-val mono num">
-                {loading && !detail ? (
-                  <span className="skel-block song-pop-skel" aria-hidden="true" />
-                ) : (
-                  ratingText
-                )}
-              </strong>
-            </div>
-          </div>
-
-          <div className="song-pop-foot">
-            <span className="song-pop-reviewer">
-              {detail?.publisher ? (
-                <>
-                  <span>{t('chart.meta.publisher')}</span>
-                  <strong>{detail.publisher}</strong>
-                </>
-              ) : loading && !detail ? (
-                <span className="skel-block song-pop-skel-wide" aria-hidden="true" />
-              ) : null}
-            </span>
-            <span className="song-pop-id mono">c{chart.cid}</span>
-          </div>
-
-          {resolvedTags.length > 0 && (
-            <div className="song-pop-tags">
-              {resolvedTags.map((tag) => (
-                <span key={tag} className="pill-tag">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
+          {renderDetailContent()}
         </div>
       )}
     </div>

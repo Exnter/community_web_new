@@ -16,7 +16,8 @@ import {
   type RespStoreEventItem,
 } from '../../network/api'
 import { buildEventStatus, parseEventDate, type EventStatus } from '../../utils/events'
-import { chartTypeBadge, coverUrl, modeLabel } from '../../utils/formatters'
+import { chartTypeBadge, coverUrl } from '../../utils/formatters'
+import { formatChartModeLabel } from '../../utils/chartMode'
 import { t as i18nT } from '../../i18n'
 import './Event.css'
 
@@ -162,7 +163,7 @@ export default function EventDetail() {
                     <div className="event_chart_title textfix">{chart.title ?? i18nT('Unknown')}</div>
                     <div className="event_chart_artist textfix">{chart.artist ?? i18nT('Unknown')}</div>
                     <div className="event_chart_tags">
-                      {chart.mode !== undefined && <span className="event_tag">{modeLabel(chart.mode)}</span>}
+                      {chart.mode !== undefined && <span className="event_tag">{formatChartModeLabel({ mode: chart.mode, version: chart.version })}</span>}
                       {chart.version && <span className="event_tag">{chart.version}</span>}
                       {chart.level !== undefined && <span className="event_tag">{i18nT('Lv.{{value}}', { value: chart.level })}</span>}
                       {badge && <span className={`event_tag ${typeCls}`}>{badge.label}</span>}

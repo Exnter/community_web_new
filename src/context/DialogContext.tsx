@@ -114,13 +114,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
               <h2>{renderedConfirm.title}</h2>
               <button
                 type="button"
-                className="circle-pill"
-                style={{
-                  inlineSize: 32,
-                  blockSize: 32,
-                  boxShadow: 'none',
-                  background: 'var(--canvas)',
-                }}
+                className="circle-pill dlg-close-btn"
                 onClick={() => closeConfirm(false)}
                 aria-label={ct(lang, 'common.close')}
               >
@@ -164,13 +158,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
               <h2>{renderedPrompt.title}</h2>
               <button
                 type="button"
-                className="circle-pill"
-                style={{
-                  inlineSize: 32,
-                  blockSize: 32,
-                  boxShadow: 'none',
-                  background: 'var(--canvas)',
-                }}
+                className="circle-pill dlg-close-btn"
                 onClick={() => closePrompt(null)}
                 aria-label={ct(lang, 'common.close')}
               >

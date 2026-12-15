@@ -57,6 +57,8 @@ export default function Notify() {
   const { confirm } = useDialog()
   const { toast } = useToast()
 
+  const [clearedLocal, setClearedLocal] = useState(false)
+
   const { data, loading, reload } = useLoad<NotifyState>(
     async () => {
       if (!isLoggedIn) return EMPTY
@@ -66,7 +68,10 @@ export default function Notify() {
     EMPTY,
   )
 
-  const effectiveItems = data.items
+  const effectiveItems = useMemo(
+    () => (clearedLocal ? [] : data.items),
+    [clearedLocal, data.items],
+  )
 
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const [viewed, setViewed] = useState<Record<number, boolean>>({})
@@ -106,6 +111,7 @@ export default function Notify() {
     try {
       await deleteUserMsg()
       toast(vt(lang, 'notify.page.clearSuccess'), 'success')
+      setClearedLocal(true)
       reload()
     } catch {
       toast(vt(lang, 'notify.page.clearFailed'), 'error')
@@ -227,10 +233,7 @@ export default function Notify() {
                       <span className="pill-tag">{vt(lang, tagKey)}</span>
                     </div>
                     {snippet && (
-                      <div
-                        className="v3-row-sub"
-                        style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                      >
+                      <div className="v3-row-sub v3-snippet-clamp">
                         {snippet}
                       </div>
                     )}

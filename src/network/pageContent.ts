@@ -1,5 +1,5 @@
 import { get, post, type WebResp, type Params } from './pageBase'
-import { postForm } from './api'
+import { getJson, postForm } from './api'
 
 export const fetchScorePage = (chartId: number | string, page = 1, from?: number | string) =>
   get<WebResp>('/score/chart', { cid: chartId, page, from })
@@ -24,19 +24,23 @@ export const buyStoreItem = (id: number | string) => post<WebResp>('/store/buy',
 
 export const submitSkin = (payload: Params) => post<WebResp>('/store/skin/submit', payload)
 
-export const setSkinStatus = (payload: Params) => post<WebResp>('/store/skin/status', payload)
+export const setSkinStatus = (payload: Params) =>
+  postForm<WebResp>('/store/skin/status', { body: payload, allowBizError: true })
 
-export const deleteSkin = (sid: number | string) => post<WebResp>('/store/skin/delete', { sid })
+export const deleteSkin = (sid: number | string) =>
+  postForm<WebResp>('/store/skin/delete', { body: { sid }, allowBizError: true })
 
 export const removeSkinPreview = (payload: Params) =>
   post<WebResp>('/store/skin/preview/delete', payload)
 
 export const purchaseSkin = (sid: number | string) =>
-  post<WebResp>('/store/skin/purchase', { sid })
+  postForm<WebResp>('/store/skin/purchase', { body: { sid }, allowBizError: true })
 
-export const fetchSkinList = (params: Params) => get<WebResp>('/store/skin/list', params)
+export const fetchSkinList = (params: Params) =>
+  getJson<WebResp>('/store/skin/list', { params, allowBizError: true })
 
-export const fetchSkinDetail = (sid: number | string) => get<WebResp>('/store/skin/detail', { sid })
+export const fetchSkinDetail = (sid: number | string) =>
+  getJson<WebResp>('/store/skin/detail', { params: { sid }, allowBizError: true })
 
 export const fetchUploadSign = (params: Params) => get<WebResp>('/upload/sign', params)
 

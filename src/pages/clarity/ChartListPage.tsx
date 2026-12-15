@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useRouter } from '../../context/RouterContext'
 import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { coverUrl, modeLabelsFromMask } from '../../utils/formatters'
+import { KEY_COUNT_OPTIONS, songMatchesKeyCounts } from '../../utils/chartMode'
 import { getOrgParam } from '../../utils/locale'
 import { ct, MODE_OPTIONS } from '../../utils/clarityText'
 import RangeSlider from '../../components/ClarityRangeSlider'
@@ -40,6 +41,7 @@ type ChartListSnapshot = {
 type ChartFilters = {
   keyword: string
   mode: number
+  keyCounts: number[]
   free: number
   types: number[]
   levelMin: string
@@ -55,6 +57,7 @@ type ChartFilters = {
 const DEFAULT_FILTERS: ChartFilters = {
   keyword: '',
   mode: -1,
+  keyCounts: [],
   free: -1,
   types: [2],
   levelMin: '',
@@ -68,6 +71,7 @@ const DEFAULT_FILTERS: ChartFilters = {
 }
 
 const VALID_MODE_VALUES = new Set(MODE_OPTIONS.map((m) => m.value))
+const VALID_KEY_COUNTS = new Set<number>(KEY_COUNT_OPTIONS)
 
 const parseRangeParam = (raw: string | null, min: number, max: number): string => {
   if (raw === null || raw.trim() === '') return ''
@@ -99,6 +103,19 @@ const parseFiltersFromSearch = (searchStr: string): ChartFilters => {
       )
     : []
 
+  const keysRaw = params.get('keys')
+  const parsedKeyCounts =
+    validMode === 0 && keysRaw
+      ? Array.from(
+          new Set(
+            keysRaw
+              .split(',')
+              .map((v) => Number(v.trim()))
+              .filter((n) => VALID_KEY_COUNTS.has(n))
+          )
+        ).sort((a, b) => a - b)
+      : []
+
   const sortRaw = params.get('sort')
   const sort: ChartFilters['sort'] =
     sortRaw === 'hot' || sortRaw === 'level' || sortRaw === 'time' ? sortRaw : 'time'
@@ -108,6 +125,7 @@ const parseFiltersFromSearch = (searchStr: string): ChartFilters => {
   return {
     keyword: params.get('word') ?? params.get('keyword') ?? '',
     mode: validMode,
+    keyCounts: parsedKeyCounts,
     free: validFree,
     types: parsedTypes.length ? parsedTypes : [2],
     levelMin: parseRangeParam(params.get('lvmin'), 0, 100),
@@ -125,6 +143,10 @@ const buildSearchFromFilters = (f: ChartFilters): string => {
   const sp = new URLSearchParams()
   if (f.keyword.trim()) sp.set('word', f.keyword.trim())
   if (f.mode !== -1) sp.set('mode', String(f.mode))
+  if (f.mode === 0 && f.keyCounts.length > 0) {
+    const sortedKeys = [...f.keyCounts].sort((a, b) => a - b)
+    sp.set('keys', sortedKeys.join(','))
+  }
   if (f.free !== -1) sp.set('free', String(f.free))
   const sortedTypes = [...f.types].sort((a, b) => a - b)
   if (!(sortedTypes.length === 1 && sortedTypes[0] === 2) && sortedTypes.length > 0) {
@@ -203,8 +225,11 @@ export function ChartListPage() {
   const [showAdvanced, setShowAdvanced] = useState(() => initialSnap?.showAdvanced ?? false)
   const [showFloatingAdvanced, setShowFloatingAdvanced] = useState(false)
   const [openDockMenu, setOpenDockMenu] = useState<'mode' | 'sort' | null>(null)
+  const [staticMobileMenu, setStaticMobileMenu] = useState<'mode' | 'sort' | null>(null)
   const [openPopoverSid, setOpenPopoverSid] = useState<number | null>(null)
   const [resetNonce, setResetNonce] = useState(0)
+  const modeRailRef = useRef<HTMLDivElement>(null)
+  const [modeScrollCue, setModeScrollCue] = useState({ left: false, right: false })
 
   const restoredSigRef = useRef<string | null>(
     initialSnap ? `${location.search}|${orgParam}|${isLoggedIn}` : null
@@ -213,6 +238,34 @@ export function ChartListPage() {
   useEffect(() => {
     document.title = `${t('charts.title')} · Malody V`
   }, [t])
+
+  useEffect(() => {
+    const el = modeRailRef.current
+    if (!el) return
+    const sync = () => {
+      const maxScroll = el.scrollWidth - el.clientWidth
+      const nextLeft = el.scrollLeft > 4
+      const nextRight = maxScroll - el.scrollLeft > 4
+      setModeScrollCue((prev) =>
+        prev.left === nextLeft && prev.right === nextRight
+          ? prev
+          : { left: nextLeft, right: nextRight },
+      )
+    }
+    sync()
+    el.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('resize', sync, { passive: true })
+    let ro: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(sync)
+      ro.observe(el)
+    }
+    return () => {
+      el.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
+      ro?.disconnect()
+    }
+  }, [lang])
 
   usePageAmbient({
     mode: filters.mode >= 0 ? filters.mode : undefined,
@@ -260,25 +313,45 @@ export function ChartListPage() {
       const [bpmmin, bpmmax] = normalizeRangePair(activeFilters.bpmMin, activeFilters.bpmMax)
       const [lenmin, lenmax] = normalizeRangePair(activeFilters.lengthMin, activeFilters.lengthMax)
 
+      const activeKeys = activeFilters.mode === 0 ? activeFilters.keyCounts : []
+      const useKeyFilter = activeKeys.length > 0
+      const trimmedKeyword = activeFilters.keyword.trim()
+      // Single key count without an extra keyword can leverage backend `word=${k}k` index directly,
+      // then verify exact chart key counts via `withCharts=1` to eliminate false title/artist hits.
+      const singleKeyShortcutWord =
+        useKeyFilter && activeKeys.length === 1 && !trimmedKeyword ? `${activeKeys[0]}k` : undefined
+      const effectiveWord = trimmedKeyword || singleKeyShortcutWord
+
       const desiredPages = reset ? 1 : Math.max(1, Math.min(3, plan?.pages ?? 1))
+      const maxScanPages = useKeyFilter
+        ? singleKeyShortcutWord
+          ? Math.max(desiredPages, 3)
+          : 4
+        : desiredPages
       const desiredItems = reset ? 20 : Math.max(20, plan?.targetItems ?? desiredPages * 20)
       let currentCursor = reset ? 0 : (cursor ?? 0)
       let collected = 0
 
       try {
-        for (let pageIdx = 0; pageIdx < desiredPages; pageIdx += 1) {
+        for (let pageIdx = 0; pageIdx < maxScanPages; pageIdx += 1) {
           const remaining = Math.max(20, desiredItems - collected)
+          const pageLimit = useKeyFilter
+            ? Math.max(40, remaining)
+            : reset
+              ? undefined
+              : remaining
           const resp = await fetchStoreListV2(
             {
               from: currentCursor,
-              limit: reset ? undefined : remaining,
+              limit: pageLimit,
               sort: activeFilters.sort,
               order: activeFilters.order,
               org: orgParam,
               mode: activeFilters.mode !== -1 ? activeFilters.mode : undefined,
               free: activeFilters.free !== -1 ? activeFilters.free : undefined,
               type: activeFilters.types.length ? activeFilters.types.join(',') : undefined,
-              word: activeFilters.keyword.trim() || undefined,
+              word: effectiveWord || undefined,
+              withCharts: useKeyFilter ? 1 : undefined,
               lvmin,
               lvmax,
               bpmmin,
@@ -311,7 +384,14 @@ export function ChartListPage() {
             return
           }
 
-          const mapped: BeatmapCardItem[] = resp.data.map((item: RespStoreListItem) => ({
+          const rawBatch = resp.data
+          const filteredBatch = useKeyFilter
+            ? rawBatch.filter((item) =>
+                songMatchesKeyCounts(item.charts, activeKeys, activeFilters.types),
+              )
+            : rawBatch
+
+          const mapped: BeatmapCardItem[] = filteredBatch.map((item: RespStoreListItem) => ({
             sid: item.sid,
             title: item.title,
             artist: item.artist,
@@ -341,7 +421,7 @@ export function ChartListPage() {
             !more ||
             resp.next === undefined ||
             resp.next === currentCursor ||
-            mapped.length === 0 ||
+            rawBatch.length === 0 ||
             collected >= desiredItems
           ) {
             break
@@ -437,6 +517,8 @@ export function ChartListPage() {
   useEffect(() => {
     if (dockPhase !== 'visible') {
       setOpenDockMenu(null)
+    } else {
+      setStaticMobileMenu(null)
     }
     if (dockPhase === 'hidden') {
       setShowFloatingAdvanced(false)
@@ -451,6 +533,16 @@ export function ChartListPage() {
   const openSortMenu = useCallback(() => setOpenDockMenu('sort'), [])
   const closeSortMenu = useCallback(
     () => setOpenDockMenu((cur) => (cur === 'sort' ? null : cur)),
+    [],
+  )
+  const openStaticModeMenu = useCallback(() => setStaticMobileMenu('mode'), [])
+  const closeStaticModeMenu = useCallback(
+    () => setStaticMobileMenu((cur) => (cur === 'mode' ? null : cur)),
+    [],
+  )
+  const openStaticSortMenu = useCallback(() => setStaticMobileMenu('sort'), [])
+  const closeStaticSortMenu = useCallback(
+    () => setStaticMobileMenu((cur) => (cur === 'sort' ? null : cur)),
     [],
   )
 
@@ -468,10 +560,16 @@ export function ChartListPage() {
   }
 
   const applyFilters = (nextFilters: ChartFilters) => {
-    setFilters(nextFilters)
-    syncUrlWithFilters(nextFilters)
+    const normalized: ChartFilters =
+      nextFilters.mode === 0
+        ? nextFilters
+        : nextFilters.keyCounts.length > 0
+          ? { ...nextFilters, keyCounts: [] }
+          : nextFilters
+    setFilters(normalized)
+    syncUrlWithFilters(normalized)
     scrollToListTop()
-    loadCharts(true, nextFilters)
+    loadCharts(true, normalized)
   }
 
   const handleSearchSubmit = (e: FormEvent) => {
@@ -488,6 +586,15 @@ export function ChartListPage() {
       ? filters.types.filter((v) => v !== typeVal)
       : [...filters.types, typeVal]
     applyFilters({ ...filters, types: nextTypes })
+  }
+
+  const toggleKeyCount = (keyVal: number) => {
+    if (filters.mode !== 0) return
+    const exists = filters.keyCounts.includes(keyVal)
+    const nextKeyCounts = exists
+      ? filters.keyCounts.filter((v) => v !== keyVal)
+      : [...filters.keyCounts, keyVal].sort((a, b) => a - b)
+    applyFilters({ ...filters, keyCounts: nextKeyCounts })
   }
 
   const resetAll = (closeFloatingDrawer = false) => {
@@ -508,6 +615,7 @@ export function ChartListPage() {
     const isDefaultTypes = filters.types.length === 1 && filters.types[0] === 2
     return (
       !isDefaultTypes ||
+      (filters.mode === 0 && filters.keyCounts.length > 0) ||
       filters.free !== -1 ||
       filters.order !== 'desc' ||
       filters.levelMin.trim() !== '' ||
@@ -630,6 +738,40 @@ export function ChartListPage() {
               </div>
             </div>
 
+            {filters.mode === 0 && (
+              <>
+                <div className="adv-drawer-divider" aria-hidden="true" />
+                <div className="adv-filter-row is-key-row">
+                  <div className="adv-filter-cluster">
+                    <span className="form-label">{ct(lang, 'filter.keyCount')}</span>
+                    <button
+                      type="button"
+                      className="chip"
+                      aria-pressed={filters.keyCounts.length === 0}
+                      onClick={() => {
+                        if (filters.keyCounts.length > 0) {
+                          applyFilters({ ...filters, keyCounts: [] })
+                        }
+                      }}
+                    >
+                      {ct(lang, 'filter.keyCountAll')}
+                    </button>
+                    {KEY_COUNT_OPTIONS.map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className="chip mono num"
+                        aria-pressed={filters.keyCounts.includes(k)}
+                        onClick={() => toggleKeyCount(k)}
+                      >
+                        {k}K
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
             <div className="adv-drawer-divider" aria-hidden="true" />
 
             <div className="range-grid">
@@ -693,21 +835,67 @@ export function ChartListPage() {
     )
   }
 
+  const hasAnyMobileFilter =
+    hasActiveAdvanced ||
+    filters.mode !== -1 ||
+    filters.keyword.trim() !== '' ||
+    filters.sort !== 'time'
+
   const renderStaticControls = () => (
     <>
-      <form className="search-row" onSubmit={handleSearchSubmit}>
-        <label className="floating-search">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'var(--ink-400)', flex: 'none' }} aria-hidden="true">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
-          </svg>
+      <form className="search-row is-foldable" onSubmit={handleSearchSubmit}>
+        <div className="floating-search has-mobile-inline-actions">
+          <button
+            type="submit"
+            className="search-inline-submit"
+            aria-label={t('search.submit')}
+            disabled={loading}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'var(--ink-400)', flex: 'none' }} aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+            </svg>
+          </button>
           <input
             type="search"
+            enterKeyHint="search"
+            aria-label={t('charts.filter.keyword')}
             value={filters.keyword}
             placeholder={t('charts.filter.keywordPlaceholder')}
             onChange={(e) => setFilters((prev) => ({ ...prev, keyword: e.target.value }))}
           />
-        </label>
+          <span className="search-mobile-inline-actions">
+            {filters.keyword.length > 0 && (
+              <button
+                type="button"
+                className="dock-clear-icon-btn"
+                aria-label={ct(lang, 'common.clearSearch')}
+                title={ct(lang, 'common.clearSearch')}
+                onClick={handleClearFloatingKeyword}
+              >
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <path d="M4.25 4.25 11.75 11.75M11.75 4.25 4.25 11.75" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              className={`dock-adv-icon-btn${showAdvanced ? ' is-open' : ''}${hasActiveAdvanced ? ' has-active has-active-filters' : ''}`}
+              aria-expanded={showAdvanced}
+              aria-label={showAdvanced ? ct(lang, 'filter.advancedClose') : ct(lang, 'filter.advancedOpen')}
+              title={showAdvanced ? ct(lang, 'filter.advancedClose') : ct(lang, 'filter.advancedOpen')}
+              onClick={() => {
+                setStaticMobileMenu(null)
+                setShowAdvanced((v) => !v)
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3.5 5.5h17l-6.6 7.4v5.1l-3.8 1.7v-6.8L3.5 5.5z" />
+              </svg>
+              {hasActiveAdvanced && <span className="dock-adv-dot" aria-hidden="true" />}
+            </button>
+          </span>
+        </div>
         <button type="submit" className="btn-ink chart-search-submit" disabled={loading}>
           {loading && <span className="loading-spinner" aria-hidden="true" />}
           {loading ? t('charts.loading') : t('search.submit')}
@@ -739,8 +927,59 @@ export function ChartListPage() {
       </form>
 
       <div className="filter-group">
-        <div className="filter-bar">
-          <div className="filter-bar-modes">
+        <div className="mobile-folded-filters">
+          <DockFilterMenu
+            value={filters.mode}
+            options={modeMenuOptions}
+            ariaLabel={t('charts.filter.mode')}
+            triggerIcon={filters.mode !== -1 ? <ModeIcon mode={filters.mode} size={14} /> : undefined}
+            triggerLabel={activeModeLabel}
+            open={staticMobileMenu === 'mode'}
+            dockVisible
+            layout="grid2"
+            align="start"
+            portal
+            className={`is-inline${filters.mode !== -1 ? ' is-filtered' : ''}`}
+            onOpen={openStaticModeMenu}
+            onClose={closeStaticModeMenu}
+            onSelect={(mode) => applyFilters({ ...filters, mode })}
+          />
+          <DockFilterMenu
+            value={filters.sort}
+            options={sortMenuOptions}
+            ariaLabel={t('charts.filter.sort')}
+            triggerIcon={(
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2.5 4.25h7.5M2.5 8h5.5M2.5 11.75h3.5M12 3.5v9M10 10.5l2 2 2-2" />
+              </svg>
+            )}
+            triggerLabel={activeSortLabel}
+            open={staticMobileMenu === 'sort'}
+            dockVisible
+            layout="single"
+            align="start"
+            portal
+            className={`is-inline${filters.sort !== 'time' ? ' is-filtered' : ''}`}
+            onOpen={openStaticSortMenu}
+            onClose={closeStaticSortMenu}
+            onSelect={(sort) => applyFilters({ ...filters, sort })}
+          />
+          {hasAnyMobileFilter && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => resetAll(false)}
+            >
+              {t('charts.filter.reset')}
+            </button>
+          )}
+        </div>
+
+        <div className="filter-bar desktop-expanded-filters">
+          <div
+            ref={modeRailRef}
+            className={`filter-bar-modes mode-chip-rail${modeScrollCue.left ? ' has-scroll-left' : ''}${modeScrollCue.right ? ' has-scroll-right' : ''}`}
+          >
             <button
               type="button"
               className="chip"
@@ -942,6 +1181,7 @@ export function ChartListPage() {
                 key={item.sid}
                 item={item}
                 activeMode={filters.mode}
+                activeKeyCounts={filters.mode === 0 ? filters.keyCounts : []}
                 isOpen={openPopoverSid === item.sid}
                 onRequestOpen={handleRequestOpenPopover}
                 onRequestClose={handleRequestClosePopover}

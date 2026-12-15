@@ -30,6 +30,7 @@ export default function UploadBanner() {
   const [deleted, setDeleted] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     document.title = `${vt(lang, 'upload.title.banner')} · Malody V`
@@ -85,7 +86,14 @@ export default function UploadBanner() {
             <img
               src={banner}
               alt="Current banner"
-              style={{ inlineSize: '100%', maxBlockSize: 200, objectFit: 'cover', borderRadius: 16 }}
+              style={{
+                inlineSize: '100%',
+                maxBlockSize: 200,
+                objectFit: 'cover',
+                borderRadius: 16,
+                display: 'block',
+                background: 'var(--surface-soft)',
+              }}
             />
           ) : (
             <div
@@ -120,13 +128,35 @@ export default function UploadBanner() {
           >
             <div className="v3-field">
               <label htmlFor="banner-file">{t('New image')}</label>
-              <input
-                id="banner-file"
-                type="file"
-                name="file"
-                accept="image/png, image/jpeg"
-                onChange={onFile}
-              />
+              <div className="clarity-file-picker">
+                <input
+                  ref={fileInputRef}
+                  id="banner-file"
+                  className="clarity-file-input"
+                  type="file"
+                  name="file"
+                  accept="image/png, image/jpeg"
+                  onChange={onFile}
+                />
+                <button
+                  type="button"
+                  className="btn-white btn-sm clarity-file-trigger"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {t('Select file')}
+                </button>
+                <span className="clarity-file-name">
+                  {file
+                    ? file.name
+                    : lang === 'zh-hant'
+                      ? '未選擇檔案'
+                      : lang.startsWith('zh')
+                        ? '未选择文件'
+                        : lang === 'ja'
+                          ? 'ファイル未選択'
+                          : 'No file selected'}
+                </span>
+              </div>
             </div>
             <input name="policy" type="hidden" value={policy} readOnly />
             <input name="signature" type="hidden" value={signature} readOnly />

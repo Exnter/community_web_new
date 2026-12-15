@@ -73,8 +73,18 @@ export function FloatingPageRail({
         setEditing(false)
       }
     }
+    const handleGlobalKeyDown = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault()
+        setEditing(false)
+      }
+    }
     document.addEventListener('pointerdown', handleOutside)
-    return () => document.removeEventListener('pointerdown', handleOutside)
+    document.addEventListener('keydown', handleGlobalKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside)
+      document.removeEventListener('keydown', handleGlobalKeyDown)
+    }
   }, [editing])
 
   const openEditor = () => {
@@ -107,6 +117,7 @@ export function FloatingPageRail({
 
   const handleBackToTop = () => {
     if (typeof window === 'undefined') return
+    setEditing(false)
     topBtnRef.current?.blur()
     window.scrollTo({
       top: 0,
@@ -122,7 +133,10 @@ export function FloatingPageRail({
   if (!showPager && !showTop) return null
 
   return (
-    <aside className="floating-page-rail" aria-label={jumpLabel}>
+    <aside
+      className={`floating-page-rail${editing ? ' is-editing' : ''}`}
+      aria-label={jumpLabel}
+    >
       <button
         ref={topBtnRef}
         type="button"
@@ -161,10 +175,14 @@ export function FloatingPageRail({
               type="text"
               inputMode="numeric"
               pattern="[0-9]*"
+              enterKeyHint="go"
+              autoComplete="off"
+              autoFocus
               className="floating-page-input mono num"
               value={draft}
               aria-label={jumpLabel}
               placeholder={String(currentPage)}
+              size={Math.max(2, String(totalPages).length + 1)}
               maxLength={String(totalPages).length + 1}
               onChange={(ev) => setDraft(ev.target.value.replace(/[^\d]/g, ''))}
               onKeyDown={handleKeyDown}

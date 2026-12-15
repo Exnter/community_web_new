@@ -131,9 +131,9 @@ export default function Publish() {
           {adding && (
             <form className="v3-config-inline-bar" onSubmit={addUser}>
               <input
-                className="v3-config-input mono"
-                style={{ maxInlineSize: 220 }}
+                className="v3-config-input mono v3-pub-add-input"
                 type="text"
+                inputMode="numeric"
                 value={newUid}
                 placeholder="UID"
                 onChange={(e) => setNewUid(e.target.value)}
@@ -184,7 +184,7 @@ export default function Publish() {
                             if (uidNum > 0) handleInteractiveRowClick(ev, `/accounts/user/${uidNum}`, navigate)
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minInlineSize: 0 }}>
+                          <div data-col="member" style={{ display: 'flex', alignItems: 'center', gap: 10, minInlineSize: 0 }}>
                             <AvatarImage
                               src={avatarUidUrl(uidNum)}
                               seed={uidNum || name}
@@ -195,19 +195,28 @@ export default function Publish() {
                             />
                             <Link
                               href={`/accounts/user/${uid}`}
-                              style={{ color: 'var(--ink-900)', fontWeight: 600, textDecoration: 'none' }}
+                              style={{
+                                color: 'var(--ink-900)',
+                                fontWeight: 600,
+                                textDecoration: 'none',
+                                minInlineSize: 0,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
                             >
                               {name}
                             </Link>
                           </div>
-                          <div className="num" style={{ fontSize: 13, color: 'var(--ink-500)' }}>
+                          <div data-col="time" className="num" style={{ fontSize: 13, color: 'var(--ink-500)' }}>
                             {s(item.last_time_str ?? item.last_time) || '—'}
                           </div>
-                          <div className="is-right">
+                          <div data-col="action" className="is-right">
                             {canManage && (
                               <button
                                 type="button"
                                 className="btn-danger-soft"
+                                data-stop-row-click="true"
                                 onClick={() => void removeUser(uid, name)}
                               >
                                 {t('Delete')}
@@ -260,7 +269,7 @@ export default function Publish() {
                           if (cidNum > 0) handleInteractiveRowClick(ev, `/chart/${cidNum}`, navigate)
                         }}
                       >
-                        <div>
+                        <div data-col="reviewer">
                           {uidNum > 0 ? (
                             <Link
                               href={`/accounts/user/${uidNum}`}
@@ -272,7 +281,7 @@ export default function Publish() {
                             <strong style={{ color: 'var(--ink-900)' }}>{s(u.username) || '—'}</strong>
                           )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minInlineSize: 0, flexWrap: 'wrap' }}>
+                        <div data-col="chart" style={{ display: 'flex', alignItems: 'center', gap: 8, minInlineSize: 0, flexWrap: 'wrap' }}>
                           <span className={`pill-tag${badgeLabel === 'Stable' ? ' is-ink' : ''}`}>
                             {badgeLabel}
                           </span>
@@ -284,7 +293,7 @@ export default function Publish() {
                             {c.version ? ` - ${s(c.version)}` : ''}
                           </Link>
                         </div>
-                        <div className="num is-right" style={{ fontSize: 12.5, color: 'var(--ink-500)', whiteSpace: 'nowrap' }}>
+                        <div data-col="time" className="num is-right" style={{ fontSize: 12.5, color: 'var(--ink-500)', whiteSpace: 'nowrap' }}>
                           {s(item.time_now ?? item.time_str) || '—'}
                         </div>
                       </div>

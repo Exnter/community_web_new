@@ -305,6 +305,9 @@ export default function AuthPage() {
                   type="text"
                   name="name"
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={form.name ?? ''}
                   onChange={onField}
                 />
@@ -320,8 +323,12 @@ export default function AuthPage() {
                   id="auth-email"
                   className="v3-input"
                   type="email"
+                  inputMode="email"
                   name="email"
                   autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={form.email ?? ''}
                   onChange={onField}
                 />

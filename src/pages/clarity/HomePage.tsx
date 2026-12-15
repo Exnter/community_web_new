@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type TouchEvent,
+} from 'react'
 import {
   fetchBasicInfo,
   fetchStoreEvents,
@@ -55,7 +63,10 @@ export function HomePage() {
   const [events, setEvents] = useState<RespStoreEventItem[]>([])
   const [loadingNews, setLoadingNews] = useState(true)
   const [activeLeadIdx, setActiveLeadIdx] = useState(0)
+  const [leadCycleNonce, setLeadCycleNonce] = useState(0)
   const [showAllTextNews, setShowAllTextNews] = useState(false)
+  const leadTouchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const suppressLeadClickRef = useRef(false)
 
   const [arrivalItems, setArrivalItems] = useState<BeatmapCardItem[]>([])
   const [loadingArrivals, setLoadingArrivals] = useState(true)
@@ -304,7 +315,47 @@ export function HomePage() {
       setActiveLeadIdx((prev) => (prev + 1) % leadSlides.length)
     }, 5500)
     return () => window.clearInterval(timer)
-  }, [leadSlides.length])
+  }, [leadSlides.length, leadCycleNonce])
+
+  const handleLeadTouchStart = (e: TouchEvent<HTMLAnchorElement>) => {
+    if (leadSlides.length < 2 || e.touches.length !== 1) {
+      leadTouchStartRef.current = null
+      return
+    }
+    const touch = e.touches[0]
+    leadTouchStartRef.current = { x: touch.clientX, y: touch.clientY }
+    suppressLeadClickRef.current = false
+  }
+
+  const handleLeadTouchEnd = (e: TouchEvent<HTMLAnchorElement>) => {
+    const start = leadTouchStartRef.current
+    leadTouchStartRef.current = null
+    if (!start || leadSlides.length < 2 || e.changedTouches.length === 0) return
+    const touch = e.changedTouches[0]
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    // Ignore vertical scrolling or subtle taps; require >= 44px horizontal swipe
+    if (Math.abs(dx) < 44 || Math.abs(dx) <= Math.abs(dy) * 1.2) return
+    suppressLeadClickRef.current = true
+    setActiveLeadIdx((prev) =>
+      dx < 0
+        ? (prev + 1) % leadSlides.length
+        : (prev - 1 + leadSlides.length) % leadSlides.length
+    )
+    setLeadCycleNonce((n) => n + 1)
+  }
+
+  const handleLeadTouchCancel = () => {
+    leadTouchStartRef.current = null
+  }
+
+  const handleLeadClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (suppressLeadClickRef.current) {
+      suppressLeadClickRef.current = false
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
 
   const currentLead = leadSlides[activeLeadIdx]
   const visibleArrivals = arrivalItems.slice(0, 6)
@@ -399,7 +450,10 @@ export function HomePage() {
                     className={`news-dot${idx === activeLeadIdx ? ' is-active' : ''}`}
                     aria-label={ct(lang, 'home.news.slideN').replace('{{index}}', String(idx + 1))}
                     aria-selected={idx === activeLeadIdx}
-                    onClick={() => setActiveLeadIdx(idx)}
+                    onClick={() => {
+                      setActiveLeadIdx(idx)
+                      setLeadCycleNonce((n) => n + 1)
+                    }}
                   />
                 ))}
               </div>
@@ -415,7 +469,14 @@ export function HomePage() {
         ) : (
           <>
             {currentLead && (
-              <Link href={currentLead.link} className="news-lead">
+              <Link
+                href={currentLead.link}
+                className="news-lead"
+                onTouchStart={handleLeadTouchStart}
+                onTouchEnd={handleLeadTouchEnd}
+                onTouchCancel={handleLeadTouchCancel}
+                onClick={handleLeadClick}
+              >
                 <div className="news-lead-media">
                   <img
                     src={currentLead.image}

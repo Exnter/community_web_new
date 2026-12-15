@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type PointerEvent } from 'react'
 import { useI18n } from '../i18n'
 import { ct } from '../utils/clarityText'
 
@@ -32,6 +32,8 @@ export function RangeSlider({
 }: RangeSliderProps) {
   const { lang } = useI18n()
   const trackRef = useRef<HTMLDivElement>(null)
+  const draggingRef = useRef<'min' | 'max' | null>(null)
+  const activePointerIdRef = useRef<number | null>(null)
   const [dragging, setDragging] = useState<'min' | 'max' | null>(null)
   const span = Math.max(1, max - min)
 
@@ -49,6 +51,20 @@ export function RangeSlider({
   const rawMax = parseValue(maxValue, max)
   const currentMin = Math.min(rawMin, rawMax)
   const currentMax = Math.max(rawMin, rawMax)
+
+  // Keep live bounds & callbacks in a ref so pointer drag never thrashes event listeners
+  const stateRef = useRef({
+    currentMin,
+    currentMax,
+    onMinChange,
+    onMaxChange,
+  })
+  stateRef.current = {
+    currentMin,
+    currentMax,
+    onMinChange,
+    onMaxChange,
+  }
 
   const minPercent = ((currentMin - min) / span) * 100
   const maxPercent = ((currentMax - min) / span) * 100
@@ -84,50 +100,86 @@ export function RangeSlider({
     [max, min, step]
   )
 
-  useEffect(() => {
-    if (!dragging) return
-
-    const update = (clientX: number) => {
+  const applyClientX = useCallback(
+    (thumb: 'min' | 'max', clientX: number) => {
       const next = valueFromClientX(clientX)
-      if (dragging === 'min') {
-        onMinChange(String(Math.min(next, currentMax)))
+      const {
+        currentMin: cMin,
+        currentMax: cMax,
+        onMinChange: setMin,
+        onMaxChange: setMax,
+      } = stateRef.current
+      if (thumb === 'min') {
+        setMin(String(Math.min(next, cMax)))
       } else {
-        onMaxChange(String(Math.max(next, currentMin)))
+        setMax(String(Math.max(next, cMin)))
       }
-    }
+    },
+    [valueFromClientX]
+  )
 
-    const onMouseMove = (e: MouseEvent) => update(e.clientX)
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches[0]) {
-        e.preventDefault()
-        update(e.touches[0].clientX)
-      }
-    }
-    const onEnd = () => setDragging(null)
+  const handleTrackPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const targetEl = e.target as HTMLElement | null
+    const explicitThumb = targetEl?.closest<HTMLElement>('[data-thumb]')?.dataset.thumb as
+      | 'min'
+      | 'max'
+      | undefined
 
-    document.addEventListener('mousemove', onMouseMove)
-    document.addEventListener('mouseup', onEnd)
-    document.addEventListener('touchmove', onTouchMove, { passive: false })
-    document.addEventListener('touchend', onEnd)
-    document.addEventListener('touchcancel', onEnd)
-    return () => {
-      document.removeEventListener('mousemove', onMouseMove)
-      document.removeEventListener('mouseup', onEnd)
-      document.removeEventListener('touchmove', onTouchMove)
-      document.removeEventListener('touchend', onEnd)
-      document.removeEventListener('touchcancel', onEnd)
-    }
-  }, [currentMax, currentMin, dragging, onMaxChange, onMinChange, valueFromClientX])
-
-  const handleTrackClick = (clientX: number) => {
-    const next = valueFromClientX(clientX)
-    const distToMin = Math.abs(next - currentMin)
-    const distToMax = Math.abs(next - currentMax)
-    if (distToMin <= distToMax) {
-      onMinChange(String(Math.min(next, currentMax)))
+    let which: 'min' | 'max'
+    if (explicitThumb === 'min' || explicitThumb === 'max') {
+      which = explicitThumb
     } else {
-      onMaxChange(String(Math.max(next, currentMin)))
+      const next = valueFromClientX(e.clientX)
+      const { currentMin: cMin, currentMax: cMax } = stateRef.current
+      const distToMin = Math.abs(next - cMin)
+      const distToMax = Math.abs(next - cMax)
+      if (distToMin === distToMax) {
+        if (next < cMin) {
+          which = 'min'
+        } else if (next > cMax) {
+          which = 'max'
+        } else {
+          which = cMin >= max - step ? 'min' : 'max'
+        }
+      } else {
+        which = distToMin < distToMax ? 'min' : 'max'
+      }
     }
+
+    e.preventDefault()
+    draggingRef.current = which
+    activePointerIdRef.current = e.pointerId
+    setDragging(which)
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // Ignore synthetic events where pointer capture is unavailable
+    }
+
+    // Pressing anywhere on the track snaps & immediately starts sliding the nearest thumb
+    if (!explicitThumb) {
+      applyClientX(which, e.clientX)
+    }
+  }
+
+  const handleTrackPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current || activePointerIdRef.current !== e.pointerId) return
+    applyClientX(draggingRef.current, e.clientX)
+  }
+
+  const handleTrackPointerEnd = (e: PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      } catch {
+        // Ignore already-released pointer capture
+      }
+    }
+    draggingRef.current = null
+    activePointerIdRef.current = null
+    setDragging(null)
   }
 
   const isFiltered = minValue.trim() !== '' || maxValue.trim() !== ''
@@ -141,6 +193,8 @@ export function RangeSlider({
         <div className="clarity-range-inputs">
           <input
             type="number"
+            inputMode="numeric"
+            pattern="[0-9]*"
             min={0}
             max={allowExceedMax ? undefined : max}
             step={1}
@@ -153,6 +207,8 @@ export function RangeSlider({
           <span className="clarity-range-dash" aria-hidden="true">–</span>
           <input
             type="number"
+            inputMode="numeric"
+            pattern="[0-9]*"
             min={0}
             max={allowExceedMax ? undefined : max}
             step={1}
@@ -168,7 +224,11 @@ export function RangeSlider({
       <div
         ref={trackRef}
         className="clarity-range-track"
-        onClick={(e) => handleTrackClick(e.clientX)}
+        onPointerDown={handleTrackPointerDown}
+        onPointerMove={handleTrackPointerMove}
+        onPointerUp={handleTrackPointerEnd}
+        onPointerCancel={handleTrackPointerEnd}
+        onLostPointerCapture={handleTrackPointerEnd}
       >
         <div className="clarity-range-rail" />
         <div
@@ -181,20 +241,15 @@ export function RangeSlider({
         <button
           type="button"
           role="slider"
+          data-thumb="min"
           aria-label={minAria}
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={currentMin}
           className={`clarity-range-thumb${dragging === 'min' ? ' is-active' : ''}`}
-          style={{ insetInlineStart: `${minPercent}%` }}
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => {
-            e.stopPropagation()
-            setDragging('min')
-          }}
-          onTouchStart={(e) => {
-            e.stopPropagation()
-            setDragging('min')
+          style={{
+            insetInlineStart: `${minPercent}%`,
+            zIndex: currentMin >= max - step ? 3 : undefined,
           }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
@@ -209,21 +264,13 @@ export function RangeSlider({
         <button
           type="button"
           role="slider"
+          data-thumb="max"
           aria-label={maxAria}
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={currentMax}
           className={`clarity-range-thumb${dragging === 'max' ? ' is-active' : ''}`}
           style={{ insetInlineStart: `${maxPercent}%` }}
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => {
-            e.stopPropagation()
-            setDragging('max')
-          }}
-          onTouchStart={(e) => {
-            e.stopPropagation()
-            setDragging('max')
-          }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
               e.preventDefault()

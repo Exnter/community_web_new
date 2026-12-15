@@ -70,6 +70,7 @@ const V3TalkUser = lazy(() => import('./pages/talk/TalkUser'))
 const V3Notify = lazy(() => import('./pages/talk/Notify'))
 const V3UserMsg = lazy(() => import('./pages/talk/UserMsg'))
 const V3ChartTalk = lazy(() => import('./pages/talk/ChartTalk'))
+const V3FeedbackPage = lazy(() => import('./pages/feedback/FeedbackPage'))
 
 function ClarityRoute({ Component }: { Component: ComponentType }) {
   return (
@@ -216,6 +217,7 @@ export default function App() {
       <Route path="/talk/user/notify" element={<V3Route Component={V3Notify} />} />
       <Route path="/talk/user/:host/:guest" element={<V3Route Component={V3UserMsg} />} />
       <Route path="/talk/chart" element={<V3Route Component={V3ChartTalk} />} />
+      <Route path="/feedback" element={<V3Route Component={V3FeedbackPage} />} />
 
       {/* V3 Admin */}
       <Route path="/emiri/command" element={<V3Route Component={V3Command} />} />

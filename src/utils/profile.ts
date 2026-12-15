@@ -55,6 +55,7 @@ const GROUP_TONES: Record<string, string> = {
   architect: 'architect',
   assistant: 'assistant',
   organization: 'organization',
+  organizer: 'organization',
   org: 'organization',
   sponsor: 'sponsor',
 }

@@ -225,7 +225,26 @@ export function CommentThread({
       setComments((prev) => [newItem, ...prev])
       setDraft('')
       if (msgStreamRef.current) {
-        msgStreamRef.current.scrollTo({ top: 0, behavior: 'smooth' })
+        const stream = msgStreamRef.current
+        const reducedMotion =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth'
+        const overflowY =
+          typeof window !== 'undefined' ? window.getComputedStyle(stream).overflowY : 'auto'
+        const isInternallyScrollable =
+          overflowY !== 'visible' && stream.scrollHeight > stream.clientHeight + 2
+        if (isInternallyScrollable) {
+          stream.scrollTo({ top: 0, behavior })
+        } else {
+          window.requestAnimationFrame(() => {
+            const firstRow =
+              stream.firstElementChild instanceof HTMLElement
+                ? stream.firstElementChild
+                : stream
+            firstRow.scrollIntoView({ behavior, block: 'nearest' })
+          })
+        }
       }
       toast(t('comment.submit'))
     } catch (err) {
@@ -288,7 +307,7 @@ export function CommentThread({
   return (
     <div ref={boardSheetRef} className="surface-sheet daily-board-sheet">
       {(error || deleteError) && (
-        <div style={{ padding: '16px 26px 0' }}>
+        <div className="comment-thread-error">
           {error && <div className="clarity-notice is-error">{error}</div>}
           {deleteError && <div className="clarity-notice is-error">{deleteError}</div>}
         </div>

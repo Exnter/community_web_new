@@ -35,49 +35,85 @@ export function SubtabsBar({
   const gliderRef = useRef<HTMLSpanElement>(null)
   const prevActiveRef = useRef<string | number | boolean | null>(null)
 
-  const syncGlider = useCallback((animate: boolean) => {
+  const syncScrollShadows = useCallback(() => {
+    const rowEl = rowRef.current
+    if (!rowEl) return
+    const hasLeft = rowEl.scrollLeft > 4
+    const hasRight = rowEl.scrollLeft + rowEl.clientWidth < rowEl.scrollWidth - 4
+    rowEl.classList.toggle('has-scroll-left', hasLeft)
+    rowEl.classList.toggle('has-scroll-right', hasRight)
+  }, [])
+
+  const syncGlider = useCallback((animate: boolean, ensureVisible = false) => {
     const rowEl = rowRef.current
     const gliderEl = gliderRef.current
     if (!rowEl || !gliderEl) return
     const activeEl = rowEl.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!activeEl) return
+    if (!activeEl) {
+      syncScrollShadows()
+      return
+    }
     const rowRect = rowEl.getBoundingClientRect()
     const tabRect = activeEl.getBoundingClientRect()
-    if (!tabRect.width) return
+    if (!tabRect.width) {
+      syncScrollShadows()
+      return
+    }
+    const tabLeft = tabRect.left - rowRect.left + rowEl.scrollLeft
     rowEl.classList.toggle('subtab-glider-anim', animate)
-    gliderEl.style.transform = `translateX(${(tabRect.left - rowRect.left + rowEl.scrollLeft).toFixed(2)}px)`
+    gliderEl.style.transform = `translateX(${tabLeft.toFixed(2)}px)`
     gliderEl.style.inlineSize = `${tabRect.width.toFixed(2)}px`
     rowEl.classList.add('has-subtab-glider')
     if (
-      animate &&
+      ensureVisible &&
       typeof window !== 'undefined' &&
       window.innerWidth <= 860 &&
       rowEl.scrollWidth > rowEl.clientWidth + 2
     ) {
-      activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+      const maxScroll = Math.max(0, rowEl.scrollWidth - rowEl.clientWidth)
+      const targetLeft = Math.max(
+        0,
+        Math.min(maxScroll, tabLeft - (rowEl.clientWidth - tabRect.width) / 2)
+      )
+      if (!animate) {
+        // Set scrollLeft directly to center active tab on mount without touching vertical page scroll
+        rowEl.scrollLeft = targetLeft
+      } else {
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        if (typeof rowEl.scrollTo === 'function') {
+          rowEl.scrollTo({ left: targetLeft, behavior: reduced ? 'auto' : 'smooth' })
+        } else {
+          rowEl.scrollLeft = targetLeft
+        }
+      }
     }
-  }, [])
+    syncScrollShadows()
+  }, [syncScrollShadows])
 
   useLayoutEffect(() => {
     const shouldAnimate = prevActiveRef.current !== null && prevActiveRef.current !== activeKey
     prevActiveRef.current = activeKey
-    syncGlider(shouldAnimate)
+    syncGlider(shouldAnimate, true)
   }, [activeKey, lang, layoutKey, syncGlider])
 
   useEffect(() => {
     let active = true
-    const onResize = () => syncGlider(false)
-    window.addEventListener('resize', onResize)
+    const rowEl = rowRef.current
+    const onResize = () => syncGlider(false, false)
+    const onScroll = () => syncScrollShadows()
+    window.addEventListener('resize', onResize, { passive: true })
+    rowEl?.addEventListener('scroll', onScroll, { passive: true })
     if (document.fonts?.ready) {
       document.fonts.ready.then(() => {
-        if (active) syncGlider(false)
+        if (active) syncGlider(false, false)
       })
     }
     return () => {
       active = false
       window.removeEventListener('resize', onResize)
+      rowEl?.removeEventListener('scroll', onScroll)
     }
-  }, [syncGlider])
+  }, [syncGlider, syncScrollShadows])
 
   return (
     <div className={className ? `subtabs-line ${className}` : 'subtabs-line'}>

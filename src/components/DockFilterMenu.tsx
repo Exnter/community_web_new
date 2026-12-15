@@ -39,6 +39,8 @@ type DockFilterMenuProps<T extends string | number> = {
   align?: 'start' | 'end'
   /** Render popover via document.body portal with fixed positioning (avoids overflow clipping) */
   portal?: boolean
+  /** Automatically portal the popover on compact mobile viewports (<= 860px, default true) */
+  autoPortalMobile?: boolean
   /** Optional extra class on wrapper */
   className?: string
   /** Request opening this menu */
@@ -51,6 +53,28 @@ type DockFilterMenuProps<T extends string | number> = {
 
 const HOVER_LEAVE_DELAY_MS = 135
 const HOVER_CLICK_GUARD_MS = 320
+
+const canUseDesktopHover = () =>
+  typeof window === 'undefined' ||
+  window.matchMedia?.('(hover: hover) and (pointer: fine)')?.matches !== false
+
+const swallowTouchGhostClick = (x: number, y: number) => {
+  if (typeof window === 'undefined') return
+  const onGhostClick = (ev: MouseEvent) => {
+    if (Math.hypot(ev.clientX - x, ev.clientY - y) <= 32) {
+      ev.preventDefault()
+      ev.stopPropagation()
+      ev.stopImmediatePropagation()
+    }
+    cleanup()
+  }
+  const timer = window.setTimeout(cleanup, 360)
+  function cleanup() {
+    window.clearTimeout(timer)
+    window.removeEventListener('click', onGhostClick, true)
+  }
+  window.addEventListener('click', onGhostClick, true)
+}
 
 /**
  * Hover-expanded frosted dropdown capsule for single-row sticky search docks.
@@ -72,6 +96,7 @@ export function DockFilterMenu<T extends string | number>({
   layout = 'single',
   align = 'end',
   portal = false,
+  autoPortalMobile = true,
   className,
   onOpen,
   onClose,
@@ -82,7 +107,41 @@ export function DockFilterMenu<T extends string | number>({
   const menuRef = useRef<HTMLDivElement | null>(null)
   const leaveTimerRef = useRef<number | null>(null)
   const hoverOpenedAtRef = useRef<number>(0)
+  const onCloseRef = useRef(onClose)
   const [portalStyle, setPortalStyle] = useState<CSSProperties | null>(null)
+  const [placedAbove, setPlacedAbove] = useState(false)
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 860px)').matches
+      : false,
+  )
+  const [isTouchOrCompact, setIsTouchOrCompact] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 860px), (hover: none) and (pointer: coarse)').matches
+      : false,
+  )
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mqCompact = window.matchMedia('(max-width: 860px)')
+    const mqTouch = window.matchMedia('(max-width: 860px), (hover: none) and (pointer: coarse)')
+    const syncCompact = () => setIsCompactViewport(mqCompact.matches)
+    const syncTouch = () => setIsTouchOrCompact(mqTouch.matches)
+    syncCompact()
+    syncTouch()
+    mqCompact.addEventListener('change', syncCompact)
+    mqTouch.addEventListener('change', syncTouch)
+    return () => {
+      mqCompact.removeEventListener('change', syncCompact)
+      mqTouch.removeEventListener('change', syncTouch)
+    }
+  }, [])
+
+  const effectivePortal = portal || (autoPortalMobile && isCompactViewport)
 
   const clearLeaveTimer = () => {
     if (leaveTimerRef.current !== null) {
@@ -130,10 +189,11 @@ export function DockFilterMenu<T extends string | number>({
     }
   }, [open, onClose])
 
-  // Position portaled popover relative to trigger with viewport clamping
+  // Position portaled popover relative to trigger with viewport clamping & mobile bottom-nav clearance
   useLayoutEffect(() => {
-    if (!portal || !open || typeof window === 'undefined') {
+    if (!effectivePortal || !open || typeof window === 'undefined') {
       setPortalStyle(null)
+      setPlacedAbove(false)
       return
     }
 
@@ -141,28 +201,79 @@ export function DockFilterMenu<T extends string | number>({
       const btn = triggerRef.current
       if (!btn) return
       const rect = btn.getBoundingClientRect()
-      const menuW = menuRef.current?.offsetWidth || 144
-      const vw = document.documentElement.clientWidth
-      const margin = 10
+      const vw = document.documentElement.clientWidth || window.innerWidth
+      const vh = window.innerHeight
+
+      // Auto-close portaled menu if its trigger scrolls completely out of viewport
+      if (rect.bottom < 56 || rect.top > vh) {
+        clearLeaveTimer()
+        onCloseRef.current()
+        return
+      }
+
+      const isMobile = vw <= 860
+      const marginX = isMobile ? 12 : 10
+      const topClearance = isMobile ? 68 : 16
+      const bottomClearance = isMobile ? 92 : 16
+      const gap = 8
+
+      const maxMenuW = Math.max(120, vw - marginX * 2)
+      const measuredW = menuRef.current?.offsetWidth || (layout === 'grid2' ? 248 : 144)
+      const menuW = Math.min(measuredW, maxMenuW)
       const rawLeft = align === 'start' ? rect.left : rect.right - menuW
-      const clampedLeft = Math.max(margin, Math.min(rawLeft, vw - menuW - margin))
+      const clampedLeft = Math.max(marginX, Math.min(rawLeft, vw - menuW - marginX))
+
+      const rowCount = layout === 'grid2' ? Math.ceil(options.length / 2) : options.length
+      const estimatedH = Math.min(320, rowCount * 44 + 16)
+      const measuredH = menuRef.current?.scrollHeight || menuRef.current?.offsetHeight || 0
+      const desiredH = measuredH > 0 ? Math.min(measuredH, 360) : estimatedH
+
+      const spaceBelow = Math.max(0, vh - bottomClearance - (rect.bottom + gap))
+      const spaceAbove = Math.max(0, rect.top - gap - topClearance)
+      const flipAbove = spaceBelow < desiredH && spaceAbove > spaceBelow
+
+      const maxViewportH = Math.max(96, vh - topClearance - bottomClearance)
+      const availableH = Math.max(
+        96,
+        Math.min(flipAbove ? spaceAbove : spaceBelow, maxViewportH),
+      )
+      const usedH = Math.min(desiredH, availableH)
+
+      let top: number
+      if (flipAbove) {
+        top = Math.max(topClearance, rect.top - gap - usedH)
+      } else {
+        const idealTop = rect.bottom + gap
+        const maxTop = Math.max(topClearance, vh - bottomClearance - usedH)
+        top = Math.max(topClearance, Math.min(idealTop, maxTop))
+      }
+
+      setPlacedAbove(flipAbove)
       setPortalStyle({
-        top: Math.round(rect.bottom + 8),
+        top: Math.round(top),
         left: Math.round(clampedLeft),
+        maxHeight: Math.round(availableH),
+        maxWidth: Math.round(maxMenuW),
+        overflowY: desiredH > availableH ? 'auto' : undefined,
       })
+    }
+
+    const onScroll = (e: Event) => {
+      if (menuRef.current && e.target === menuRef.current) return
+      updatePos()
     }
 
     updatePos()
     window.addEventListener('resize', updatePos, { passive: true })
-    window.addEventListener('scroll', updatePos, { passive: true, capture: true })
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
     return () => {
       window.removeEventListener('resize', updatePos)
-      window.removeEventListener('scroll', updatePos, true)
+      window.removeEventListener('scroll', onScroll, true)
     }
-  }, [portal, open, align])
+  }, [effectivePortal, open, align, layout, options.length])
 
   const handlePointerEnter = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch' || !dockVisible) return
+    if (e.pointerType === 'touch' || !dockVisible || !canUseDesktopHover()) return
     clearLeaveTimer()
     if (!open) {
       hoverOpenedAtRef.current = performance.now()
@@ -171,7 +282,7 @@ export function DockFilterMenu<T extends string | number>({
   }
 
   const handlePointerLeave = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'touch') return
+    if (e.pointerType === 'touch' || !canUseDesktopHover()) return
     clearLeaveTimer()
     if (!open) return
     leaveTimerRef.current = window.setTimeout(() => {
@@ -241,36 +352,59 @@ export function DockFilterMenu<T extends string | number>({
     }
   }
 
-  const popoverClassName = `dock-filter-popover${layout === 'grid2' ? ' is-grid2' : ''}${align === 'start' ? ' is-align-start' : ''}${portal ? ' is-portaled' : ''}`
+  const popoverClassName = `dock-filter-popover${layout === 'grid2' ? ' is-grid2' : ''}${align === 'start' ? ' is-align-start' : ''}${effectivePortal ? ' is-portaled' : ''}${placedAbove ? ' is-above' : ''}`
 
   const popoverNode = open ? (
-    <div
-      ref={menuRef}
-      className={popoverClassName}
-      style={portal ? (portalStyle ?? { visibility: 'hidden' }) : undefined}
-      role="menu"
-      aria-label={ariaLabel}
-      onPointerEnter={portal ? handlePointerEnter : undefined}
-      onPointerLeave={portal ? handlePointerLeave : undefined}
-      onKeyDown={handleMenuKeyDown}
-    >
-      {options.map((opt) => {
-        const isActive = opt.value === value
-        return (
-          <button
-            key={String(opt.value)}
-            type="button"
-            role="menuitemradio"
-            aria-checked={isActive}
-            className={`dock-filter-option${isActive ? ' is-active' : ''}${opt.fullWidth ? ' is-full' : ''}`}
-            onClick={() => handleOptionClick(opt.value)}
-          >
-            {opt.icon && <span className="dock-filter-option-icon" aria-hidden="true">{opt.icon}</span>}
-            <span className="dock-filter-option-label">{opt.label}</span>
-          </button>
-        )
-      })}
-    </div>
+    <>
+      {effectivePortal && isTouchOrCompact && (
+        <div
+          className="clarity-pop-backdrop is-portal"
+          aria-hidden="true"
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            clearLeaveTimer()
+            if (e.pointerType === 'touch') {
+              swallowTouchGhostClick(e.clientX, e.clientY)
+            }
+            onClose()
+          }}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            clearLeaveTimer()
+            onClose()
+          }}
+        />
+      )}
+      <div
+        ref={menuRef}
+        className={popoverClassName}
+        style={effectivePortal ? (portalStyle ?? { visibility: 'hidden' }) : undefined}
+        role="menu"
+        aria-label={ariaLabel}
+        onPointerEnter={effectivePortal ? handlePointerEnter : undefined}
+        onPointerLeave={effectivePortal ? handlePointerLeave : undefined}
+        onKeyDown={handleMenuKeyDown}
+      >
+        {options.map((opt) => {
+          const isActive = opt.value === value
+          return (
+            <button
+              key={String(opt.value)}
+              type="button"
+              role="menuitemradio"
+              aria-checked={isActive}
+              className={`dock-filter-option${isActive ? ' is-active' : ''}${opt.fullWidth ? ' is-full' : ''}`}
+              onClick={() => handleOptionClick(opt.value)}
+            >
+              {opt.icon && <span className="dock-filter-option-icon" aria-hidden="true">{opt.icon}</span>}
+              <span className="dock-filter-option-label">{opt.label}</span>
+            </button>
+          )
+        })}
+      </div>
+    </>
   ) : null
 
   return (
@@ -311,7 +445,7 @@ export function DockFilterMenu<T extends string | number>({
         </svg>
       </button>
 
-      {popoverNode && (portal && typeof document !== 'undefined' ? createPortal(popoverNode, document.body) : popoverNode)}
+      {popoverNode && (effectivePortal && typeof document !== 'undefined' ? createPortal(popoverNode, document.body) : popoverNode)}
     </div>
   )
 }

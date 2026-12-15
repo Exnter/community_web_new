@@ -30,6 +30,7 @@ const ROUTES = [
   '/accounts/friend', '/accounts/limit', '/accounts/invite', '/accounts/publish',
   '/accounts/activate/key', '/accounts/confirm_email/key',
   '/talk/user', '/talk/user/notify', '/talk/user/1/2', '/talk/chart?cid=100',
+  '/feedback', '/feedback?url=%2Fchart%2F147464',
   '/score/100', '/score/event', '/score/event?eid=1', '/score/event/edit',
   '/score/event/edit?eid=1', '/score/event/1', '/score/event_rank/1',
   '/store/all', '/store/my', '/store/skin', '/store/skin/entry', '/store/skin/detail/1',

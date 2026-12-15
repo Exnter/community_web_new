@@ -16,10 +16,15 @@ import {
   saveTalk,
   operateTalk,
 } from '../../network/pageAccount'
+import { BizError, fetchPlayerInfo } from '../../network/api'
 import { avatarUidUrl, avatarUrl } from '../../utils/formatters'
 import { renderTalkHtml, renderTalkSmallHtml } from '../../utils/wikiRender'
 import { sanitizeHtml } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
+import {
+  FEEDBACK_TARGET_UID,
+  parseFeedbackPayload,
+} from '../../utils/feedbackPayload'
 import AvatarImage from '../../components/AvatarImage'
 
 type TalkMessageItem = {
@@ -73,15 +78,19 @@ const INSERTS: Record<string, string> = {
   link: '[https://example.com title]',
 }
 
+// Empirical gateway ceiling on application/x-www-form-urlencoded POST /plugin/talk/save (~340 KB)
+const MAX_FORM_ENCODED_BYTES = 320_000
+
 export default function UserMsg() {
   const { lang } = useI18n()
-  const { isLoggedIn } = useAuth()
+  const { isLoggedIn, uid: myUid, userName: myName } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
   const params = useParams<{ host: string; guest: string }>()
   const hostId = /^\d+$/.test(params.host ?? '') ? Number(params.host) : 0
   const guestId = /^\d+$/.test(params.guest ?? '') ? Number(params.guest) : 0
   const validThread = hostId > 0 && guestId > 0
+  const isFeedbackThread = hostId === FEEDBACK_TARGET_UID && validThread
   const host = String(hostId)
   const guest = String(guestId)
   const key = `user_${host}_${guest}`
@@ -99,8 +108,39 @@ export default function UserMsg() {
     EMPTY,
   )
 
-  const displayTitle = data.title || ''
-  const displayMsg = data.msg || ''
+  // Backend /talk/message returns host's username as msg/title; when host === myUid (Inbox thread),
+  // resolve the peer (guestId) username so the heading shows the other player instead of oneself.
+  const peerUid = myUid && hostId === myUid && guestId > 0 && guestId !== myUid ? guestId : 0
+  const [resolvedPeerName, setResolvedPeerName] = useState('')
+
+  useEffect(() => {
+    setResolvedPeerName('')
+    if (!peerUid) return
+    const fromItems = data.items.find((it) => num(it.uid, 0) === peerUid && it.name)?.name
+    if (fromItems) {
+      setResolvedPeerName(String(fromItems))
+      return
+    }
+    let cancelled = false
+    fetchPlayerInfo({ uid: peerUid })
+      .then((res) => {
+        if (cancelled) return
+        const info = (res as { data?: { username?: string }; username?: string } | null)
+        const uname = String(info?.username ?? info?.data?.username ?? '').trim()
+        if (uname) setResolvedPeerName(uname)
+      })
+      .catch(() => {
+        // Fallback to backend msg/title
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [peerUid, data.items])
+
+  const displayTitle =
+    resolvedPeerName || (peerUid > 0 ? `UID ${peerUid}` : '') || data.title || ''
+  const displayMsg =
+    resolvedPeerName || (peerUid > 0 ? `UID ${peerUid}` : '') || data.msg || ''
 
   const [items, setItems] = useState<TalkMessageItem[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -110,6 +150,8 @@ export default function UserMsg() {
   const [replyId, setReplyId] = useState(0)
   const [editId, setEditId] = useState(0)
   const [submitting, setSubmitting] = useState(false)
+  const [fmtOpen, setFmtOpen] = useState(false)
+  const composerRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -126,7 +168,20 @@ export default function UserMsg() {
 
   const openComposer = () => {
     setComposerOpen(true)
-    window.requestAnimationFrame(() => textareaRef.current?.focus())
+    window.requestAnimationFrame(() => {
+      const ta = textareaRef.current
+      if (!ta) return
+      const mobile =
+        typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches
+      if (mobile) {
+        ta.focus({ preventScroll: true })
+        composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      } else {
+        ta.focus()
+      }
+      const len = ta.value.length
+      ta.setSelectionRange(len, len)
+    })
   }
 
   const handleNew = () => {
@@ -137,6 +192,7 @@ export default function UserMsg() {
 
   const handleCancel = () => {
     setComposerOpen(false)
+    setFmtOpen(false)
     setReplyId(0)
     setEditId(0)
   }
@@ -159,10 +215,28 @@ export default function UserMsg() {
   const handleSave = async () => {
     const content = text.trim()
     if (!isLoggedIn || !validThread || !content || submitting) return
+    if (encodeURIComponent(content).length > MAX_FORM_ENCODED_BYTES) {
+      toast(
+        lang.startsWith('zh')
+          ? '单条消息内容过长，请分段发送'
+          : lang === 'ja'
+            ? 'メッセージが長すぎます。短くして送信してください'
+            : 'Message is too long — please split it into shorter messages',
+        'error',
+      )
+      return
+    }
+    const effectiveRepUser =
+      data.reply ||
+      (isFeedbackThread && myUid
+        ? myUid === FEEDBACK_TARGET_UID
+          ? guestId
+          : FEEDBACK_TARGET_UID
+        : 0)
     const payload: Record<string, string | number> = { key, content, hasOwner: 1 }
     if (replyId) payload.rep_id = replyId
     if (editId) payload.tid = editId
-    if (data.reply) payload.rep_user = data.reply
+    if (!editId && effectiveRepUser) payload.rep_user = effectiveRepUser
 
     setSubmitting(true)
     try {
@@ -170,28 +244,45 @@ export default function UserMsg() {
       const d = unwrap(res)
       const nextItem: TalkMessageItem = {
         tid: num(d.tid ?? d.id, Date.now()),
-        uid: d.uid as number | string | undefined,
-        name: String(d.name ?? d.username ?? ''),
+        uid: (d.uid as number | string | undefined) ?? myUid ?? undefined,
+        name: String(d.name ?? d.username ?? myName ?? ''),
+        avatar: typeof d.avatar === 'string' ? d.avatar : undefined,
         time: (d.time as number | string | undefined) ?? Math.floor(Date.now() / 1000),
         content: String(d.content ?? content),
+        renderer: typeof d.renderer === 'string' ? d.renderer : 'wiki',
+        num: d.num as number | string | undefined,
         isOwn: true,
         canEdit: true,
         canDel: true,
         type: 0,
       }
       if (editId) {
-        setItems((prev) => prev.map((it) => (it.tid === editId ? { ...nextItem, tid: editId } : it)))
+        setItems((prev) =>
+          prev.map((it) =>
+            it.tid === editId
+              ? {
+                  ...it,
+                  ...nextItem,
+                  tid: editId,
+                  avatar: nextItem.avatar ?? it.avatar,
+                  num: nextItem.num ?? it.num,
+                }
+              : it,
+          ),
+        )
         toast(vt(lang, 'talk.thread.saved'), 'success')
       } else {
-        setItems((prev) => [nextItem, ...prev])
+        setItems((prev) => [nextItem, ...prev.filter((it) => it.tid !== nextItem.tid)])
         toast(vt(lang, 'talk.thread.sent'), 'success')
       }
       setText('')
       setReplyId(0)
       setEditId(0)
       setComposerOpen(false)
-    } catch {
-      toast(vt(lang, 'talk.thread.sendFailed'), 'error')
+      setFmtOpen(false)
+    } catch (err) {
+      const detail = err instanceof BizError && err.message ? ` (${err.message})` : ''
+      toast(`${vt(lang, 'talk.thread.sendFailed')}${detail}`, 'error')
     } finally {
       setSubmitting(false)
     }
@@ -233,8 +324,9 @@ export default function UserMsg() {
       await operateTalk({ tid, type: 'del' })
       setItems((prev) => prev.filter((it) => it.tid !== tid))
       toast(vt(lang, 'talk.thread.deleted'), 'success')
-    } catch {
-      toast(vt(lang, 'talk.thread.deleteFailed'), 'error')
+    } catch (err) {
+      const detail = err instanceof BizError && err.message ? ` (${err.message})` : ''
+      toast(`${vt(lang, 'talk.thread.deleteFailed')}${detail}`, 'error')
     }
   }
 
@@ -272,8 +364,8 @@ export default function UserMsg() {
         </div>
 
         <div className="page-head-row">
-          <div>
-            <h1>{titleText}</h1>
+          <div style={{ minInlineSize: 0 }}>
+            <h1 style={{ overflowWrap: 'anywhere' }}>{titleText}</h1>
           </div>
           {isLoggedIn && validThread && (
             <button type="button" className="btn-ink btn-sm" onClick={handleNew}>
@@ -285,7 +377,7 @@ export default function UserMsg() {
 
       <section className="section-block">
         {composerOpen && (
-          <div className="v3-composer-sheet">
+          <div ref={composerRef} className="v3-composer-sheet usermsg-composer-dock">
             <div className="v3-composer-head">
               <strong style={{ fontSize: 14, color: 'var(--ink-900)' }}>
                 {editId
@@ -294,7 +386,24 @@ export default function UserMsg() {
                     ? vt(lang, 'talk.thread.replyingTo', { id: replyId })
                     : vt(lang, 'talk.thread.write')}
               </strong>
-              <div className="v3-composer-tools">
+              <button
+                type="button"
+                className={`usermsg-fmt-toggle${fmtOpen ? ' is-open' : ''}`}
+                aria-expanded={fmtOpen}
+                aria-controls="usermsg-composer-tools"
+                aria-label={lang.startsWith('zh') ? '格式工具' : lang === 'ja' ? '書式ツール' : 'Formatting tools'}
+                title={lang.startsWith('zh') ? '格式工具' : lang === 'ja' ? '書式ツール' : 'Formatting tools'}
+                onClick={() => setFmtOpen((prev) => !prev)}
+              >
+                <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '-0.02em' }} aria-hidden="true">
+                  Aa
+                </span>
+              </button>
+              <div
+                id="usermsg-composer-tools"
+                className={`v3-composer-tools usermsg-fmt-bar${fmtOpen ? ' is-open' : ''}`}
+                style={{ maxInlineSize: '100%' }}
+              >
                 {(
                   [
                     ['bold', 'talk.tool.bold'],
@@ -396,10 +505,112 @@ export default function UserMsg() {
                 )
               }
 
+              const feedback = parseFeedbackPayload(String(item.content ?? ''))
+              if (feedback) {
+                return (
+                  <article key={item.tid} className="v3-msg-card is-feedback">
+                    <Link href={userHref} style={{ flex: 'none' }}>
+                      <AvatarImage
+                        src={item.avatar ? avatarUrl(item.avatar, uidVal || item.name, 64) : uidVal > 0 ? avatarUidUrl(uidVal) : undefined}
+                        seed={uidVal || item.name}
+                        alt={item.name ?? ''}
+                        width={40}
+                        height={40}
+                        className="avatar-img"
+                      />
+                    </Link>
+                    <div className="v3-msg-body">
+                      <div className="v3-msg-meta">
+                        <Link href={userHref} className="v3-msg-author">
+                          {item.name || `UID ${uidVal}`}
+                        </Link>
+                        {num(item.num, 0) > 0 && <span className="pill-tag num">#{num(item.num, 0)}</span>}
+                        <span className="num">{timeText}</span>
+                        <div className="v3-msg-actions">
+                          {isLoggedIn && !item.isOwn && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => handleReply(item.tid)}
+                            >
+                              {vt(lang, 'talk.thread.reply')}
+                            </button>
+                          )}
+                          {isLoggedIn && item.canEdit && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => void handleEdit(item.tid)}
+                            >
+                              {vt(lang, 'talk.thread.edit')}
+                            </button>
+                          )}
+                          {isLoggedIn && item.canDel && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => void handleDelete(item.tid)}
+                            >
+                              {vt(lang, 'talk.thread.delete')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="v3-fb-card">
+                        <div className="v3-fb-card-head">
+                          <span className="v3-fb-pill">{vt(lang, 'talk.feedback.badge')}</span>
+                          <div className="v3-fb-target-row">
+                            <span className="v3-fb-label">{vt(lang, 'talk.feedback.targetPage')}</span>
+                            <Link
+                              href={feedback.url}
+                              className="v3-fb-target-link mono"
+                              title={vt(lang, 'talk.feedback.openTarget')}
+                            >
+                              <span>{feedback.url}</span>
+                              <span aria-hidden="true">↗</span>
+                            </Link>
+                          </div>
+                        </div>
+
+                        <div className="v3-fb-modules-row">
+                          <span className="v3-fb-label">{vt(lang, 'talk.feedback.modulesLabel')}</span>
+                          {feedback.modules.length > 0 ? (
+                            <div className="v3-fb-module-list">
+                              {feedback.modules.map((tag, idx) => (
+                                <span key={`${tag}-${idx}`} className="v3-fb-mod-pill">
+                                  #{tag}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="v3-fb-empty-mod">{vt(lang, 'talk.feedback.noModules')}</span>
+                          )}
+                        </div>
+
+                        <div className="v3-fb-desc">{feedback.description}</div>
+
+                        {isLoggedIn && !item.isOwn && (
+                          <div className="v3-fb-card-foot">
+                            <button
+                              type="button"
+                              className="v3-fb-reply-btn"
+                              onClick={() => handleReply(item.tid)}
+                            >
+                              {vt(lang, 'talk.feedback.replyAction')}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                )
+              }
+
               const bodyHtml = sanitizeHtml(renderTalkHtml(String(item.content ?? ''), item.renderer))
               return (
                 <article key={item.tid} className="v3-msg-card">
-                  <Link href={userHref}>
+                  <Link href={userHref} style={{ flex: 'none' }}>
                     <AvatarImage
                       src={item.avatar ? avatarUrl(item.avatar, uidVal || item.name, 64) : uidVal > 0 ? avatarUidUrl(uidVal) : undefined}
                       seed={uidVal || item.name}
@@ -414,7 +625,7 @@ export default function UserMsg() {
                       <Link href={userHref} className="v3-msg-author">
                         {item.name || `UID ${uidVal}`}
                       </Link>
-                      {item.num && <span className="pill-tag num">#{item.num}</span>}
+                      {num(item.num, 0) > 0 && <span className="pill-tag num">#{num(item.num, 0)}</span>}
                       <span className="num">{timeText}</span>
                       <div className="v3-msg-actions">
                         {isLoggedIn && !item.isOwn && (

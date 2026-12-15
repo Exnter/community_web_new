@@ -41,8 +41,44 @@ const parseInitial = (search: string): { rankType: RankType; mode: number } => {
   }
 }
 
+const useHorizontalScrollCue = (depsKey: string) => {
+  const ref = useRef<HTMLDivElement>(null)
+  const [cue, setCue] = useState({ left: false, right: false })
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const left = el.scrollLeft > 4
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+      setCue((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+    }
+    update()
+    const raf = window.requestAnimationFrame(update)
+    el.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    ro?.observe(el)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      el.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      ro?.disconnect()
+    }
+  }, [depsKey])
+
+  const cueClass = [
+    cue.left ? 'has-scroll-left' : '',
+    cue.right ? 'has-scroll-right' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return { ref, cueClass }
+}
+
 export function PlayerRankPage() {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const { location, isRestoringBack } = useRouter()
   const { uid: sessionUid } = useAuth()
 
@@ -253,6 +289,17 @@ export function PlayerRankPage() {
     phase: dockPhase,
   } = useStickyDock()
 
+  const staticModesCue = useHorizontalScrollCue(lang)
+  const stuckModesCue = useHorizontalScrollCue(`${lang}-${isDockVisible ? 1 : 0}`)
+  const shortPlaysLabel =
+    lang === 'zh-hant'
+      ? '遊玩'
+      : lang.startsWith('zh')
+        ? '游玩'
+        : lang === 'ja'
+          ? 'プレイ'
+          : 'Plays'
+
   const scrollToListTop = () => {
     if (typeof window === 'undefined' || window.scrollY <= 120) return
     window.scrollTo({ top: 0, behavior: window.scrollY > 1800 ? 'auto' : 'smooth' })
@@ -298,7 +345,10 @@ export function PlayerRankPage() {
             </button>
           </SubtabsBar>
 
-          <div className="rank-dock-modes">
+          <div
+            ref={staticModesCue.ref}
+            className={`rank-dock-modes${staticModesCue.cueClass ? ` ${staticModesCue.cueClass}` : ''}`}
+          >
             {MODE_OPTIONS.map((m) => (
               <button
                 key={m.value}
@@ -358,7 +408,10 @@ export function PlayerRankPage() {
 
               <span className="rank-dock-sep" aria-hidden="true" />
 
-              <div className="rank-dock-modes">
+              <div
+                ref={stuckModesCue.ref}
+                className={`rank-dock-modes${stuckModesCue.cueClass ? ` ${stuckModesCue.cueClass}` : ''}`}
+              >
                 {MODE_OPTIONS.map((m) => (
                   <button
                     key={m.value}
@@ -500,6 +553,7 @@ export function PlayerRankPage() {
                         className="rank-cell-col is-num"
                         data-col="plays"
                         data-label={t('player.stat.playcount')}
+                        data-short-label={shortPlaysLabel}
                         role="cell"
                       >
                         {typeof row.playcount === 'number' && Number.isFinite(row.playcount)

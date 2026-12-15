@@ -11,7 +11,6 @@ import {
   saveRunningNews,
   type RunningConfigGroup,
 } from '../../network/api'
-import { isAdmin } from '../../utils/auth'
 import { vt } from '../../utils/v3Text'
 import { useSingleSheetSelection } from '../../hooks/useSingleSheetSelection'
 
@@ -67,19 +66,14 @@ const fetchAll = async (): Promise<Access> => {
 
 export default function Running() {
   const { lang, t } = useI18n()
-  const { isLoggedIn, groups: authGroups } = useAuth()
+  const { isLoggedIn, uid } = useAuth()
   const { toast } = useToast()
-  const hasAdminRole = isLoggedIn && isAdmin(authGroups)
   const { data, loading } = useLoad<Access>(
     async () => {
-      if (!hasAdminRole) return FALLBACK
-      try {
-        return await fetchAll()
-      } catch {
-        return FALLBACK
-      }
+      if (!isLoggedIn) return FALLBACK
+      return await fetchAll()
     },
-    [hasAdminRole],
+    [isLoggedIn, uid],
     FALLBACK,
   )
 
@@ -94,10 +88,10 @@ export default function Running() {
   const inFlight = useRef(false)
 
   useEffect(() => {
-    if (hasAdminRole) {
+    if (data.allowed) {
       document.title = `${vt(lang, 'admin.running.title')} · Malody V`
     }
-  }, [lang, hasAdminRole])
+  }, [lang, data.allowed])
 
   useEffect(() => {
     setGroups(data.groups)
@@ -218,7 +212,7 @@ export default function Running() {
     )
   }
 
-  if (!hasAdminRole) return <Error404 />
+  if (!isLoggedIn) return <Error404 />
 
   if (loading) {
     return (

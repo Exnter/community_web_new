@@ -9,7 +9,7 @@ import { useI18n } from '../../i18n'
 import { useAuth } from '../../context/AuthContext'
 import { useDialog } from '../../context/DialogContext'
 import { useToast } from '../../context/ToastContext'
-import { isAdmin } from '../../utils/auth'
+import { isOrgMember } from '../../utils/auth'
 import { ct } from '../../utils/clarityText'
 
 type GrantType = 'label' | 'ring'
@@ -25,7 +25,7 @@ export function EmiriaPage() {
   const { confirm } = useDialog()
   const { toast } = useToast()
 
-  const canManage = useMemo(() => isLoggedIn && isAdmin(groups), [isLoggedIn, groups])
+  const canManage = useMemo(() => isLoggedIn && isOrgMember(groups), [isLoggedIn, groups])
   const [serverDenied, setServerDenied] = useState(false)
   const [grantType, setGrantType] = useState<GrantType>('label')
   const [uids, setUids] = useState('')

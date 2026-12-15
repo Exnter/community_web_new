@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   fetchSongCharts,
   fetchSongInfo,
@@ -12,13 +12,20 @@ import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { isEditor, isPublisher } from '../../utils/auth'
-import { avatarUidUrl, avatarUrl, chartTypeBadge, coverUrl, modeLabel } from '../../utils/formatters'
+import { avatarUidUrl, avatarUrl, chartTypeBadge, coverUrl } from '../../utils/formatters'
+import {
+  collectChartModeCategories,
+  compareChartsByModeCategory,
+  formatChartModeLabel,
+  getChartModeCategory,
+} from '../../utils/chartMode'
 import { parsePositiveIntId } from '../../utils/security'
 import { handleInteractiveRowClick } from '../../utils/rowClick'
 import { ct } from '../../utils/clarityText'
 import AvatarImage from '../../components/AvatarImage'
 import WikiViewer from '../../components/WikiViewer'
 import ModeIcon from '../../components/ModeIcon'
+import DockFilterMenu, { type DockFilterOption } from '../../components/DockFilterMenu'
 import SongChartHoverCard from '../../components/SongChartHoverCard'
 import { BeatmapSkeletonGrid, TableSkeletonRows } from '../../components/Skeletons'
 
@@ -52,13 +59,8 @@ const readViewPref = (): 'grid' | 'list' => {
 export function SongPage() {
   const { lang, t } = useI18n()
   const { location, navigate } = useRouter()
-  const { isLoggedIn, groups } = useAuth()
+  const { isLoggedIn, uid: sessionUid, groups } = useAuth()
   const { toast } = useToast()
-  const canEditSong = useMemo(
-    () => isLoggedIn && (isEditor(groups) || isPublisher(groups)),
-    [isLoggedIn, groups],
-  )
-
   const songId = useMemo(
     () => parseSongId(location.pathname, location.search),
     [location.pathname, location.search]
@@ -72,9 +74,21 @@ export function SongPage() {
   const [chartsError, setChartsError] = useState('')
   const [loadingCharts, setLoadingCharts] = useState(false)
 
+  const canEditSong = useMemo(
+    () =>
+      isLoggedIn &&
+      (isEditor(groups) ||
+        isPublisher(groups) ||
+        Boolean(sessionUid && charts.some((c) => c.uid === sessionUid))),
+    [isLoggedIn, groups, sessionUid, charts],
+  )
+
   const [chartView, setChartView] = useState<'grid' | 'list'>(readViewPref)
   const [modeFilter, setModeFilter] = useState<string>('all')
+  const [mobileModeMenuOpen, setMobileModeMenuOpen] = useState(false)
   const [openHoverCid, setOpenHoverCid] = useState<number | null>(null)
+  const modeFilterRef = useRef<HTMLDivElement>(null)
+  const [modeScrollCue, setModeScrollCue] = useState({ left: false, right: false })
 
   const handleRequestOpenHover = useCallback((cid: number) => {
     setOpenHoverCid(cid)
@@ -86,6 +100,7 @@ export function SongPage() {
 
   useEffect(() => {
     setOpenHoverCid(null)
+    setMobileModeMenuOpen(false)
   }, [songId, modeFilter, chartView])
 
   useEffect(() => {
@@ -154,29 +169,86 @@ export function SongPage() {
     }
   }, [songId, t])
 
-  const availableModes = useMemo(() => {
-    const set = new Set<number>()
-    charts.forEach((c) => {
-      if (c.mode !== undefined && c.mode !== null) set.add(c.mode)
-    })
-    return Array.from(set).sort((a, b) => a - b)
-  }, [charts])
+  const availableModeCategories = useMemo(
+    () => collectChartModeCategories(charts),
+    [charts],
+  )
+
+  const activeModeCategory = useMemo(
+    () => availableModeCategories.find((cat) => cat.key === modeFilter),
+    [availableModeCategories, modeFilter],
+  )
+
+  const modeMenuOptions = useMemo<Array<DockFilterOption<string>>>(
+    () => [
+      { value: 'all', label: t('charts.mode.all'), fullWidth: availableModeCategories.length >= 4 },
+      ...availableModeCategories.map((cat) => ({
+        value: cat.key,
+        label: cat.label,
+        icon: <ModeIcon mode={cat.mode} size={14} />,
+      })),
+    ],
+    [availableModeCategories, t],
+  )
+
+  const activeModeLabel = useMemo(
+    () => (activeModeCategory ? activeModeCategory.label : t('charts.mode.all')),
+    [activeModeCategory, t],
+  )
+
+  const openMobileModeMenu = useCallback(() => setMobileModeMenuOpen(true), [])
+  const closeMobileModeMenu = useCallback(() => setMobileModeMenuOpen(false), [])
 
   useEffect(() => {
-    if (modeFilter !== 'all' && !availableModes.includes(Number(modeFilter))) {
+    if (modeFilter !== 'all' && !availableModeCategories.some((cat) => cat.key === modeFilter)) {
       setModeFilter('all')
     }
-  }, [availableModes, modeFilter])
+  }, [availableModeCategories, modeFilter])
+
+  useEffect(() => {
+    const el = modeFilterRef.current
+    if (!el) {
+      setModeScrollCue((prev) =>
+        prev.left || prev.right ? { left: false, right: false } : prev,
+      )
+      return
+    }
+    const sync = () => {
+      const maxScroll = el.scrollWidth - el.clientWidth
+      const nextLeft = el.scrollLeft > 4
+      const nextRight = maxScroll - el.scrollLeft > 4
+      setModeScrollCue((prev) =>
+        prev.left === nextLeft && prev.right === nextRight
+          ? prev
+          : { left: nextLeft, right: nextRight },
+      )
+    }
+    sync()
+    el.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('resize', sync, { passive: true })
+    let ro: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(sync)
+      ro.observe(el)
+    }
+    return () => {
+      el.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
+      ro?.disconnect()
+    }
+  }, [availableModeCategories, lang])
 
   const filteredCharts = useMemo(() => {
-    if (modeFilter === 'all') return charts
-    const target = Number(modeFilter)
-    return charts.filter((c) => c.mode === target)
+    const subset =
+      modeFilter === 'all'
+        ? charts
+        : charts.filter((c) => getChartModeCategory(c).key === modeFilter)
+    return [...subset].sort(compareChartsByModeCategory)
   }, [charts, modeFilter])
 
   usePageAmbient({
     imageUrl: info?.cover ? coverUrl(info.cover) : undefined,
-    mode: modeFilter === 'all' ? availableModes[0] : Number(modeFilter),
+    mode: activeModeCategory ? activeModeCategory.mode : availableModeCategories[0]?.mode,
   })
 
   const handleCopyId = async () => {
@@ -206,13 +278,13 @@ export function SongPage() {
       <section className="page-head" style={{ gap: 14 }}>
         <div className="detail-crumb-row">
           <BackLink fallback="/all_chart" fallbackLabel={t('nav.charts')} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {songId && canEditSong && (
+          {songId && canEditSong && (
+            <div className="detail-crumb-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Link href={`/song/${songId}/edit`} className="btn-white btn-sm">
                 {t('song.edit.open')}
               </Link>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {infoError ? (
@@ -279,10 +351,35 @@ export function SongPage() {
             {t('song.charts.title')} ({filteredCharts.length})
           </h2>
 
-          <div className="song-charts-toolbar">
-            {availableModes.length > 1 && (
+          <div className={`song-charts-toolbar${availableModeCategories.length > 1 ? ' has-mode-filters' : ''}`}>
+            {availableModeCategories.length > 1 && (
               <>
-                <div className="song-mode-filter-group">
+                <div className="mobile-folded-filters">
+                  <DockFilterMenu<string>
+                    value={modeFilter}
+                    options={modeMenuOptions}
+                    ariaLabel={t('charts.filter.mode')}
+                    triggerIcon={
+                      activeModeCategory ? (
+                        <ModeIcon mode={activeModeCategory.mode} size={14} />
+                      ) : undefined
+                    }
+                    triggerLabel={activeModeLabel}
+                    open={mobileModeMenuOpen}
+                    dockVisible
+                    layout={availableModeCategories.length >= 4 ? 'grid2' : 'single'}
+                    align="start"
+                    portal
+                    className={`is-inline${modeFilter !== 'all' ? ' is-filtered' : ''}`}
+                    onOpen={openMobileModeMenu}
+                    onClose={closeMobileModeMenu}
+                    onSelect={(val) => setModeFilter(val)}
+                  />
+                </div>
+                <div
+                  ref={modeFilterRef}
+                  className={`song-mode-filter-group desktop-expanded-filters${modeScrollCue.left ? ' has-scroll-left' : ''}${modeScrollCue.right ? ' has-scroll-right' : ''}`}
+                >
                   <button
                     type="button"
                     className="chip"
@@ -291,20 +388,20 @@ export function SongPage() {
                   >
                     {t('charts.mode.all')}
                   </button>
-                  {availableModes.map((m) => (
+                  {availableModeCategories.map((cat) => (
                     <button
-                      key={m}
+                      key={cat.key}
                       type="button"
                       className="chip"
-                      aria-pressed={modeFilter === String(m)}
-                      onClick={() => setModeFilter(String(m))}
+                      aria-pressed={modeFilter === cat.key}
+                      onClick={() => setModeFilter(cat.key)}
                     >
-                      <ModeIcon mode={m} size={14} />
-                      {modeLabel(m)}
+                      <ModeIcon mode={cat.mode} size={14} />
+                      {cat.label}
                     </button>
                   ))}
                 </div>
-                <span className="adv-filter-sep" aria-hidden="true" />
+                <span className="adv-filter-sep desktop-expanded-filters" aria-hidden="true" />
               </>
             )}
 
@@ -354,23 +451,23 @@ export function SongPage() {
             </div>
           )
         ) : (
-          <div className="table-scroll">
-            <table className="clarity-spaced-table" style={{ minInlineSize: 740 }}>
+          <div className="table-scroll song-charts-list-wrap">
+            <table className="clarity-spaced-table song-charts-list-table">
               <thead>
                 <tr>
-                  <th style={{ inlineSize: 96 }}>{t('song.charts.table.mode')}</th>
-                  <th>{t('song.charts.table.title')}</th>
-                  <th style={{ inlineSize: 100 }}>{t('song.charts.table.type')}</th>
-                  <th className="is-num" style={{ inlineSize: 84 }}>{t('song.charts.table.hot')}</th>
-                  <th style={{ inlineSize: 204 }}>{t('song.charts.table.creator')}</th>
-                  <th className="is-num" style={{ inlineSize: 120 }}>{t('song.charts.table.updated')}</th>
+                  <th data-col="mode" style={{ inlineSize: 108 }}>{t('song.charts.table.mode')}</th>
+                  <th data-col="version">{t('song.charts.table.title')}</th>
+                  <th data-col="status" style={{ inlineSize: 100 }}>{t('song.charts.table.type')}</th>
+                  <th data-col="hot" className="is-num" style={{ inlineSize: 84 }}>{t('song.charts.table.hot')}</th>
+                  <th data-col="creator" style={{ inlineSize: 204 }}>{t('song.charts.table.creator')}</th>
+                  <th data-col="updated" className="is-num" style={{ inlineSize: 120 }}>{t('song.charts.table.updated')}</th>
                 </tr>
               </thead>
               <tbody>
                 {loadingCharts ? (
                   <TableSkeletonRows rows={4} cols={6} />
                 ) : filteredCharts.length === 0 ? (
-                  <tr>
+                  <tr className="song-charts-empty-row">
                     <td colSpan={6} style={{ textAlign: 'center', padding: 24, borderRadius: 16 }}>
                       {t('song.charts.empty')}
                     </td>
@@ -393,13 +490,13 @@ export function SongPage() {
                         className="is-clickable-row"
                         onClick={(ev) => handleInteractiveRowClick(ev, `/chart/${c.cid}`, navigate)}
                       >
-                        <td>
+                        <td data-col="mode">
                           <span className="pill-tag">
                             <ModeIcon mode={c.mode} size={12} />
-                            {modeLabel(c.mode)}
+                            {formatChartModeLabel(c)}
                           </span>
                         </td>
-                        <td>
+                        <td data-col="version">
                           <div className="song-table-ver-cell">
                             <Link
                               href={`/chart/${c.cid}`}
@@ -413,13 +510,13 @@ export function SongPage() {
                             )}
                           </div>
                         </td>
-                        <td>
+                        <td data-col="status">
                           <span className={badge?.className ?? 'pill-tag'}>
                             {badge ? badge.label : t('song.charts.type.unknown', { value: c.type ?? '-' })}
                           </span>
                         </td>
-                        <td className="is-num num">{c.hot ?? '—'}</td>
-                        <td>
+                        <td data-col="hot" className="is-num num">{c.hot ?? '—'}</td>
+                        <td data-col="creator">
                           <div className="table-player-cell">
                             <AvatarImage
                               src={creatorAvatar}
@@ -439,7 +536,7 @@ export function SongPage() {
                             )}
                           </div>
                         </td>
-                        <td className="is-num table-time-cell num">{formatDate(c.time)}</td>
+                        <td data-col="updated" className="is-num table-time-cell num">{formatDate(c.time)}</td>
                       </tr>
                     )
                   })

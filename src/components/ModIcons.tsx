@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
 import { ct } from '../utils/clarityText'
@@ -505,6 +505,7 @@ export type ModIconsProps = {
 
 type HoverPopoverState = {
   key: ModKey
+  anchorX: number
   x: number
   y: number
   placement: 'below' | 'above'
@@ -523,6 +524,10 @@ export function ModIcons({
   const keys = decodeModKeys(value)
   const enablePopover = variant !== 'tooltip'
   const [hoverTip, setHoverTip] = useState<HoverPopoverState | null>(null)
+  const rootRef = useRef<HTMLSpanElement>(null)
+  const tipRef = useRef<HTMLDivElement>(null)
+  const lastPointerTypeRef = useRef<string>('')
+  const lastTouchDownAtRef = useRef<number>(0)
 
   const closeTip = useCallback(() => {
     setHoverTip(null)
@@ -532,33 +537,84 @@ export function ModIcons({
     (key: ModKey, el: HTMLElement) => {
       if (!enablePopover || typeof window === 'undefined') return
       const rect = el.getBoundingClientRect()
-      const estHalfWidth = window.innerWidth <= 640 ? 128 : 98
+      const anchorX = rect.left + rect.width / 2
+      const viewportW = document.documentElement.clientWidth || window.innerWidth
+      const estHalfWidth = viewportW <= 640 ? 128 : 98
       const x = Math.min(
-        Math.max(rect.left + rect.width / 2, estHalfWidth + 12),
-        window.innerWidth - estHalfWidth - 12
+        Math.max(anchorX, estHalfWidth + 12),
+        Math.max(estHalfWidth + 12, viewportW - estHalfWidth - 12)
       )
       const flipAbove = rect.bottom + 54 > window.innerHeight && rect.top > 56
       const y = flipAbove ? rect.top - 8 : rect.bottom + 8
-      setHoverTip({ key, x, y, placement: flipAbove ? 'above' : 'below' })
+      setHoverTip({ key, anchorX, x, y, placement: flipAbove ? 'above' : 'below' })
     },
     [enablePopover]
   )
 
+  useLayoutEffect(() => {
+    if (!hoverTip || !tipRef.current || typeof window === 'undefined') return
+    const tipWidth = tipRef.current.offsetWidth
+    if (!tipWidth) return
+    const viewportW = document.documentElement.clientWidth || window.innerWidth
+    const margin = 12
+    const halfW = tipWidth / 2
+    const minLeft = margin
+    const maxLeft = Math.max(minLeft, viewportW - tipWidth - margin)
+    const clampedLeft = Math.min(Math.max(hoverTip.anchorX - halfW, minLeft), maxLeft)
+    const clampedCenterX = clampedLeft + halfW
+    if (Math.abs(clampedCenterX - hoverTip.x) > 0.5) {
+      setHoverTip((prev) =>
+        prev && prev.key === hoverTip.key
+          ? { ...prev, x: clampedCenterX }
+          : prev
+      )
+    }
+  }, [hoverTip])
+
   useEffect(() => {
     if (!hoverTip) return
+    const scrollStartY = window.scrollY
+    const scrollStartX = window.scrollX
+    const targetOrigins = new WeakMap<EventTarget, { x: number; y: number }>()
+    const onScroll = (e: Event) => {
+      if (
+        Math.abs(window.scrollY - scrollStartY) >= 10 ||
+        Math.abs(window.scrollX - scrollStartX) >= 10
+      ) {
+        setHoverTip(null)
+        return
+      }
+      const target = e.target
+      if (target instanceof HTMLElement) {
+        const origin = targetOrigins.get(target)
+        if (!origin) {
+          targetOrigins.set(target, { x: target.scrollLeft, y: target.scrollTop })
+        } else if (
+          Math.abs(target.scrollTop - origin.y) >= 10 ||
+          Math.abs(target.scrollLeft - origin.x) >= 10
+        ) {
+          setHoverTip(null)
+        }
+      }
+    }
     const dismiss = () => setHoverTip(null)
     const onPointerDown = (e: globalThis.PointerEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target?.closest('.mod-icon-item')) return
+      const target = e.target as Node | null
+      if (target && rootRef.current?.contains(target)) return
       setHoverTip(null)
     }
-    window.addEventListener('scroll', dismiss, true)
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setHoverTip(null)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
     window.addEventListener('resize', dismiss)
     document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', dismiss)
       document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
     }
   }, [hoverTip])
 
@@ -597,7 +653,7 @@ export function ModIcons({
 
   return (
     <>
-      <span className={rootClass}>
+      <span ref={rootRef} className={rootClass}>
         {keys.map((key) => {
           const label = modLabelFor(key, t)
           const score = modScoreInfo(key)
@@ -608,16 +664,59 @@ export function ModIcons({
               className="mod-icon-item"
               aria-label={`${label} (${ct(lang, 'mod.tooltip.scoreRate')} ${rateText})`}
               data-mod={key}
+              data-stop-row-click={enablePopover ? 'true' : undefined}
               tabIndex={enablePopover ? 0 : undefined}
-              onMouseEnter={enablePopover ? (e) => openTip(key, e.currentTarget) : undefined}
-              onMouseLeave={enablePopover ? closeTip : undefined}
-              onFocus={enablePopover ? (e) => openTip(key, e.currentTarget) : undefined}
-              onBlur={enablePopover ? closeTip : undefined}
+              onPointerDown={
+                enablePopover
+                  ? (e) => {
+                      lastPointerTypeRef.current = e.pointerType
+                      if (e.pointerType === 'touch') {
+                        lastTouchDownAtRef.current = performance.now()
+                      }
+                    }
+                  : undefined
+              }
+              onPointerEnter={
+                enablePopover
+                  ? (e) => {
+                      if (e.pointerType === 'touch') return
+                      openTip(key, e.currentTarget)
+                    }
+                  : undefined
+              }
+              onPointerLeave={
+                enablePopover
+                  ? (e) => {
+                      if (e.pointerType === 'touch') return
+                      closeTip()
+                    }
+                  : undefined
+              }
+              onFocus={
+                enablePopover
+                  ? (e) => {
+                      const isRecentTouch =
+                        lastPointerTypeRef.current === 'touch' &&
+                        performance.now() - lastTouchDownAtRef.current < 800
+                      if (isRecentTouch) return
+                      openTip(key, e.currentTarget)
+                    }
+                  : undefined
+              }
+              onBlur={
+                enablePopover
+                  ? () => {
+                      lastPointerTypeRef.current = ''
+                      closeTip()
+                    }
+                  : undefined
+              }
               onClick={
                 enablePopover
                   ? (e) => {
                       e.preventDefault()
                       e.stopPropagation()
+                      lastPointerTypeRef.current = ''
                       if (hoverTip?.key === key) {
                         closeTip()
                       } else {
@@ -639,6 +738,7 @@ export function ModIcons({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={tipRef}
             role="tooltip"
             className={`mod-tooltip${hoverTip.placement === 'above' ? ' is-above' : ''}`}
             style={{

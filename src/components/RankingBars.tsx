@@ -382,6 +382,7 @@ export function RankingBars({
                       <button
                         type="button"
                         className={`event-rank-toggle${isExpanded ? ' is-open' : ''}`}
+                        data-stop-row-click="true"
                         aria-expanded={isExpanded}
                         aria-controls={drawerId}
                         aria-label={isExpanded ? collapseLabel : expandLabel}

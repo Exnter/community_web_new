@@ -454,7 +454,7 @@ export function HistoryPage() {
 
                   {group.scores.length > 0 && (
                     <div className="table-scroll">
-                      <table className="clarity-spaced-table" style={{ minInlineSize: 560 }}>
+                      <table className="clarity-spaced-table history-match-table">
                         <thead>
                           <tr>
                             <th>{ct(lang, 'history.table.player')}</th>
@@ -491,16 +491,31 @@ export function HistoryPage() {
 
                             return (
                               <tr key={`${sc.ts}-${scIdx}`}>
-                                <td style={{ background: 'var(--canvas)' }}>
+                                <td data-col="player" style={{ background: 'var(--canvas)' }}>
                                   {f.uid ? renderUserChip(f.uid, displayName) : (displayName || '—')}
                                 </td>
-                                <td className="is-num table-score-val" style={{ background: 'var(--canvas)' }}>
+                                <td
+                                  data-col="score"
+                                  data-label={ct(lang, 'history.table.score')}
+                                  className="is-num table-score-val"
+                                  style={{ background: 'var(--canvas)' }}
+                                >
                                   {f.score ?? '—'}
                                 </td>
-                                <td className="is-num" style={{ background: 'var(--canvas)' }}>
+                                <td
+                                  data-col="acc"
+                                  data-label={ct(lang, 'history.table.acc')}
+                                  className="is-num"
+                                  style={{ background: 'var(--canvas)' }}
+                                >
                                   {f.acc ? `${f.acc}%` : '—'}
                                 </td>
-                                <td className="is-num" style={{ background: 'var(--canvas)' }}>
+                                <td
+                                  data-col="combo"
+                                  data-label={ct(lang, 'history.table.combo')}
+                                  className="is-num"
+                                  style={{ background: 'var(--canvas)' }}
+                                >
                                   {f.combo ?? '—'}
                                   {isFc && (
                                     <span className="pill-tag is-ink" style={{ marginInlineStart: 6 }}>
@@ -508,7 +523,11 @@ export function HistoryPage() {
                                     </span>
                                   )}
                                 </td>
-                                <td style={{ background: 'var(--canvas)', fontSize: 12, color: 'var(--ink-500)' }}>
+                                <td
+                                  data-col="details"
+                                  data-label={ct(lang, 'history.table.details')}
+                                  style={{ background: 'var(--canvas)', fontSize: 12, color: 'var(--ink-500)' }}
+                                >
                                   {modKeys.length > 0 || extras ? (
                                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                       {modKeys.length > 0 && (
@@ -554,7 +573,7 @@ export function HistoryPage() {
 
               return (
                 <div key={`${ev.ts}-${idx}`} className="timeline-row">
-                  <span className="num" style={{ fontSize: 12, color: 'var(--ink-400)', minInlineSize: 145 }}>
+                  <span className="num history-timeline-stamp" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
                     {formatTime(ev.ts)}
                   </span>
                   <span className="pill-tag is-ink">{eventLabel(ev.event)}</span>

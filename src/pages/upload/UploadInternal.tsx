@@ -6,7 +6,7 @@ import { useI18n } from '../../i18n'
 import Error404 from '../errors/Error404'
 import UploadProgress from '../../components/UploadProgress'
 import { useLoad } from '../../lib/useLoad'
-import { isAdmin } from '../../utils/auth'
+import { isEditor } from '../../utils/auth'
 import { onUpyunSubmit } from './upyunSubmit'
 import type { Rec } from '../../utils/response'
 import { vt } from '../../utils/v3Text'
@@ -21,10 +21,11 @@ import {
 export default function UploadInternal() {
   const { lang, t } = useI18n()
   const { isLoggedIn, groups } = useAuth()
-  const canAccess = isLoggedIn && isAdmin(groups)
+  const canAccess = isLoggedIn && isEditor(groups)
   const [file, setFile] = useState<File | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const queryName = new URLSearchParams(window.location.search).get('name') ?? ''
 
   useEffect(() => {
@@ -73,7 +74,34 @@ export default function UploadInternal() {
           >
             <div className="v3-field">
               <label htmlFor="internal-file">{t('Select file')}</label>
-              <input id="internal-file" type="file" name="file" onChange={onFile} />
+              <div className="clarity-file-picker">
+                <input
+                  ref={fileInputRef}
+                  id="internal-file"
+                  className="clarity-file-input"
+                  type="file"
+                  name="file"
+                  onChange={onFile}
+                />
+                <button
+                  type="button"
+                  className="btn-white btn-sm clarity-file-trigger"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {t('Select file')}
+                </button>
+                <span className="clarity-file-name">
+                  {file
+                    ? file.name
+                    : lang === 'zh-hant'
+                      ? '未選擇檔案'
+                      : lang.startsWith('zh')
+                        ? '未选择文件'
+                        : lang === 'ja'
+                          ? 'ファイル未選択'
+                          : 'No file selected'}
+                </span>
+              </div>
             </div>
             <input name="policy" type="hidden" value={policy} readOnly />
             <input name="signature" type="hidden" value={signature} readOnly />

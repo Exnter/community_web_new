@@ -12,12 +12,52 @@ import { ct } from '../utils/clarityText'
 import { MAX_AVATAR_COVER_BYTES, validateUploadImage } from '../utils/security'
 import OverlayScrollbar from './OverlayScrollbar'
 
+const COMPACT_FORM_POP_QUERY = '(max-width: 640px)'
+
+function useCompactFormViewport(): boolean {
+  const [compact, setCompact] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(COMPACT_FORM_POP_QUERY).matches
+      : false
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia(COMPACT_FORM_POP_QUERY)
+    const sync = () => setCompact(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+
+  return compact
+}
+
+const swallowTouchGhostClick = (x: number, y: number) => {
+  if (typeof window === 'undefined') return
+  const onGhostClick = (ev: MouseEvent) => {
+    if (Math.hypot(ev.clientX - x, ev.clientY - y) <= 32) {
+      ev.preventDefault()
+      ev.stopPropagation()
+      ev.stopImmediatePropagation()
+    }
+    cleanup()
+  }
+  const timer = window.setTimeout(cleanup, 360)
+  function cleanup() {
+    window.clearTimeout(timer)
+    window.removeEventListener('click', onGhostClick, true)
+  }
+  window.addEventListener('click', onGhostClick, true)
+}
+
 /* ==========================================================================
    ClaritySegmented — Monochrome Pill Track with Gliding Elevated Surface
    ========================================================================== */
 export type SegmentedOption = {
   value: string
   label: string
+  disabled?: boolean
 }
 
 type ClaritySegmentedProps = {
@@ -42,14 +82,20 @@ export function ClaritySegmented({
 
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (disabled || options.length === 0) return
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      e.preventDefault()
-      const next = (activeIdx + 1) % options.length
-      onChange(options[next].value)
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      const prev = (activeIdx - 1 + options.length) % options.length
-      onChange(options[prev].value)
+    const step =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? -1
+          : 0
+    if (step === 0) return
+    e.preventDefault()
+    for (let offset = 1; offset <= options.length; offset++) {
+      const idx = (activeIdx + step * offset + options.length) % options.length
+      if (!options[idx].disabled) {
+        onChange(options[idx].value)
+        break
+      }
     }
   }
 
@@ -69,6 +115,7 @@ export function ClaritySegmented({
       <span className="clarity-segmented-thumb" aria-hidden="true" />
       {options.map((opt) => {
         const active = opt.value === value
+        const optDisabled = disabled || Boolean(opt.disabled)
         return (
           <button
             key={opt.value}
@@ -76,9 +123,11 @@ export function ClaritySegmented({
             role="radio"
             aria-checked={active}
             tabIndex={active ? 0 : -1}
-            disabled={disabled}
+            disabled={optDisabled}
             className={`clarity-segmented-btn${active ? ' is-active' : ''}`}
-            onClick={() => onChange(opt.value)}
+            onClick={() => {
+              if (!optDisabled) onChange(opt.value)
+            }}
           >
             {opt.label}
           </button>
@@ -121,6 +170,7 @@ export function ClaritySelect({
   disabled = false,
 }: ClaritySelectProps) {
   const { lang } = useI18n()
+  const isCompact = useCompactFormViewport()
   const resolvedEmptyText = emptyText ?? ct(lang, 'common.noMatches')
   const [open, setOpen] = useState(false)
   const [openAbove, setOpenAbove] = useState(false)
@@ -243,11 +293,31 @@ export function ClaritySelect({
       </button>
 
       {open && (
-        <div
-          className={`clarity-picker-pop${openAbove ? ' is-above' : ''}`}
-          role="dialog"
-          aria-label={ariaLabel}
-        >
+        <>
+          {isCompact && (
+            <div
+              className="clarity-pop-backdrop is-portal"
+              aria-hidden="true"
+              onPointerDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (e.pointerType === 'touch') {
+                  swallowTouchGhostClick(e.clientX, e.clientY)
+                }
+                setOpen(false)
+              }}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setOpen(false)
+              }}
+            />
+          )}
+          <div
+            className={`clarity-picker-pop${openAbove ? ' is-above' : ''}`}
+            role="dialog"
+            aria-label={ariaLabel}
+          >
           {searchable && (
             <div className="clarity-picker-search">
               <svg
@@ -344,6 +414,7 @@ export function ClaritySelect({
             <OverlayScrollbar targetRef={listRef} />
           </div>
         </div>
+        </>
       )}
     </div>
   )
@@ -431,6 +502,7 @@ export function ClarityDatePicker({
   const resolvedMaxYear = maxYear ?? (allowFuture ? today.year + 5 : today.year)
 
   const parsed = useMemo(() => parseYmd(value), [value])
+  const isCompact = useCompactFormViewport()
 
   const [open, setOpen] = useState(false)
   const [openAbove, setOpenAbove] = useState(false)
@@ -659,11 +731,31 @@ export function ClarityDatePicker({
       </div>
 
       {open && (
-        <div
-          className={`clarity-picker-pop clarity-date-pop${openAbove ? ' is-above' : ''}`}
-          role="dialog"
-          aria-label={ariaLabel}
-        >
+        <>
+          {isCompact && (
+            <div
+              className="clarity-pop-backdrop is-portal"
+              aria-hidden="true"
+              onPointerDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                if (e.pointerType === 'touch') {
+                  swallowTouchGhostClick(e.clientX, e.clientY)
+                }
+                setOpen(false)
+              }}
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setOpen(false)
+              }}
+            />
+          )}
+          <div
+            className={`clarity-picker-pop clarity-date-pop${openAbove ? ' is-above' : ''}`}
+            role="dialog"
+            aria-label={ariaLabel}
+          >
           <div className="clarity-cal-head">
             <button
               type="button"
@@ -833,6 +925,7 @@ export function ClarityDatePicker({
             </button>
           </div>
         </div>
+        </>
       )}
     </div>
   )
@@ -964,7 +1057,8 @@ export function ClarityCoverUploader({
         >
           <button
             type="button"
-            className="player-edit-glass-btn"
+            className="player-edit-glass-btn clarity-cover-pick-btn"
+            aria-label={file ? ct(lang, 'cover.change') : ct(lang, 'cover.choose')}
             disabled={disabled || uploading}
             onClick={() => inputRef.current?.click()}
           >
@@ -990,11 +1084,12 @@ export function ClarityCoverUploader({
         </div>
       )}
 
-      <div className="form-actions">
+      <div className="form-actions clarity-cover-actions">
         {file && (
           <button
             type="button"
-            className="btn-white btn-sm"
+            className="btn-white btn-sm clarity-cover-clear-btn"
+            aria-label={ct(lang, 'common.cancel')}
             disabled={uploading}
             onClick={() => stageFile(null)}
           >
@@ -1003,7 +1098,8 @@ export function ClarityCoverUploader({
         )}
         <button
           type="button"
-          className="btn-ink btn-sm"
+          className="btn-ink btn-sm clarity-cover-upload-btn"
+          aria-label={uploading ? uploadingLabel : uploadLabel}
           disabled={disabled || uploading || !file}
           onClick={onUpload}
         >

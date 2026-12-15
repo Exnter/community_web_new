@@ -59,6 +59,30 @@ const ERRORS: Record<string, string> = {
 const makeError = (code: number, fallback: string) =>
   ERRORS[String(code)] ?? fallback
 
+const normalizeGroupIds = (
+  rawGroup?: unknown,
+  rawGroupList?: Array<{ id?: number; name?: string }>,
+): number[] | undefined => {
+  const collected: number[] = []
+  const pushValid = (v: unknown) => {
+    const n = Number(v)
+    if (Number.isSafeInteger(n) && n > 0 && !collected.includes(n)) {
+      collected.push(n)
+    }
+  }
+  if (Array.isArray(rawGroup)) {
+    rawGroup.forEach(pushValid)
+  } else if (rawGroup !== undefined && rawGroup !== null && rawGroup !== '') {
+    pushValid(rawGroup)
+  }
+  if (Array.isArray(rawGroupList)) {
+    rawGroupList.forEach((g) => {
+      if (g && g.id !== undefined) pushValid(g.id)
+    })
+  }
+  return collected.length > 0 ? collected : undefined
+}
+
 const readValidSession = (): AuthSession | undefined => {
   const s = getSession()
   return s && Number.isSafeInteger(s.uid) && s.uid > 1 ? s : undefined
@@ -96,10 +120,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const resp = await fetchPlayerInfo({ uid: session.uid })
         if (resp.code !== 0 || cancelled) return
-        const resolvedName = resp.data?.name ?? resp.data?.username ?? session.username
-        const serverGroups = Array.isArray(resp.data?.group)
-          ? resp.data.group.filter((g) => Number.isSafeInteger(g) && g > 0)
-          : session.groups
+        const profile = (resp.data ?? resp) as {
+          name?: string
+          username?: string
+          group?: unknown
+          group_list?: Array<{ id?: number; name?: string }>
+        }
+        const resolvedName = profile.name ?? profile.username ?? session.username
+        const serverGroups =
+          normalizeGroupIds(profile.group, profile.group_list) ?? session.groups
         const prevGroupsKey = (session.groups ?? []).join(',')
         const nextGroupsKey = (serverGroups ?? []).join(',')
         if (resolvedName === session.username && prevGroupsKey === nextGroupsKey) return
@@ -206,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           key: resp.token ?? resp.tokenStore ?? '',
           storeKey: resp.tokenStore,
           username: resolvedName,
-          groups: resp.group,
+          groups: normalizeGroupIds(resp.group),
         }
         setSession(nextSession)
         setSessionState(nextSession)
@@ -230,7 +259,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isLoggedIn = Boolean(session && Number.isSafeInteger(session.uid) && session.uid > 1)
   const userName = session?.username ?? (session?.uid ? `UID ${session.uid}` : undefined)
-  const groups = session?.groups ?? []
+  const groups = useMemo(() => session?.groups ?? [], [session?.groups])
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -261,13 +290,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           </h2>
           <button
             type="button"
-            className="circle-pill"
-            style={{
-              inlineSize: 32,
-              blockSize: 32,
-              boxShadow: 'none',
-              background: 'var(--canvas)',
-            }}
+            className="circle-pill dlg-close-btn"
             onClick={closeModal}
             aria-label={t('auth.close')}
           >
