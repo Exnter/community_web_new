@@ -26,6 +26,7 @@ import {
   parseFeedbackPayload,
 } from '../../utils/feedbackPayload'
 import AvatarImage from '../../components/AvatarImage'
+import Error403 from '../errors/Error403'
 
 type TalkMessageItem = {
   tid: number
@@ -80,6 +81,8 @@ const INSERTS: Record<string, string> = {
 
 // Empirical gateway ceiling on application/x-www-form-urlencoded POST /plugin/talk/save (~340 KB)
 const MAX_FORM_ENCODED_BYTES = 320_000
+// Backend /plugin/talk/save 单条正文上限（与 MaApi-go talkMaxContentBytes 对齐）
+const MAX_CONTENT_BYTES = 64 * 1024
 
 export default function UserMsg() {
   const { lang } = useI18n()
@@ -90,6 +93,11 @@ export default function UserMsg() {
   const hostId = /^\d+$/.test(params.host ?? '') ? Number(params.host) : 0
   const guestId = /^\d+$/.test(params.guest ?? '') ? Number(params.guest) : 0
   const validThread = hostId > 0 && guestId > 0
+  // 与后端 /talk/message、/plugin/talk/list 的会话归属校验保持一致：
+  // 只有会话双方能读该线程，避免拼 URL 读取他人私信/意见反馈。
+  const canViewThread = Boolean(
+    isLoggedIn && myUid && (hostId === myUid || guestId === myUid),
+  )
   const isFeedbackThread = hostId === FEEDBACK_TARGET_UID && validThread
   const host = String(hostId)
   const guest = String(guestId)
@@ -97,14 +105,16 @@ export default function UserMsg() {
 
   const { data, loading } = useLoad<UserMsgState>(
     async () => {
-      if (!isLoggedIn || !validThread) return EMPTY
+      if (!canViewThread) return EMPTY
       const [msgRes, listRes] = await Promise.all([
         fetchTalkMessage(host, guest).catch(() => ({})),
         fetchTalkList({ topic: key, order: -1 }).catch(() => ({})),
       ])
+      // 归属已由 canViewThread 与后端双重裁决；两条路径都失败时（.catch 返回 {}）
+      // normalize 自然得到空列表，不会用一条路径的响应绕过另一条的拒绝。
       return normalize(msgRes, listRes)
     },
-    [key, host, guest, isLoggedIn, validThread],
+    [key, host, guest, canViewThread],
     EMPTY,
   )
 
@@ -214,8 +224,11 @@ export default function UserMsg() {
 
   const handleSave = async () => {
     const content = text.trim()
-    if (!isLoggedIn || !validThread || !content || submitting) return
-    if (encodeURIComponent(content).length > MAX_FORM_ENCODED_BYTES) {
+    if (!canViewThread || !content || submitting) return
+    if (
+      new TextEncoder().encode(content).length > MAX_CONTENT_BYTES ||
+      encodeURIComponent(content).length > MAX_FORM_ENCODED_BYTES
+    ) {
       toast(
         lang.startsWith('zh')
           ? '单条消息内容过长，请分段发送'
@@ -352,6 +365,8 @@ export default function UserMsg() {
   const titleText = displayMsg
     ? vt(lang, 'talk.thread.with', { name: displayMsg })
     : vt(lang, 'talk.thread.title')
+
+  if (!canViewThread) return <Error403 />
 
   return (
     <PageShell>

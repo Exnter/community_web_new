@@ -20,6 +20,7 @@ import { useToast } from '../../context/ToastContext'
 import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { coverUrl, modeLabel } from '../../utils/formatters'
 import { parsePositiveIntId, sanitizeExternalUrl } from '../../utils/security'
+import { isAdmin } from '../../utils/auth'
 import { ct } from '../../utils/clarityText'
 import { vt } from '../../utils/v3Text'
 import {
@@ -65,7 +66,7 @@ const parseSkinId = (pathname: string, search: string): number | undefined => {
 export function SkinDetailPage() {
   const { lang, t } = useI18n()
   const { location, navigate } = useRouter()
-  const { isLoggedIn, uid: sessionUid, openAuth } = useAuth()
+  const { isLoggedIn, uid: sessionUid, groups, openAuth } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
 
@@ -212,7 +213,7 @@ export function SkinDetailPage() {
   }
 
   const handleDeleteSkin = async () => {
-    if (!skinId || !skin || deleting) return
+    if (!skinId || !canDeleteSkin || !skin || deleting) return
     const session = getSession()
     if (!session || session.uid === 1) {
       openAuth('signin')
@@ -362,7 +363,14 @@ export function SkinDetailPage() {
       skin &&
       (skin.canEdit || (isLoggedIn && sessionUid && skin.authorId === sessionUid)),
   )
-  const canDeleteSkin = Boolean(skinId && skin && skin.canDelete)
+  // 后端 DeleteSkin 对已上架(Stable=2)皮肤仅允许 Admin(G2)，非上架皮肤允许组织成员。
+  // 与后端 storeCanDeleteSkin 口径一致，避免社区组看到点了被 -2 拒绝的删除按钮。
+  const canDeleteSkin = Boolean(
+    skinId &&
+      skin &&
+      skin.canDelete &&
+      (skin.status !== 2 || isAdmin(groups)),
+  )
   const showOwnedBadge = Boolean(isLoggedIn && skin?.purchased && skin?.status === 2)
   const isBetaFree = skin?.status === 1 && skin.purchased
   const needsLoginToPurchase = Boolean(

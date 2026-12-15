@@ -120,7 +120,7 @@ export default function TalkUser() {
     isUid33Viewer && feedbackOnly
       ? data.items.filter(
           (item) =>
-            parseFeedbackPayload(item.feedbackContent ?? extractThreadRawPreview(item)) !== null,
+            parseFeedbackPayload(item.feedbackContent || extractThreadRawPreview(item)) !== null,
         )
       : data.items
 
@@ -217,7 +217,7 @@ export default function TalkUser() {
               if (feedback) {
                 const descSnippet = directFeedback
                   ? feedback.description.replace(/\s+/g, ' ').trim()
-                  : stripMessageSnippet(rawPreview, 110, lang)
+                  : stripMessageSnippet(item.feedbackContent || rawPreview, 110, lang)
                 return (
                   <Link
                     key={`${href}-${i}`}

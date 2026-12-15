@@ -2,6 +2,14 @@ export const FEEDBACK_TARGET_UID = 33
 export const FEEDBACK_PAYLOAD_HEADER = '[FB1]'
 export const MAX_FEEDBACK_FORM_BYTES = 320_000
 
+/** 后端 /api/plugin/talk/save 单条正文的 UTF-8 上限，与 MaApi-go talkMaxContentBytes 对齐。 */
+export const MAX_FEEDBACK_CONTENT_BYTES = 64 * 1024
+
+const utf8ByteLength = (str: string): number =>
+  typeof TextEncoder !== 'undefined'
+    ? new TextEncoder().encode(str).length
+    : encodeURIComponent(str).length
+
 export interface FeedbackPayloadData {
   /** Normalized same-origin path, e.g. "/chart/147464?tab=rank" */
   url: string
@@ -222,7 +230,8 @@ export function serializeFeedbackPayload(input: FeedbackPayloadData): FeedbackSe
   ].join('\n')
 
   const encodedBytes = encodeURIComponent(content).length
-  if (encodedBytes > MAX_FEEDBACK_FORM_BYTES) {
+  // 先用后端真实上限给出明确的「内容过长」提示，避免提交后才被 -4 拒绝。
+  if (utf8ByteLength(content) > MAX_FEEDBACK_CONTENT_BYTES || encodedBytes > MAX_FEEDBACK_FORM_BYTES) {
     return { ok: false, reason: 'too-large', encodedBytes }
   }
 

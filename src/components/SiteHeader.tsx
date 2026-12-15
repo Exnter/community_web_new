@@ -325,6 +325,7 @@ export function SiteHeader() {
             last_content?: string
             last_msg?: string
             content?: string
+            feedbackContent?: string
           }>
         }
         const rawItems = Array.isArray(d.items) ? d.items : []
@@ -337,13 +338,16 @@ export function SiteHeader() {
           const hostId = parsePositiveIntId(host.id)
           const sendId = parsePositiveIntId(send.id)
           const href = hostId && sendId ? `/talk/user/${hostId}/${sendId}` : '/talk/user'
+          // feedbackContent 是后端下发的原始正文（[FB1] 四行协议），
+          // 单行摘要无法被 parseFeedbackPayload 解析，优先用它生成可读反馈摘要。
           const rawPreview =
-            item.preview ??
-            item.last_content ??
-            item.last_msg ??
-            item.content ??
-            item.meta?.last_content ??
-            item.meta?.content ??
+            item.feedbackContent ||
+            item.preview ||
+            item.last_content ||
+            item.last_msg ||
+            item.content ||
+            item.meta?.last_content ||
+            item.meta?.content ||
             ''
           return {
             id: `v3-pm-${href}-${idx}`,
