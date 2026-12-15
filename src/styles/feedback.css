@@ -1,0 +1,408 @@
+/* ==========================================================================
+   Global Floating Feedback Entry (`.feedback-fab-root` & 3-Category Menu)
+   Positioned in the right outer gutter outside `.portal-main` (50% + 566px)
+   whenever viewport space allows; falls back to viewport edge only on narrow
+   screens with no gutter.
+   ========================================================================== */
+
+.feedback-fab-root {
+  position: fixed;
+  inset-block-end: 28px;
+  inset-inline-start: calc(50% + 582px);
+  inset-inline-end: auto;
+  z-index: 152;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  transition:
+    inset-block-end var(--dur-nav) var(--ease-apple-sheet),
+    opacity 180ms var(--ease-apple-globalnav),
+    visibility 0ms linear 0ms;
+}
+
+.feedback-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  block-size: 38px;
+  padding-inline: 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--glass-dock);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  color: var(--ink-700);
+  text-decoration: none;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 10px 24px -6px rgba(15, 23, 42, 0.12),
+    0 2px 6px -1px rgba(15, 23, 42, 0.06),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.075);
+  transition:
+    transform var(--dur-fast) var(--ease-apple),
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    color var(--dur-fast) var(--ease-apple-globalnav),
+    box-shadow var(--dur-fast) var(--ease-apple);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.feedback-fab-icon {
+  color: var(--brand-600);
+  flex: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .feedback-fab:hover,
+  .feedback-fab-root.is-open .feedback-fab {
+    background: var(--surface);
+    color: var(--ink-900);
+    transform: translate3d(0, -2px, 0);
+    box-shadow:
+      0 14px 28px -6px rgba(15, 23, 42, 0.16),
+      0 3px 8px -1px rgba(15, 23, 42, 0.08),
+      inset 0 0 0 1px rgba(43, 108, 176, 0.22);
+  }
+}
+
+.feedback-fab-root.is-open .feedback-fab {
+  background: var(--surface);
+  color: var(--ink-900);
+  box-shadow:
+    0 14px 28px -6px rgba(15, 23, 42, 0.16),
+    0 3px 8px -1px rgba(15, 23, 42, 0.08),
+    inset 0 0 0 1px rgba(43, 108, 176, 0.24);
+}
+
+.feedback-fab:active {
+  transform: translate3d(0, 0, 0) scale(0.96);
+}
+
+.feedback-fab:focus-visible {
+  outline: 2px solid var(--brand-600);
+  outline-offset: 2px;
+}
+
+/* 3-Category Floating Popover Menu */
+.feedback-fab-menu {
+  position: absolute;
+  inset-block-end: calc(100% + 10px);
+  inset-inline-end: 0;
+  inline-size: 256px;
+  max-inline-size: calc(100dvw - 28px);
+  padding: 6px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  box-shadow:
+    0 20px 44px -8px rgba(15, 23, 42, 0.16),
+    0 6px 16px -4px rgba(15, 23, 42, 0.07),
+    inset 0 0 0 1px rgba(15, 23, 42, 0.075);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 8px, 0) scale(0.97);
+  transform-origin: bottom right;
+  transition:
+    opacity 170ms var(--ease-apple-globalnav),
+    transform 210ms var(--ease-apple-sheet),
+    visibility 0ms linear 210ms;
+}
+
+/* Invisible hover bridge between menu and trigger */
+.feedback-fab-menu::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 100%;
+  block-size: 12px;
+}
+
+.feedback-fab-menu.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 170ms var(--ease-apple-globalnav),
+    transform 220ms var(--ease-apple-sheet),
+    visibility 0ms linear 0ms;
+}
+
+.feedback-fab-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-900);
+  text-decoration: none;
+  text-align: left;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-apple-globalnav),
+    color 140ms var(--ease-apple-globalnav);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.feedback-fab-item:hover,
+.feedback-fab-item:focus-visible {
+  background: var(--mist-row);
+  outline: none;
+}
+
+.feedback-fab-item:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--brand-600);
+}
+
+.feedback-fab-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 10px;
+  flex: none;
+  background: var(--surface-soft);
+  color: var(--ink-700);
+}
+
+.feedback-fab-item-icon.is-qq {
+  background: rgba(18, 150, 219, 0.11);
+  color: #1296db;
+}
+
+.feedback-fab-item-icon.is-discord {
+  background: rgba(88, 101, 242, 0.11);
+  color: #5865f2;
+}
+
+.feedback-fab-item-icon.is-site {
+  background: rgba(43, 108, 176, 0.12);
+  color: var(--brand-600);
+}
+
+.feedback-fab-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+
+.feedback-fab-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink-900);
+}
+
+.feedback-fab-item-sub {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--ink-500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feedback-fab-item-trail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--ink-400);
+  font-size: 11px;
+  font-weight: 600;
+  transition: color 140ms ease;
+}
+
+.feedback-fab-item:hover .feedback-fab-item-trail {
+  color: var(--ink-700);
+}
+
+.feedback-fab-item-trail.is-copied {
+  color: var(--success-ink, #1f6e4a);
+}
+
+.feedback-fab-divider {
+  display: block;
+  block-size: 1px;
+  margin: 3px 8px;
+  background: var(--hairline);
+}
+
+/* Dark theme */
+:root[data-theme="dark"] .feedback-fab {
+  color: var(--ink-700);
+  box-shadow:
+    0 12px 26px -6px rgba(0, 0, 0, 0.5),
+    0 2px 6px -1px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="dark"] .feedback-fab:hover,
+  :root[data-theme="dark"] .feedback-fab-root.is-open .feedback-fab {
+    background: var(--surface);
+    color: var(--ink-900);
+    box-shadow:
+      0 16px 32px -6px rgba(0, 0, 0, 0.58),
+      0 3px 8px -1px rgba(0, 0, 0, 0.34),
+      inset 0 0 0 1px rgba(124, 179, 244, 0.28);
+  }
+}
+
+:root[data-theme="dark"] .feedback-fab-menu {
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow:
+    0 24px 52px -8px rgba(0, 0, 0, 0.62),
+    0 6px 18px -4px rgba(0, 0, 0, 0.38),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+:root[data-theme="dark"] .feedback-fab-item-icon.is-qq {
+  background: rgba(56, 189, 248, 0.16);
+  color: #5cc8ff;
+}
+
+:root[data-theme="dark"] .feedback-fab-item-icon.is-discord {
+  background: rgba(129, 140, 248, 0.16);
+  color: #9ba5ff;
+}
+
+:root[data-theme="dark"] .feedback-fab-item-icon.is-site {
+  background: rgba(124, 179, 244, 0.16);
+  color: var(--brand-600);
+}
+
+/* Ultra-wide screens (>= 1720px): even the expanded menu stays 100% outside the list body */
+@media (min-width: 1720px) {
+  .feedback-fab-root {
+    align-items: flex-start;
+  }
+  .feedback-fab-menu {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    transform-origin: bottom left;
+  }
+}
+
+/* 1420px - 1499px (e.g. 1440px desktop): full pill sits cleanly in the right outer gutter (0px list overlap) */
+@media (min-width: 1420px) and (max-width: 1499px) {
+  .feedback-fab-root {
+    inset-inline-start: auto;
+    inset-inline-end: 16px;
+  }
+}
+
+/* 1252px - 1419px (e.g. 1280px & 1366px laptops): compact 44px circular button stays 100% outside the list body */
+@media (min-width: 1252px) and (max-width: 1419px) {
+  .feedback-fab-root {
+    inset-inline-start: auto;
+    inset-inline-end: max(14px, calc(50% - 626px));
+  }
+  .feedback-fab {
+    inline-size: 44px;
+    block-size: 44px;
+    padding-inline: 0;
+  }
+  .feedback-fab-label {
+    display: none;
+  }
+}
+
+/* 861px - 1251px (narrow desktop with no side gutter): compact 44px button pinned to edge to minimize overlap */
+@media (min-width: 861px) and (max-width: 1251px) {
+  .feedback-fab-root {
+    inset-inline-start: auto;
+    inset-inline-end: 16px;
+  }
+  .feedback-fab {
+    inline-size: 44px;
+    block-size: 44px;
+    padding-inline: 0;
+  }
+  .feedback-fab-label {
+    display: none;
+  }
+}
+
+/* Desktop vertical clearance when Back-to-Top or FloatingPageRail is present */
+@media (min-width: 861px) {
+  :root:has(.back-to-top-btn.is-visible) .feedback-fab-root,
+  :root:has(.floating-page-rail .floating-rail-top-btn.is-visible) .feedback-fab-root {
+    inset-block-end: 82px;
+  }
+  :root:has(.floating-page-rail .floating-page-pill) .feedback-fab-root,
+  :root:has(.floating-page-rail .floating-page-editor) .feedback-fab-root {
+    inset-block-end: 118px;
+  }
+  :root:has(.floating-page-rail .floating-page-pill):has(.floating-rail-top-btn.is-visible) .feedback-fab-root,
+  :root:has(.floating-page-rail .floating-page-editor):has(.floating-rail-top-btn.is-visible) .feedback-fab-root {
+    inset-block-end: 172px;
+  }
+}
+
+/* Mobile clearance above bottom tab bar, back-to-top, and modal overlays */
+@media (max-width: 860px) {
+  .feedback-fab-root {
+    inset-block-end: calc(14px + var(--mobile-bottom-clearance));
+    inset-inline-start: auto;
+    inset-inline-end: 14px;
+  }
+  .feedback-fab {
+    block-size: 36px;
+    padding-inline: 12px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  :root:has(.back-to-top-btn.is-visible) .feedback-fab-root {
+    inset-block-end: calc(64px + var(--mobile-bottom-clearance));
+  }
+  :root:has(.floating-page-rail .floating-rail-top-btn.is-visible) .feedback-fab-root {
+    inset-block-end: calc(60px + var(--mobile-bottom-clearance));
+  }
+  :root:has(.floating-page-rail .floating-page-pill) .feedback-fab-root,
+  :root:has(.floating-page-rail .floating-page-editor) .feedback-fab-root {
+    inset-block-end: calc(96px + var(--mobile-bottom-clearance));
+  }
+  :root:has(.floating-page-rail .floating-page-pill):has(.floating-rail-top-btn.is-visible) .feedback-fab-root,
+  :root:has(.floating-page-rail .floating-page-editor):has(.floating-rail-top-btn.is-visible) .feedback-fab-root {
+    inset-block-end: calc(144px + var(--mobile-bottom-clearance));
+  }
+
+  html.hide-mobile-nav .feedback-fab-root,
+  html.is-kb-open .feedback-fab-root,
+  html:has(dialog[open]) .feedback-fab-root {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feedback-fab-root,
+  .feedback-fab,
+  .feedback-fab:hover,
+  .feedback-fab:active,
+  .feedback-fab-menu,
+  .feedback-fab-menu.is-open {
+    transform: none !important;
+    transition: opacity 120ms linear !important;
+  }
+}

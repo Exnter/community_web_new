@@ -14,7 +14,6 @@ import { useI18n } from '../../i18n'
 import Error404 from '../errors/Error404'
 import { useLoad } from '../../lib/useLoad'
 import { execCommand, fetchCommandAccess } from '../../network/api'
-import { isAdmin } from '../../utils/auth'
 import { vt } from '../../utils/v3Text'
 
 const ERROR_MSG: Record<number, string> = {
@@ -30,9 +29,11 @@ type RecordLine = { id: number; text: string; kind: LineKind }
 
 export default function Command() {
   const { lang, t } = useI18n()
-  const { isLoggedIn, groups } = useAuth()
+  const { isLoggedIn, uid } = useAuth()
   const { toast } = useToast()
-  const hasAdminRole = isLoggedIn && isAdmin(groups)
+  // 融合页面 /emiri/command 同时承接管理员 (/lolicon/command) 与社区组 (/lolicon/judgement:
+  // Admin G2 / Publisher G3 / Assistant G8 / Organizer G9)。权限完全交由服务端
+  // GET /api/emiria/command/access 裁决，不在前端按 isAdmin 预拦截。
   const [input, setInput] = useState('')
   const [isMultiline, setIsMultiline] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -47,20 +48,20 @@ export default function Command() {
   const logRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  useEffect(() => {
-    if (hasAdminRole) {
-      document.title = `${vt(lang, 'admin.command.title')} · Malody V`
-    }
-  }, [lang, hasAdminRole])
-
   const { data: allowed, loading } = useLoad<boolean>(
     async () => {
-      if (!hasAdminRole) return false
+      if (!isLoggedIn) return false
       return (await fetchCommandAccess()).data?.allowed === true
     },
-    [hasAdminRole],
+    [isLoggedIn, uid],
     false,
   )
+
+  useEffect(() => {
+    if (allowed) {
+      document.title = `${vt(lang, 'admin.command.title')} · Malody V`
+    }
+  }, [lang, allowed])
 
   // Auto-resize command textarea as content grows
   useLayoutEffect(() => {
@@ -299,7 +300,7 @@ export default function Command() {
     }
   }
 
-  if (!hasAdminRole) return <Error404 />
+  if (!isLoggedIn) return <Error404 />
   if (loading) {
     return (
       <PageShell>

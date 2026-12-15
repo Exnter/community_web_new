@@ -1254,7 +1254,7 @@
 .wiki-body .score_area ul.list > li.top {
   min-block-size: 56px;
   padding-block: 11px;
-  background: rgba(255, 255, 255, 0.72);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
 }
 .wiki-body .score_area ul.list > li.top:hover {
   background: var(--surface);
@@ -1390,7 +1390,7 @@
   font-weight: 600;
   color: var(--ink-900);
   border-block-end: 1px solid var(--hairline);
-  background: rgba(255, 255, 255, 0.65);
+  background: color-mix(in srgb, var(--surface) 65%, transparent);
   font-variant-numeric: tabular-nums;
 }
 .wiki-body .g_normallist .list_head {
@@ -1698,12 +1698,25 @@
   .wiki-body .wiki-event-grid.is-single,
   .wiki-body .wiki-event-grid.is-single.has-activity,
   .wiki-body .wiki-tmpl-grid,
-  .wiki-body .wiki-tmpl-grid.is-single {
+  .wiki-body .wiki-tmpl-grid.is-single,
+  .wiki-body .wiki-tmpl-grid.is-first {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
+  .v3-clarity-page .g_cont,
+  .v3-clarity-page .g_cont2,
+  .v3-clarity-sidebar-box {
+    padding: 16px 14px;
+  }
+  .v3-clarity-page table {
+    display: block;
+    max-inline-size: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+  }
   .wiki-body .wiki-event-grid .bm-card.wiki-activity-card {
     grid-template-columns: 78px minmax(0, 1fr);
     padding-inline-end: 14px;
@@ -1712,11 +1725,13 @@
     grid-column: 1 / -1;
     padding-inline-start: 0;
     padding-block-start: 10px;
-    border-block-start: 1px solid rgba(15, 23, 42, 0.06);
+    border-block-start: 1px solid var(--hairline);
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 10px;
+    gap: 6px 12px;
+    min-inline-size: 0;
     max-inline-size: none;
     text-align: left;
   }
@@ -1725,18 +1740,24 @@
   }
   .wiki-body .wiki-event-grid .wiki-activity-metric-body {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 8px;
+    gap: 4px 8px;
+  }
+  .wiki-body .wiki-event-grid .wiki-activity-detail {
+    white-space: normal;
   }
   .wiki-body .wiki-event-grid .wiki-activity-goals {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    margin-block-start: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    margin-block-start: 2px;
+    inline-size: 100%;
   }
-}
-
-@media (max-width: 640px) {
+  .wiki-body .g_action,
+  .wiki-body .g_tmpl_vote {
+    min-block-size: 40px;
+  }
   .wiki-body .score_area .list_head,
   .wiki-body .score_area ul.list > li {
     grid-template-columns: 38px minmax(0, 1fr) 76px;
@@ -1748,6 +1769,36 @@
   }
   .wiki-body .score_area ul.list > li + li::before {
     inset-inline: 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .wiki-body .g_tmpl_votedlist {
+    padding: 12px 14px;
+  }
+  .wiki-body .g_tmpl_votedlist .g_vote_row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+  }
+  .wiki-body .g_tmpl_votedlist .g_vote_label {
+    grid-column: 1;
+    grid-row: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  .wiki-body .g_tmpl_votedlist .g_vote_count {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .wiki-body .g_tmpl_votedlist .g_vote_track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 400px) {
+  .v3-clarity-page .all_store .items {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

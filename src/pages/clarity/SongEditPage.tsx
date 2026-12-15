@@ -378,6 +378,7 @@ export function SongEditPage() {
                 <input
                   className="clarity-field-control mono"
                   type="text"
+                  inputMode="decimal"
                   value={bpmStr}
                   placeholder="160"
                   onChange={(e) => {

@@ -99,7 +99,7 @@ export function ActivationCodePage() {
           </div>
         </div>
 
-        <form className="search-row" onSubmit={handleSubmit} style={{ maxInlineSize: 520 }}>
+        <form className="search-row is-redeem" onSubmit={handleSubmit} style={{ maxInlineSize: 520 }}>
           <label className="floating-search">
             <input
               type="text"

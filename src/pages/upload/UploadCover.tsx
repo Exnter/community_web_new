@@ -30,6 +30,7 @@ export default function UploadCover() {
   const [file, setFile] = useState<File | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     document.title = `${vt(lang, 'upload.title.cover')} · Malody V`
@@ -68,7 +69,14 @@ export default function UploadCover() {
             <img
               src={coverUrl(cover)}
               alt="Current cover"
-              style={{ inlineSize: 160, blockSize: 160, objectFit: 'cover', borderRadius: 16, background: 'var(--surface-soft)' }}
+              style={{
+                inlineSize: 160,
+                blockSize: 160,
+                objectFit: 'cover',
+                borderRadius: 16,
+                display: 'block',
+                background: 'var(--surface-soft)',
+              }}
             />
           )}
 
@@ -91,18 +99,40 @@ export default function UploadCover() {
           >
             <div className="v3-field">
               <label htmlFor="cover-file">{t('New cover')}</label>
-              <input
-                id="cover-file"
-                type="file"
-                name="file"
-                accept="image/png, image/jpeg"
-                onChange={onFile}
-              />
+              <div className="clarity-file-picker">
+                <input
+                  ref={fileInputRef}
+                  id="cover-file"
+                  className="clarity-file-input"
+                  type="file"
+                  name="file"
+                  accept="image/png, image/jpeg"
+                  onChange={onFile}
+                />
+                <button
+                  type="button"
+                  className="btn-white btn-sm clarity-file-trigger"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {t('Select file')}
+                </button>
+                <span className="clarity-file-name">
+                  {file
+                    ? file.name
+                    : lang === 'zh-hant'
+                      ? '未選擇檔案'
+                      : lang.startsWith('zh')
+                        ? '未选择文件'
+                        : lang === 'ja'
+                          ? 'ファイル未選択'
+                          : 'No file selected'}
+                </span>
+              </div>
             </div>
             <input name="policy" type="hidden" value={policy} readOnly />
             <input name="signature" type="hidden" value={signature} readOnly />
             <UploadProgress percent={progress} />
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <button type="submit" className="btn-ink" disabled={!isLoggedIn || progress !== null || !file}>
                 {t('Save')}
               </button>

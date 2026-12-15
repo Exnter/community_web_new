@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
+  BizError,
   addComment,
   clearChartRanking,
   deleteComment,
@@ -18,7 +19,7 @@ import {
   type RespRankingItem,
 } from '../../network/api'
 import { operateScore } from '../../network/pageContent'
-import { fetchChartDownload, fetchChartPage } from '../../network/pageWeb'
+import { fetchChartDownload, fetchChartPage, operateWikiPage } from '../../network/pageWeb'
 import { scoreOperationErrorKey, SCORE_OP_FALLBACK_KEY } from '../score/scoreMessages'
 import { useI18n } from '../../i18n'
 import { Link, useRouter } from '../../context/RouterContext'
@@ -30,10 +31,10 @@ import {
   avatarUidUrl,
   chartTypeBadge,
   coverUrl,
-  modeLabel,
 } from '../../utils/formatters'
+import { formatChartModeLabel } from '../../utils/chartMode'
 import { getOrgParam } from '../../utils/locale'
-import { isAssistant, isPublisher } from '../../utils/auth'
+import { resolveChartPermissions } from '../../utils/auth'
 import { parsePositiveIntId, sanitizeExternalUrl } from '../../utils/security'
 import { handleInteractiveRowClick } from '../../utils/rowClick'
 import { readPageSnapshot, writePageSnapshot } from '../../utils/pageSnapshot'
@@ -52,6 +53,7 @@ import CommentThread from '../../components/CommentThread'
 import WikiViewer from '../../components/WikiViewer'
 import ModeIcon from '../../components/ModeIcon'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
+import ScoreGradeBadge from '../../components/ScoreGradeBadge'
 import OverlayScrollbar from '../../components/OverlayScrollbar'
 import { RankBoardSkeletonRows } from '../../components/Skeletons'
 import { SubtabsBar } from '../../components/SubtabsBar'
@@ -69,6 +71,11 @@ type ChartPageExtra = {
   length?: number
   level?: number
   playcount?: number
+  chartUid?: number
+  chartType?: number
+  canDel?: boolean
+  canEdit?: boolean
+  isAdmin?: boolean
 }
 
 type ChartViewSnapshot = {
@@ -145,13 +152,25 @@ export function ChartPage() {
   )
   const orgParam = useMemo(() => getOrgParam(lang), [lang])
   const prefersOrgTitle = orgParam === 1
-  const canManageRanking = useMemo(() => isPublisher(groups), [groups])
 
   const [info, setInfo] = useState<RespChartInfo | undefined>()
   const [infoError, setInfoError] = useState('')
   const [loadingInfo, setLoadingInfo] = useState(false)
   const [pageExtra, setPageExtra] = useState<ChartPageExtra | undefined>()
   const [loadingPageExtra, setLoadingPageExtra] = useState(false)
+
+  const chartPerms = useMemo(
+    () =>
+      resolveChartPermissions({
+        isLoggedIn,
+        sessionUid,
+        groups,
+        info,
+        page: pageExtra,
+      }),
+    [isLoggedIn, sessionUid, groups, info, pageExtra],
+  )
+  const canManageRanking = chartPerms.canManageRanking
 
   const [first5, setFirst5] = useState<RespRankingFirst5 | undefined>()
   const [loadingFirst5, setLoadingFirst5] = useState(false)
@@ -170,6 +189,7 @@ export function ChartPage() {
   const [pro, setPro] = useState<0 | 1>(() => initialViewSnap?.pro ?? 0)
   const [rankJudge, setRankJudge] = useState<RankJudge>(() => initialViewSnap?.rankJudge ?? -1)
   const [judgeMenuOpen, setJudgeMenuOpen] = useState(false)
+  const [mobileRankMenu, setMobileRankMenu] = useState<'pro' | 'judge' | 'sort' | 'mod' | null>(null)
   const [rankSort, setRankSort] = useState<RankSort>(() => initialViewSnap?.rankSort ?? 'score')
   const [rankMod, setRankMod] = useState<RankMod>(() => initialViewSnap?.rankMod ?? 'all')
   const [ranking, setRanking] = useState<RespRanking | undefined>(() => initialViewSnap?.ranking)
@@ -185,9 +205,11 @@ export function ChartPage() {
   const [clearingRank, setClearingRank] = useState(false)
   const [deletingMyScore, setDeletingMyScore] = useState(false)
   const [promoting, setPromoting] = useState(false)
+  const [deletingChart, setDeletingChart] = useState(false)
 
   // Chart download dropdown popover (requires authenticated session)
   const [dlOpen, setDlOpen] = useState(false)
+  const [isCompactOrTouch, setIsCompactOrTouch] = useState(false)
   const [dlItems, setDlItems] = useState<ChartDownloadItem[]>([])
   const [dlLoading, setDlLoading] = useState(false)
   const [dlError, setDlError] = useState('')
@@ -217,6 +239,7 @@ export function ChartPage() {
     setDonateError('')
     setRankingError('')
     setJudgeMenuOpen(false)
+    setMobileRankMenu(null)
     setDlOpen(false)
     setDlItems([])
     setDlError('')
@@ -232,7 +255,7 @@ export function ChartPage() {
     setLoadingFirst5(true)
     setInfoError('')
 
-    fetchChartInfo({ cid: chartId, org: orgParam })
+    fetchChartInfo({ cid: chartId, org: orgParam, meta: 1 })
       .then((resp) => {
         if (cancelled) return
         if (resp.code !== 0) {
@@ -255,16 +278,23 @@ export function ChartPage() {
         if (cancelled) return
         const payload = (resp?.data ?? resp ?? {}) as Record<string, any>
         const song = (payload.song ?? {}) as Record<string, unknown>
-        const chart = (payload.chart ?? {}) as Record<string, unknown>
+        const chart = (payload.chart ?? {}) as Record<string, any>
         const rawBpm = Number(song.bpm ?? chart.bpm)
         const rawLength = Number(chart.length)
         const rawLevel = Number(chart.level)
         const rawHot = Number(chart.playcount)
+        const rawChartUid = Number(chart.uid ?? chart.author?.id ?? chart.author?.uid)
+        const rawChartType = Number(chart.type)
         setPageExtra({
           bpm: Number.isFinite(rawBpm) && rawBpm > 0 ? rawBpm : undefined,
           length: Number.isFinite(rawLength) && rawLength > 0 ? rawLength : undefined,
           level: Number.isFinite(rawLevel) && rawLevel > 0 ? rawLevel : undefined,
           playcount: Number.isFinite(rawHot) && rawHot >= 0 ? rawHot : undefined,
+          chartUid: Number.isSafeInteger(rawChartUid) && rawChartUid > 0 ? rawChartUid : undefined,
+          chartType: Number.isInteger(rawChartType) ? rawChartType : undefined,
+          canDel: payload.canDel === true,
+          canEdit: payload.canEdit === true,
+          isAdmin: payload.isAdmin === true,
         })
       })
       .catch(() => {})
@@ -284,7 +314,7 @@ export function ChartPage() {
     return () => {
       cancelled = true
     }
-  }, [chartId, orgParam, t])
+  }, [chartId, orgParam, isLoggedIn, sessionUid, t])
 
   const loadRanking = useCallback(async () => {
     if (!chartId) return
@@ -537,6 +567,82 @@ export function ChartPage() {
     [lang],
   )
 
+  const proFilterOptions = useMemo<Array<DockFilterOption<0 | 1>>>(
+    () => [
+      { value: 0, label: ct(lang, 'chart.ranking.default') },
+      { value: 1, label: ct(lang, 'chart.ranking.pro') },
+    ],
+    [lang],
+  )
+
+  const sortFilterOptions = useMemo<Array<DockFilterOption<RankSort>>>(
+    () => [
+      { value: 'score', label: t('chart.ranking.sort.score') },
+      { value: 'combo', label: t('chart.ranking.sort.combo') },
+      { value: 'acc', label: t('chart.ranking.sort.acc') },
+    ],
+    [t],
+  )
+
+  const modFilterOptions = useMemo<Array<DockFilterOption<RankMod>>>(
+    () => [
+      { value: 'all', label: t('chart.ranking.mod.all') },
+      { value: 'noMod', label: t('chart.ranking.noMod') },
+      { value: 'noSpeed', label: t('chart.ranking.noSpeed') },
+    ],
+    [t],
+  )
+
+  const mobileProLabel =
+    pro === 1 ? ct(lang, 'chart.ranking.pro') : ct(lang, 'chart.ranking.default')
+  const mobileJudgeLabel =
+    rankJudge >= 0
+      ? JUDGE_LABELS[rankJudge]
+      : lang === 'en'
+        ? 'Judge'
+        : ct(lang, 'chart.ranking.judge.all')
+  const mobileSortLabel =
+    rankSort === 'combo'
+      ? t('chart.ranking.combo')
+      : rankSort === 'acc'
+        ? t('chart.ranking.acc')
+        : t('chart.ranking.score')
+  const mobileModLabel =
+    rankMod === 'noMod'
+      ? t('chart.ranking.noMod')
+      : rankMod === 'noSpeed'
+        ? lang === 'en'
+          ? 'No Speed'
+          : lang === 'ja'
+            ? '速度なし'
+            : t('chart.ranking.noSpeed')
+        : lang === 'en'
+          ? 'MOD'
+          : lang === 'ja'
+            ? '全MOD'
+            : t('chart.ranking.mod.all')
+
+  const openMobileProMenu = useCallback(() => setMobileRankMenu('pro'), [])
+  const closeMobileProMenu = useCallback(
+    () => setMobileRankMenu((cur) => (cur === 'pro' ? null : cur)),
+    [],
+  )
+  const openMobileJudgeMenu = useCallback(() => setMobileRankMenu('judge'), [])
+  const closeMobileJudgeMenu = useCallback(
+    () => setMobileRankMenu((cur) => (cur === 'judge' ? null : cur)),
+    [],
+  )
+  const openMobileSortMenu = useCallback(() => setMobileRankMenu('sort'), [])
+  const closeMobileSortMenu = useCallback(
+    () => setMobileRankMenu((cur) => (cur === 'sort' ? null : cur)),
+    [],
+  )
+  const openMobileModMenu = useCallback(() => setMobileRankMenu('mod'), [])
+  const closeMobileModMenu = useCallback(
+    () => setMobileRankMenu((cur) => (cur === 'mod' ? null : cur)),
+    [],
+  )
+
   // 上游暂无可信物件数，不再使用榜单判定众数推算；仅在开关开启且后端返回原生字段时展示。
   const nativeNoteCount =
     showNoteCount &&
@@ -657,6 +763,44 @@ export function ChartPage() {
     }
   }
 
+  const handleDeleteChart = async () => {
+    if (!chartId || deletingChart) return
+    const session = getSession()
+    if (!session || session.uid === 1) {
+      openAuth('signin')
+      return
+    }
+    const chartLabel = info?.version ? `${displayTitle} · ${info.version}` : displayTitle
+    const ok = await confirm({
+      title: vt(lang, 'chart.action.deleteConfirmTitle'),
+      message: vt(lang, 'chart.action.deleteConfirmMsg', { cid: chartId, name: chartLabel }),
+      confirmLabel: vt(lang, 'chart.action.deleteConfirmBtn'),
+      cancelLabel: ct(lang, 'common.cancel'),
+      danger: true,
+    })
+    if (!ok) return
+    setDeletingChart(true)
+    try {
+      const resp = await operateWikiPage('del', { key: `chart_${chartId}` })
+      if (resp && typeof resp.code === 'number' && resp.code < 0) {
+        toast(String(resp.message || vt(lang, 'chart.action.deleteFailed')), 'error')
+        return
+      }
+      toast(vt(lang, 'chart.action.deleteOk'), 'success')
+      navigate(info?.sid ? `/song/${info.sid}` : '/all_chart', { replace: true })
+    } catch (err) {
+      if (err instanceof BizError && err.code === -1000) {
+        openAuth('signin')
+        return
+      }
+      const msg =
+        err instanceof Error && err.message ? err.message : vt(lang, 'chart.action.deleteFailed')
+      toast(msg, 'error')
+    } finally {
+      setDeletingChart(false)
+    }
+  }
+
   const loadChartDownloads = useCallback(
     async (targetCid: number) => {
       const token = ++dlReqTokenRef.current
@@ -721,6 +865,15 @@ export function ChartPage() {
   }, [dlOpen, dlLoading, dlItems.length])
 
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 860px), (hover: none) and (pointer: coarse)')
+    const sync = () => setIsCompactOrTouch(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+
+  useEffect(() => {
     if (!dlOpen) return
     const onDown = (ev: PointerEvent) => {
       if (dlWrapRef.current && !dlWrapRef.current.contains(ev.target as Node)) {
@@ -751,8 +904,9 @@ export function ChartPage() {
             fallback={info?.sid ? `/song/${info.sid}` : '/all_chart'}
             fallbackLabel={info?.sid ? t('song.eyebrow') : t('nav.charts')}
           />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {chartId && isLoggedIn && info?.isSelf && info?.type !== 2 && (
+          {chartId && isLoggedIn && (
+            <div className="detail-crumb-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {chartId && chartPerms.canPromote && (
               <button
                 type="button"
                 className="btn-white btn-sm"
@@ -775,12 +929,27 @@ export function ChartPage() {
                 </button>
 
                 {dlOpen && (
-                  <div
-                    ref={dlDropRef}
-                    className="clarity-dropdown is-notify is-download-pop"
-                    role="dialog"
-                    aria-label={vt(lang, 'chartDl.title')}
-                  >
+                  <>
+                    {isCompactOrTouch && (
+                      <div
+                        className="clarity-pop-backdrop"
+                        aria-hidden="true"
+                        onPointerDown={(e) => {
+                          e.stopPropagation()
+                        }}
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setDlOpen(false)
+                        }}
+                      />
+                    )}
+                    <div
+                      ref={dlDropRef}
+                      className="clarity-dropdown is-notify is-download-pop"
+                      role="dialog"
+                      aria-label={vt(lang, 'chartDl.title')}
+                    >
                     <div className="notify-pop-head">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <strong style={{ fontSize: 14 }}>{vt(lang, 'chartDl.title')}</strong>
@@ -874,17 +1043,27 @@ export function ChartPage() {
                       <OverlayScrollbar targetRef={dlListRef} />
                     </div>
                   </div>
+                  </>
                 )}
               </div>
             )}
-            {chartId &&
-              isLoggedIn &&
-              (info?.isSelf || info?.isPub || isPublisher(groups) || isAssistant(groups)) && (
-                <Link href={`/chart/${chartId}/edit`} className="btn-white btn-sm">
-                  {t('chart.edit.open')}
-                </Link>
-              )}
-          </div>
+            {chartId && chartPerms.canEdit && (
+              <Link href={`/chart/${chartId}/edit`} className="btn-white btn-sm">
+                {t('chart.edit.open')}
+              </Link>
+            )}
+            {chartId && chartPerms.canDelete && (
+              <button
+                type="button"
+                className="btn-danger-soft btn-sm"
+                disabled={deletingChart}
+                onClick={() => void handleDeleteChart()}
+              >
+                {deletingChart ? vt(lang, 'chart.action.deleting') : vt(lang, 'chart.action.delete')}
+              </button>
+            )}
+              </div>
+            )}
         </div>
 
         {infoError ? (
@@ -911,7 +1090,7 @@ export function ChartPage() {
                   )}
                   <span className="pill-tag">
                     <ModeIcon mode={info?.mode} size={12} />
-                    {modeLabel(info?.mode)}
+                    {formatChartModeLabel(info)}
                   </span>
                   {typeBadge && (
                     <span className={typeBadge.className}>
@@ -926,7 +1105,7 @@ export function ChartPage() {
             </div>
 
             <div className="detail-hero-body is-chart">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="chart-hero-lead" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 {loadingInfo ? (
                   <>
                     <div className="skel-block" style={{ inlineSize: '60%', blockSize: 28 }} />
@@ -941,7 +1120,7 @@ export function ChartPage() {
                       </p>
                     </div>
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', fontSize: 13, color: 'var(--ink-500)' }}>
+                    <div className="chart-hero-credits" style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center', fontSize: 13, color: 'var(--ink-500)' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
                         <AvatarImage
                           src={info?.uid ? avatarUidUrl(info.uid) : undefined}
@@ -1183,66 +1362,68 @@ export function ChartPage() {
                 key={slot.key}
                 className={`first5-slot${isMobileOpen ? ' is-mobile-open' : ''}`}
               >
-                <Link
-                  href={`/player/${slot.data.uid}`}
-                  className="first5-card"
-                  aria-describedby={popId}
-                >
-                  <AvatarImage
-                    src={avatarUidUrl(slot.data.uid)}
-                    seed={slot.data.uid}
-                    alt={slot.data.username}
-                    className="avatar-img avatar-lg"
-                    width={48}
-                    height={48}
-                  />
-                  <div style={{ minInlineSize: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                      <span className={`judge-dot is-j${slot.level}`} />
-                      <strong
-                        style={{
-                          fontSize: 14.5,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {slot.data.username}
-                      </strong>
-                    </div>
-                    <div
-                      className="num"
-                      style={{ fontSize: 12, color: 'var(--ink-400)', marginBlockStart: 3 }}
-                    >
-                      {slot.label} · {new Date(slot.data.time * 1000).toLocaleDateString()}
-                    </div>
-                  </div>
-                </Link>
-
-                <button
-                  type="button"
-                  className="first5-mobile-btn"
-                  aria-expanded={isMobileOpen}
-                  aria-controls={popId}
-                  aria-label={ct(lang, 'chart.first5.detailLabel')}
-                  onClick={() => setOpenFirst5Key((prev) => (prev === slot.key ? null : slot.key))}
-                >
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                    <path
-                      d="M4.25 6.5 8 10.25 11.75 6.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                <div className="first5-card-wrap">
+                  <Link
+                    href={`/player/${slot.data.uid}`}
+                    className="first5-card"
+                    aria-describedby={popId}
+                  >
+                    <AvatarImage
+                      src={avatarUidUrl(slot.data.uid)}
+                      seed={slot.data.uid}
+                      alt={slot.data.username}
+                      className="avatar-img avatar-lg"
+                      width={48}
+                      height={48}
                     />
-                  </svg>
-                </button>
+                    <div style={{ minInlineSize: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                        <span className={`judge-dot is-j${slot.level}`} />
+                        <strong
+                          style={{
+                            fontSize: 14.5,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {slot.data.username}
+                        </strong>
+                      </div>
+                      <div
+                        className="num"
+                        style={{ fontSize: 12, color: 'var(--ink-400)', marginBlockStart: 3 }}
+                      >
+                        {slot.label} · {new Date(slot.data.time * 1000).toLocaleDateString()}
+                      </div>
+                    </div>
+                  </Link>
+
+                  <button
+                    type="button"
+                    className="first5-mobile-btn"
+                    aria-expanded={isMobileOpen}
+                    aria-controls={popId}
+                    aria-label={ct(lang, 'chart.first5.detailLabel')}
+                    onClick={() => setOpenFirst5Key((prev) => (prev === slot.key ? null : slot.key))}
+                  >
+                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                      <path
+                        d="M4.25 6.5 8 10.25 11.75 6.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
 
                 <div
                   id={popId}
                   className="first5-popover"
-                  role="tooltip"
+                  role={isMobileOpen ? 'region' : 'tooltip'}
                   aria-label={ct(lang, 'chart.first5.detailLabel')}
                 >
                   {matched ? (
@@ -1381,7 +1562,11 @@ export function ChartPage() {
               role="tab"
               className="subtab"
               aria-selected={activeTab === tabId}
-              onClick={() => setActiveTab(tabId)}
+              onClick={() => {
+                setJudgeMenuOpen(false)
+                setMobileRankMenu(null)
+                setActiveTab(tabId)
+              }}
             >
               {label}
             </button>
@@ -1391,63 +1576,162 @@ export function ChartPage() {
         {/* Tab 1: Ranking */}
         {activeTab === 'ranking' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="filter-bar chart-rank-filter-bar">
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="chip"
-                  aria-pressed={pro === 0}
-                  onClick={() => setPro(0)}
-                >
-                  {ct(lang, 'chart.ranking.default')}
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  aria-pressed={pro === 1}
-                  onClick={() => setPro(1)}
-                >
-                  {ct(lang, 'chart.ranking.pro')}
-                </button>
-                <span style={{ inlineSize: 1, blockSize: 16, background: 'var(--hairline-mid)', marginInline: 4 }} />
-                <DockFilterMenu<RankJudge>
-                  value={rankJudge}
-                  options={judgeFilterOptions}
-                  ariaLabel={ct(lang, 'chart.ranking.judge.label')}
-                  triggerIcon={rankJudge >= 0 ? <span className={`judge-dot is-j${rankJudge}`} /> : undefined}
-                  triggerLabel={
-                    rankJudge >= 0 ? JUDGE_LABELS[rankJudge] : ct(lang, 'chart.ranking.judge.all')
-                  }
-                  open={judgeMenuOpen}
-                  dockVisible
-                  align="start"
-                  portal
-                  className={`is-inline${rankJudge >= 0 ? ' is-filtered' : ''}`}
-                  onOpen={() => setJudgeMenuOpen(true)}
-                  onClose={() => setJudgeMenuOpen(false)}
-                  onSelect={(val) => setRankJudge(val)}
-                />
-                <span style={{ inlineSize: 1, blockSize: 16, background: 'var(--hairline-mid)', marginInline: 4 }} />
-                {(
-                  [
-                    ['score', t('chart.ranking.sort.score')],
-                    ['combo', t('chart.ranking.sort.combo')],
-                    ['acc', t('chart.ranking.sort.acc')],
-                  ] as Array<[RankSort, string]>
-                ).map(([s, label]) => (
+            <div className="mobile-folded-filters chart-rank-mobile-bar">
+              <DockFilterMenu<0 | 1>
+                value={pro}
+                options={proFilterOptions}
+                ariaLabel={t('chart.tab.ranking')}
+                triggerLabel={mobileProLabel}
+                open={mobileRankMenu === 'pro'}
+                dockVisible
+                align="start"
+                portal
+                className={`is-inline${pro === 1 ? ' is-filtered' : ''}`}
+                onOpen={openMobileProMenu}
+                onClose={closeMobileProMenu}
+                onSelect={(val) => setPro(val)}
+              />
+              <DockFilterMenu<RankJudge>
+                value={rankJudge}
+                options={judgeFilterOptions}
+                ariaLabel={ct(lang, 'chart.ranking.judge.label')}
+                triggerIcon={rankJudge >= 0 ? <span className={`judge-dot is-j${rankJudge}`} /> : undefined}
+                triggerLabel={mobileJudgeLabel}
+                open={mobileRankMenu === 'judge'}
+                dockVisible
+                align="start"
+                portal
+                className={`is-inline${rankJudge >= 0 ? ' is-filtered' : ''}`}
+                onOpen={openMobileJudgeMenu}
+                onClose={closeMobileJudgeMenu}
+                onSelect={(val) => setRankJudge(val)}
+              />
+              <DockFilterMenu<RankSort>
+                value={rankSort}
+                options={sortFilterOptions}
+                ariaLabel={t('chart.ranking.sort')}
+                triggerLabel={mobileSortLabel}
+                open={mobileRankMenu === 'sort'}
+                dockVisible
+                align="end"
+                portal
+                className={`is-inline${rankSort !== 'score' ? ' is-filtered' : ''}`}
+                onOpen={openMobileSortMenu}
+                onClose={closeMobileSortMenu}
+                onSelect={(val) => setRankSort(val)}
+              />
+              <DockFilterMenu<RankMod>
+                value={rankMod}
+                options={modFilterOptions}
+                ariaLabel={t('chart.ranking.modFilter')}
+                triggerLabel={mobileModLabel}
+                open={mobileRankMenu === 'mod'}
+                dockVisible
+                align="end"
+                portal
+                className={`is-inline${rankMod !== 'all' ? ' is-filtered' : ''}`}
+                onOpen={openMobileModMenu}
+                onClose={closeMobileModMenu}
+                onSelect={(val) => setRankMod(val)}
+              />
+            </div>
+
+            {((isLoggedIn && hasMyScore) || canManageRanking) && (
+              <div className="mobile-folded-filters chart-rank-mobile-actions">
+                {isLoggedIn && hasMyScore && (
                   <button
-                    key={s}
+                    type="button"
+                    className="btn-danger-soft"
+                    disabled={deletingMyScore}
+                    onClick={() => void handleDeleteMyScore()}
+                  >
+                    {deletingMyScore && <span className="loading-spinner" aria-hidden="true" />}
+                    {vt(lang, 'chart.action.deleteMyScore')}
+                  </button>
+                )}
+                {canManageRanking && (
+                  <button
+                    type="button"
+                    className="btn-danger-soft"
+                    disabled={clearingRank}
+                    onClick={handleClearRanking}
+                  >
+                    {clearingRank && <span className="loading-spinner" aria-hidden="true" />}
+                    {clearingRank ? t('chart.ranking.clearing') : t('chart.ranking.clear')}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="filter-bar chart-rank-filter-bar desktop-expanded-filters">
+              <div className="chart-rank-controls-row" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <div className="chart-rank-primary-group" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
                     type="button"
                     className="chip"
-                    aria-pressed={rankSort === s}
-                    onClick={() => setRankSort(s)}
+                    aria-pressed={pro === 0}
+                    onClick={() => setPro(0)}
                   >
-                    {label}
+                    {ct(lang, 'chart.ranking.default')}
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className="chip"
+                    aria-pressed={pro === 1}
+                    onClick={() => setPro(1)}
+                  >
+                    {ct(lang, 'chart.ranking.pro')}
+                  </button>
+                  <span
+                    className="chart-rank-sep"
+                    style={{ inlineSize: 1, blockSize: 16, background: 'var(--hairline-mid)', marginInline: 4 }}
+                    aria-hidden="true"
+                  />
+                  <DockFilterMenu<RankJudge>
+                    value={rankJudge}
+                    options={judgeFilterOptions}
+                    ariaLabel={ct(lang, 'chart.ranking.judge.label')}
+                    triggerIcon={rankJudge >= 0 ? <span className={`judge-dot is-j${rankJudge}`} /> : undefined}
+                    triggerLabel={
+                      rankJudge >= 0 ? JUDGE_LABELS[rankJudge] : ct(lang, 'chart.ranking.judge.all')
+                    }
+                    open={judgeMenuOpen}
+                    dockVisible
+                    align="start"
+                    portal
+                    className={`is-inline${rankJudge >= 0 ? ' is-filtered' : ''}`}
+                    onOpen={() => setJudgeMenuOpen(true)}
+                    onClose={() => setJudgeMenuOpen(false)}
+                    onSelect={(val) => setRankJudge(val)}
+                  />
+                </div>
+                <span
+                  className="chart-rank-sep is-group-sep"
+                  style={{ inlineSize: 1, blockSize: 16, background: 'var(--hairline-mid)', marginInline: 4 }}
+                  aria-hidden="true"
+                />
+                <div className="chart-rank-sort-group" style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {(
+                    [
+                      ['score', t('chart.ranking.sort.score')],
+                      ['combo', t('chart.ranking.sort.combo')],
+                      ['acc', t('chart.ranking.sort.acc')],
+                    ] as Array<[RankSort, string]>
+                  ).map(([s, label]) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className="chip"
+                      aria-pressed={rankSort === s}
+                      onClick={() => setRankSort(s)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="chart-rank-mod-group" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 {(
                   [
                     ['all', t('chart.ranking.mod.all')],
@@ -1628,33 +1912,41 @@ export function ChartPage() {
                             {modKeys.length > 0 && <ModIcons value={item.mod} size={24} />}
                           </div>
                           <div className="rank-cell-col is-num" data-col="grade" role="cell">
-                            <div className="grade-cell" tabIndex={hasTooltip ? 0 : undefined}>
-                              {validJudge !== undefined && (
-                                <span className={`judge-dot is-j${validJudge}`} />
-                              )}
-                              <span className={`pill-tag${isTopGrade ? ' is-ink' : ''}`}>
-                                {gradeText}
-                              </span>
-                              {hasTooltip && (
-                                <div className="grade-tooltip mono">
-                                  {hasCounts && (
-                                    <div>
-                                      B:{item.best ?? 0} · C:{item.cool ?? 0} · G:{item.good ?? 0} · M:{item.miss ?? 0}
-                                    </div>
+                            <ScoreGradeBadge
+                              hasTooltip={hasTooltip}
+                              ariaLabel={`${gradeText} ${t('chart.ranking.level')}`}
+                              pill={
+                                <>
+                                  {validJudge !== undefined && (
+                                    <span className={`judge-dot is-j${validJudge}`} />
                                   )}
-                                  {hasModField && (
-                                    <ModIcons
-                                      value={item.mod}
-                                      size={15}
-                                      showLabels
-                                      variant="tooltip"
-                                      none
-                                      noneLabel={t('chart.ranking.mod.none')}
-                                    />
-                                  )}
-                                </div>
-                              )}
-                            </div>
+                                  <span className={`pill-tag${isTopGrade ? ' is-ink' : ''}`}>
+                                    {gradeText}
+                                  </span>
+                                </>
+                              }
+                              tooltip={
+                                hasTooltip ? (
+                                  <>
+                                    {hasCounts && (
+                                      <div>
+                                        B:{item.best ?? 0} · C:{item.cool ?? 0} · G:{item.good ?? 0} · M:{item.miss ?? 0}
+                                      </div>
+                                    )}
+                                    {hasModField && (
+                                      <ModIcons
+                                        value={item.mod}
+                                        size={15}
+                                        showLabels
+                                        variant="tooltip"
+                                        none
+                                        noneLabel={t('chart.ranking.mod.none')}
+                                      />
+                                    )}
+                                  </>
+                                ) : undefined
+                              }
+                            />
                           </div>
                           <div className="rank-cell-col is-num table-score-val" data-col="score" role="cell">
                             {Number.isFinite(item.score) ? item.score.toLocaleString() : '—'}

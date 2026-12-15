@@ -6,7 +6,6 @@ import { useI18n } from '../../i18n'
 import Error404 from '../errors/Error404'
 import { useLoad } from '../../lib/useLoad'
 import { fetchSkinHashList, saveSkinHash, type SkinHashRow } from '../../network/api'
-import { isAdmin } from '../../utils/auth'
 import { vt } from '../../utils/v3Text'
 import { useSingleSheetSelection } from '../../hooks/useSingleSheetSelection'
 
@@ -19,29 +18,24 @@ const toEditRows = (rows: SkinHashRow[]): EditRow[] =>
 
 export default function SkinHash() {
   const { lang, t } = useI18n()
-  const { isLoggedIn, groups } = useAuth()
+  const { isLoggedIn, uid } = useAuth()
   const { toast } = useToast()
-  const hasAdminRole = isLoggedIn && isAdmin(groups)
-
-  useEffect(() => {
-    if (hasAdminRole) {
-      document.title = `${vt(lang, 'admin.skinhash.title')} · Malody V`
-    }
-  }, [lang, hasAdminRole])
 
   const { data, loading } = useLoad<Access>(
     async () => {
-      if (!hasAdminRole) return FALLBACK
-      try {
-        const res = await fetchSkinHashList()
-        return { allowed: true, rows: Array.isArray(res?.data?.list) ? res.data!.list : [] }
-      } catch {
-        return FALLBACK
-      }
+      if (!isLoggedIn) return FALLBACK
+      const res = await fetchSkinHashList()
+      return { allowed: true, rows: Array.isArray(res?.data?.list) ? res.data!.list : [] }
     },
-    [hasAdminRole],
+    [isLoggedIn, uid],
     FALLBACK,
   )
+
+  useEffect(() => {
+    if (data.allowed) {
+      document.title = `${vt(lang, 'admin.skinhash.title')} · Malody V`
+    }
+  }, [lang, data.allowed])
 
   const [rows, setRows] = useState<EditRow[]>([])
   const { getSelectedIndex, selectRow, clearSelection } = useSingleSheetSelection<'skinhash'>()
@@ -115,7 +109,7 @@ export default function SkinHash() {
     }
   }
 
-  if (!hasAdminRole) return <Error404 />
+  if (!isLoggedIn) return <Error404 />
 
   if (loading) {
     return (

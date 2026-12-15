@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
+  BizError,
   fetchChartInfo,
   getSession,
   saveChartInfo,
   type RespChartInfo,
   type RespTagMeta,
 } from '../../network/api'
+import { fetchChartPage, operateWikiPage } from '../../network/pageWeb'
 import { useI18n } from '../../i18n'
 import { useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
 import { useToast } from '../../context/ToastContext'
-import { isAssistant, isOrgMember, isPublisher } from '../../utils/auth'
+import { resolveChartPermissions } from '../../utils/auth'
 import { parsePositiveIntId } from '../../utils/security'
-import { MODE_OPTIONS } from '../../utils/clarityText'
+import { MODE_OPTIONS, ct } from '../../utils/clarityText'
+import { vt } from '../../utils/v3Text'
 import { ClaritySegmented, ClaritySelect } from '../../components/ClarityFormControls'
 
 const parseChartId = (pathname: string, search: string): number | undefined => {
@@ -46,9 +50,10 @@ const parseLengthInput = (raw: string): number | undefined => {
 }
 
 export function ChartEditPage() {
-  const { t } = useI18n()
-  const { location } = useRouter()
-  const { groups, openAuth } = useAuth()
+  const { lang, t } = useI18n()
+  const { location, navigate } = useRouter()
+  const { isLoggedIn, uid: sessionUid, groups, openAuth } = useAuth()
+  const { confirm } = useDialog()
   const { toast } = useToast()
 
   const chartId = useMemo(
@@ -57,6 +62,12 @@ export function ChartEditPage() {
   )
 
   const [info, setInfo] = useState<RespChartInfo | undefined>()
+  const [pageMeta, setPageMeta] = useState<{
+    chartUid?: number
+    chartType?: number
+    canDel?: boolean
+    isAdmin?: boolean
+  }>()
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
 
@@ -73,19 +84,26 @@ export function ChartEditPage() {
   const [selectedTags, setSelectedTags] = useState<number[]>([])
 
   const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saveSuccess, setSaveSuccess] = useState('')
 
-  const hasPubRole = useMemo(() => isPublisher(groups), [groups])
-  const canEditType = useMemo(() => isAssistant(groups), [groups])
-  const canEditHide = useMemo(() => isOrgMember(groups), [groups])
-  const canEditCreator = useMemo(() => isOrgMember(groups), [groups])
-  const metaLocked = useMemo(
-    () => info?.type === 2 && !isOrgMember(groups),
-    [groups, info?.type]
+  const perms = useMemo(
+    () =>
+      resolveChartPermissions({
+        isLoggedIn,
+        sessionUid,
+        groups,
+        info,
+        page: pageMeta,
+      }),
+    [isLoggedIn, sessionUid, groups, info, pageMeta],
   )
+  const { hasPubRole, canEditType, canEditHide, canEditCreator, metaLocked, canDelete } = perms
+  const hasAnyEditableField = !metaLocked || canEditType || canEditCreator
 
   useEffect(() => {
+    setPageMeta(undefined)
     if (!chartId || Number.isNaN(chartId)) {
       setLoadError(t('chart.error.missingId'))
       return
@@ -122,10 +140,26 @@ export function ChartEditPage() {
         if (!cancelled) setLoading(false)
       })
 
+    fetchChartPage(chartId)
+      .then((resp) => {
+        if (cancelled) return
+        const payload = (resp?.data ?? resp ?? {}) as Record<string, any>
+        const chart = (payload.chart ?? {}) as Record<string, any>
+        const rawChartUid = Number(chart.uid ?? chart.author?.id ?? chart.author?.uid)
+        const rawChartType = Number(chart.type)
+        setPageMeta({
+          chartUid: Number.isSafeInteger(rawChartUid) && rawChartUid > 0 ? rawChartUid : undefined,
+          chartType: Number.isInteger(rawChartType) ? rawChartType : undefined,
+          canDel: payload.canDel === true,
+          isAdmin: payload.isAdmin === true,
+        })
+      })
+      .catch(() => {})
+
     return () => {
       cancelled = true
     }
-  }, [chartId, t])
+  }, [chartId, isLoggedIn, sessionUid, t])
 
   const clearFeedback = () => {
     setSaveError('')
@@ -191,7 +225,9 @@ export function ChartEditPage() {
 
     if (canEditType && type !== '') {
       const parsedType = Number(type)
-      if (Number.isFinite(parsedType)) payload.type = parsedType
+      if (Number.isFinite(parsedType) && (parsedType !== 2 || hasPubRole)) {
+        payload.type = parsedType
+      }
     }
 
     if (canEditCreator && creator.trim() !== '') {
@@ -232,6 +268,45 @@ export function ChartEditPage() {
       setSaveError(t('chart.edit.error.save'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDeleteChart = async () => {
+    if (!chartId || deleting) return
+    const session = getSession()
+    if (!session || session.uid === 1) {
+      openAuth('signin')
+      return
+    }
+    const baseTitle = info?.titleOrg || info?.title || `c${chartId}`
+    const chartLabel = info?.version ? `${baseTitle} · ${info.version}` : baseTitle
+    const ok = await confirm({
+      title: vt(lang, 'chart.action.deleteConfirmTitle'),
+      message: vt(lang, 'chart.action.deleteConfirmMsg', { cid: chartId, name: chartLabel }),
+      confirmLabel: vt(lang, 'chart.action.deleteConfirmBtn'),
+      cancelLabel: ct(lang, 'common.cancel'),
+      danger: true,
+    })
+    if (!ok) return
+    setDeleting(true)
+    try {
+      const resp = await operateWikiPage('del', { key: `chart_${chartId}` })
+      if (resp && typeof resp.code === 'number' && resp.code < 0) {
+        toast(String(resp.message || vt(lang, 'chart.action.deleteFailed')), 'error')
+        return
+      }
+      toast(vt(lang, 'chart.action.deleteOk'), 'success')
+      navigate(info?.sid ? `/song/${info.sid}` : '/all_chart', { replace: true })
+    } catch (err) {
+      if (err instanceof BizError && err.code === -1000) {
+        openAuth('signin')
+        return
+      }
+      const msg =
+        err instanceof Error && err.message ? err.message : vt(lang, 'chart.action.deleteFailed')
+      toast(msg, 'error')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -291,6 +366,7 @@ export function ChartEditPage() {
               <input
                 className="clarity-field-control mono"
                 type="text"
+                inputMode="numeric"
                 placeholder="10"
                 value={level}
                 disabled={metaLocked}
@@ -357,6 +433,7 @@ export function ChartEditPage() {
               <input
                 className="clarity-field-control mono"
                 type="text"
+                inputMode="numeric"
                 placeholder="0"
                 value={offset}
                 disabled={metaLocked}
@@ -376,7 +453,9 @@ export function ChartEditPage() {
                   options={[
                     { value: '0', label: 'Alpha' },
                     { value: '1', label: 'Beta' },
-                    ...(hasPubRole ? [{ value: '2', label: 'Stable' }] : []),
+                    ...(hasPubRole || info?.type === 2
+                      ? [{ value: '2', label: 'Stable', disabled: !hasPubRole }]
+                      : []),
                   ]}
                   onChange={(val) => {
                     clearFeedback()
@@ -411,6 +490,7 @@ export function ChartEditPage() {
                 <input
                   className="clarity-field-control mono"
                   type="text"
+                  inputMode="numeric"
                   placeholder="12345"
                   value={creator}
                   onChange={(e) => {
@@ -464,7 +544,18 @@ export function ChartEditPage() {
           {saveSuccess && <p className="dlg-ok">{saveSuccess}</p>}
 
           <div className="form-actions">
-            <button type="submit" className="btn-ink" disabled={saving}>
+            {chartId && canDelete && (
+              <button
+                type="button"
+                className="btn-danger-soft btn-md"
+                style={{ marginInlineEnd: 'auto' }}
+                disabled={deleting || saving}
+                onClick={() => void handleDeleteChart()}
+              >
+                {deleting ? vt(lang, 'chart.action.deleting') : vt(lang, 'chart.action.delete')}
+              </button>
+            )}
+            <button type="submit" className="btn-ink" disabled={saving || deleting || !hasAnyEditableField}>
               {saving && <span className="loading-spinner" aria-hidden="true" />}
               {saving ? t('chart.edit.saving') : t('chart.edit.save')}
             </button>

@@ -10,6 +10,31 @@ type OverlayScrollbarProps = {
 
 const MIN_THUMB_PX = 36
 
+export const SCROLLBAR_DRAG_END_EVENT = 'malody:scrollbar-drag-end'
+
+let viewportDragCount = 0
+
+/** True while the user is actively dragging the main viewport overlay scrollbar. */
+export const isViewportScrollbarDragging = (): boolean => viewportDragCount > 0
+
+const computeThumbMetrics = (
+  trackHeight: number,
+  clientHeight: number,
+  scrollHeight: number,
+  scrollTop: number,
+  maxScroll: number,
+) => {
+  const ratio = clientHeight / Math.max(1, scrollHeight)
+  const thumbHeight = Math.max(
+    MIN_THUMB_PX,
+    Math.min(trackHeight, Math.round(trackHeight * ratio)),
+  )
+  const maxThumbOffset = Math.max(0, trackHeight - thumbHeight)
+  const progress = maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0
+  const thumbY = progress * maxThumbOffset
+  return { thumbHeight, maxThumbOffset, thumbY }
+}
+
 export function OverlayScrollbar({
   targetRef,
   hideDelayMs = 1100,
@@ -30,8 +55,10 @@ export function OverlayScrollbar({
     let rafId: number | null = null
     let isHovering = false
     let isDragging = false
-    let dragStartY = 0
-    let dragStartScrollTop = 0
+    let activePointerId: number | null = null
+    let grabOffset = 0
+    let lastClientY = 0
+    let lastMaxScroll = 0
     let scrollable = false
 
     const readMetrics = () => {
@@ -68,6 +95,11 @@ export function OverlayScrollbar({
       }, hideDelayMs)
     }
 
+    const paintThumb = (thumbHeight: number, thumbY: number) => {
+      thumb.style.height = `${thumbHeight}px`
+      thumb.style.transform = `translate3d(0, ${thumbY.toFixed(2)}px, 0)`
+    }
+
     const syncThumb = () => {
       rafId = null
       const { scrollTop, scrollHeight, clientHeight, maxScroll } = readMetrics()
@@ -83,14 +115,14 @@ export function OverlayScrollbar({
       const trackHeight = rail.clientHeight
       if (trackHeight <= 0) return
 
-      const ratio = clientHeight / Math.max(1, scrollHeight)
-      const thumbHeight = Math.max(MIN_THUMB_PX, Math.min(trackHeight, Math.round(trackHeight * ratio)))
-      const maxThumbOffset = Math.max(0, trackHeight - thumbHeight)
-      const progress = maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0
-      const thumbY = progress * maxThumbOffset
-
-      thumb.style.height = `${thumbHeight}px`
-      thumb.style.transform = `translate3d(0, ${thumbY.toFixed(2)}px, 0)`
+      const { thumbHeight, thumbY } = computeThumbMetrics(
+        trackHeight,
+        clientHeight,
+        scrollHeight,
+        scrollTop,
+        maxScroll,
+      )
+      paintThumb(thumbHeight, thumbY)
     }
 
     const requestSync = () => {
@@ -114,7 +146,9 @@ export function OverlayScrollbar({
       const { scrollTop } = readMetrics()
       const moved = Math.abs(scrollTop - lastScrollTop) > 0.5
       lastScrollTop = scrollTop
-      requestSync()
+      if (!isDragging) {
+        requestSync()
+      }
       if (moved) reveal()
     }
 
@@ -142,54 +176,143 @@ export function OverlayScrollbar({
       }
     }
 
-    const onThumbPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 || !scrollable) return
-      e.preventDefault()
-      e.stopPropagation()
-      isDragging = true
-      dragStartY = e.clientY
-      dragStartScrollTop = readMetrics().scrollTop
-      rail.classList.add('is-dragging', 'is-visible')
-      clearHideTimer()
-      thumb.setPointerCapture(e.pointerId)
-    }
-
-    const onThumbPointerMove = (e: PointerEvent) => {
-      if (!isDragging) return
-      const { maxScroll } = readMetrics()
-      const trackHeight = rail.clientHeight
-      const thumbHeight = thumb.offsetHeight
-      const maxThumbOffset = Math.max(1, trackHeight - thumbHeight)
-      const deltaY = e.clientY - dragStartY
-      const nextTop = Math.min(
-        maxScroll,
-        Math.max(0, dragStartScrollTop + (deltaY / maxThumbOffset) * maxScroll)
-      )
-      scrollToValue(nextTop)
-    }
-
-    const endDrag = (e: PointerEvent) => {
-      if (!isDragging) return
-      isDragging = false
-      rail.classList.remove('is-dragging')
-      if (thumb.hasPointerCapture(e.pointerId)) {
-        thumb.releasePointerCapture(e.pointerId)
+    const setGlobalDragState = (dragging: boolean) => {
+      if (dragging) {
+        document.documentElement.classList.add('is-scrollbar-dragging')
+        if (!isContainerMode) viewportDragCount += 1
+      } else {
+        if (!isContainerMode) viewportDragCount = Math.max(0, viewportDragCount - 1)
+        if (viewportDragCount === 0) {
+          document.documentElement.classList.remove('is-scrollbar-dragging')
+        }
       }
-      scheduleHide()
     }
 
     const onRailPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 || e.target === thumb || !scrollable) return
-      const rect = rail.getBoundingClientRect()
-      const thumbHeight = thumb.offsetHeight
-      const maxThumbOffset = Math.max(1, rect.height - thumbHeight)
-      const clickOffset = Math.min(
-        maxThumbOffset,
-        Math.max(0, e.clientY - rect.top - thumbHeight / 2)
+      if (e.button !== 0) return
+      syncThumb()
+      if (!scrollable) return
+
+      e.preventDefault()
+      e.stopPropagation()
+
+      const metrics = readMetrics()
+      const railRect = rail.getBoundingClientRect()
+      const trackHeight = railRect.height
+      if (trackHeight <= 0 || metrics.maxScroll <= 0) return
+
+      const { thumbHeight, maxThumbOffset, thumbY } = computeThumbMetrics(
+        trackHeight,
+        metrics.clientHeight,
+        metrics.scrollHeight,
+        metrics.scrollTop,
+        metrics.maxScroll,
       )
-      const { maxScroll } = readMetrics()
-      scrollToValue((clickOffset / maxThumbOffset) * maxScroll)
-      reveal()
+
+      const pointerInRailY = e.clientY - railRect.top
+      const hitThumbVertically =
+        pointerInRailY >= thumbY - 2 && pointerInRailY <= thumbY + thumbHeight + 2
+
+      if (hitThumbVertically) {
+        // Grabbed anywhere across the rail width at the thumb's vertical band: lock without jumping
+        grabOffset = pointerInRailY - thumbY
+      } else {
+        // Clicked on track above/below thumb: center thumb on pointer and begin continuous drag
+        grabOffset = thumbHeight / 2
+        const targetThumbY = Math.min(
+          maxThumbOffset,
+          Math.max(0, pointerInRailY - grabOffset),
+        )
+        const nextTop =
+          maxThumbOffset > 0 ? (targetThumbY / maxThumbOffset) * metrics.maxScroll : 0
+        scrollToValue(nextTop)
+        lastScrollTop = nextTop
+        paintThumb(thumbHeight, targetThumbY)
+      }
+
+      isDragging = true
+      activePointerId = e.pointerId
+      lastClientY = e.clientY
+      lastMaxScroll = metrics.maxScroll
+      rail.classList.add('is-dragging', 'is-visible')
+      setGlobalDragState(true)
+      clearHideTimer()
+      try {
+        rail.setPointerCapture(e.pointerId)
+      } catch {
+        // Ignore capture errors on synthetic/unsupported pointers
+      }
+    }
+
+    const onRailPointerMove = (e: PointerEvent) => {
+      if (!isDragging || (activePointerId !== null && e.pointerId !== activePointerId)) return
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        finishDrag(e.pointerId)
+        return
+      }
+
+      const { scrollTop, scrollHeight, clientHeight, maxScroll } = readMetrics()
+      const railRect = rail.getBoundingClientRect()
+      const trackHeight = railRect.height
+      if (trackHeight <= 0 || maxScroll <= 0) return
+
+      const { thumbHeight, maxThumbOffset, thumbY: curThumbY } = computeThumbMetrics(
+        trackHeight,
+        clientHeight,
+        scrollHeight,
+        scrollTop,
+        maxScroll,
+      )
+
+      // If dynamic content (e.g. an already in-flight infinite-scroll batch) changed document
+      // height mid-drag, re-anchor grabOffset to the live thumb position so movement stays
+      // continuous with zero teleport and zero reverse-direction jump.
+      if (Math.abs(maxScroll - lastMaxScroll) > 1) {
+        grabOffset = lastClientY - (railRect.top + curThumbY)
+        lastMaxScroll = maxScroll
+      }
+
+      const targetThumbY = Math.min(
+        maxThumbOffset,
+        Math.max(0, e.clientY - railRect.top - grabOffset),
+      )
+      const nextTop = maxThumbOffset > 0 ? (targetThumbY / maxThumbOffset) * maxScroll : 0
+      lastClientY = e.clientY
+      lastScrollTop = nextTop
+      scrollToValue(nextTop)
+      paintThumb(thumbHeight, targetThumbY)
+    }
+
+    const finishDrag = (pointerId?: number) => {
+      if (!isDragging) return
+      isDragging = false
+      const releaseId = pointerId ?? activePointerId
+      activePointerId = null
+      rail.classList.remove('is-dragging')
+      setGlobalDragState(false)
+      if (releaseId !== null) {
+        try {
+          if (rail.hasPointerCapture(releaseId)) {
+            rail.releasePointerCapture(releaseId)
+          }
+        } catch {
+          // Ignore release errors
+        }
+      }
+      syncThumb()
+      scheduleHide()
+      if (!isContainerMode) {
+        window.dispatchEvent(new CustomEvent(SCROLLBAR_DRAG_END_EVENT))
+      }
+    }
+
+    const onRailPointerUp = (e: PointerEvent) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return
+      finishDrag(e.pointerId)
+    }
+
+    const onLostPointerCapture = () => {
+      finishDrag()
     }
 
     const scrollTarget: EventTarget | null = isContainerMode ? targetRef?.current ?? null : window
@@ -199,10 +322,10 @@ export function OverlayScrollbar({
     rail.addEventListener('pointerenter', onPointerEnter)
     rail.addEventListener('pointerleave', onPointerLeave)
     rail.addEventListener('pointerdown', onRailPointerDown)
-    thumb.addEventListener('pointerdown', onThumbPointerDown)
-    thumb.addEventListener('pointermove', onThumbPointerMove)
-    thumb.addEventListener('pointerup', endDrag)
-    thumb.addEventListener('pointercancel', endDrag)
+    rail.addEventListener('pointermove', onRailPointerMove)
+    rail.addEventListener('pointerup', onRailPointerUp)
+    rail.addEventListener('pointercancel', onRailPointerUp)
+    rail.addEventListener('lostpointercapture', onLostPointerCapture)
 
     let ro: ResizeObserver | null = null
     if (typeof ResizeObserver !== 'undefined') {
@@ -226,6 +349,7 @@ export function OverlayScrollbar({
     syncThumb()
 
     return () => {
+      if (isDragging) finishDrag()
       clearHideTimer()
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       scrollTarget?.removeEventListener('scroll', onScroll)
@@ -233,10 +357,10 @@ export function OverlayScrollbar({
       rail.removeEventListener('pointerenter', onPointerEnter)
       rail.removeEventListener('pointerleave', onPointerLeave)
       rail.removeEventListener('pointerdown', onRailPointerDown)
-      thumb.removeEventListener('pointerdown', onThumbPointerDown)
-      thumb.removeEventListener('pointermove', onThumbPointerMove)
-      thumb.removeEventListener('pointerup', endDrag)
-      thumb.removeEventListener('pointercancel', endDrag)
+      rail.removeEventListener('pointermove', onRailPointerMove)
+      rail.removeEventListener('pointerup', onRailPointerUp)
+      rail.removeEventListener('pointercancel', onRailPointerUp)
+      rail.removeEventListener('lostpointercapture', onLostPointerCapture)
       ro?.disconnect()
       mo?.disconnect()
     }

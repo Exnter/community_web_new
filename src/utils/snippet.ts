@@ -1,11 +1,22 @@
+import { formatFeedbackSnippet, parseFeedbackPayload } from './feedbackPayload'
+
 /**
  * Strips Malody BBCode / Wiki markup and HTML tags to produce a crisp
  * single-line plain-text preview for inbox and notification lists.
  */
-export function stripMessageSnippet(raw: unknown, maxLen = 110): string {
+export function stripMessageSnippet(raw: unknown, maxLen = 110, lang?: string): string {
   if (raw === null || raw === undefined) return ''
-  let s = String(raw).slice(0, 2000)
-  if (!s.trim()) return ''
+  const text = String(raw)
+  if (!text.trim()) return ''
+
+  const parsedFeedback = parseFeedbackPayload(text)
+  if (parsedFeedback) {
+    const formatted = formatFeedbackSnippet(parsedFeedback, lang)
+    if (formatted.length > maxLen) return `${formatted.slice(0, maxLen).trimEnd()}…`
+    return formatted
+  }
+
+  let s = text.slice(0, 2000)
   s = s
     .replace(/\[img:[^\]]*\]/gi, '[图片]')
     .replace(/\[https?:\/\/[^\s\]]+\s+([^\]]+)\]/gi, '$1')

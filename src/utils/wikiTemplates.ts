@@ -1,4 +1,5 @@
-import { avatarUidUrl, avatarUrl, coverUrl, modeLabel } from "./formatters";
+import { avatarUidUrl, avatarUrl, coverUrl } from "./formatters";
+import { formatChartModeLabel } from "./chartMode";
 import { URLS } from "../lib/urls";
 import type { RespWikiTemplate } from "../network/api";
 import {
@@ -192,7 +193,7 @@ const buildTemplateHtml = (
       c.title
     )}"/></a><div class="right"><div class="g_tmpl_event_head"><p class="title"><img class="g_tmpl_mode" src="/static/img/mode/mode-${
       c.mode
-    }.png" alt="${escapeHtml(modeLabel(c.mode))}"/><a class="g_tmpl_event_link textfix" href="${chartLink(
+    }.png" alt="${escapeHtml(formatChartModeLabel({ mode: c.mode, version: c.version }))}"/><a class="g_tmpl_event_link textfix" href="${chartLink(
       c.id
     )}">${escapeHtml(
       c.title || (c.id ? `Chart #${c.id}` : "")

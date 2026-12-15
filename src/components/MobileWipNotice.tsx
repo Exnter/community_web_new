@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '../i18n'
 import { ct } from '../utils/clarityText'
+import { isFeedbackInspectFrame } from '../utils/feedbackTarget'
 import ClarityDialog from './ClarityDialog'
 
 const STORAGE_KEY = 'malody.mobileWipNotice.dismissedAt'
 /** Suppress re-showing the mobile notice for 12 hours after dismissal */
 const COOLDOWN_MS = 12 * 60 * 60 * 1000
 const MOBILE_MEDIA_QUERY = '(max-width: 860px)'
+const FINE_POINTER_MEDIA_QUERY = '(hover: hover) and (pointer: fine)'
+
+const isFinePointerDevice = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia(FINE_POINTER_MEDIA_QUERY).matches
 
 let memoryDismissedAt = 0
 
@@ -40,8 +47,10 @@ const writeDismissedAt = (ts: number) => {
 export function MobileWipNotice() {
   const { lang } = useI18n()
   const [open, setOpen] = useState(false)
+  const inspectFrame = isFeedbackInspectFrame()
 
   useEffect(() => {
+    if (inspectFrame) return
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
     const mq = window.matchMedia(MOBILE_MEDIA_QUERY)
 
@@ -61,12 +70,16 @@ export function MobileWipNotice() {
     const onChange = (ev: MediaQueryListEvent) => evaluate(ev.matches)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
-  }, [])
+  }, [inspectFrame])
 
   const handleDismiss = useCallback(() => {
     writeDismissedAt(Date.now())
     setOpen(false)
   }, [])
+
+  if (inspectFrame) return null
+
+  const allowAutoFocus = open && isFinePointerDevice()
 
   return (
     <ClarityDialog
@@ -111,7 +124,7 @@ export function MobileWipNotice() {
           type="button"
           className="btn-ink mobile-wip-ok"
           onClick={handleDismiss}
-          autoFocus
+          autoFocus={allowAutoFocus || undefined}
         >
           {ct(lang, 'mobile.wip.ok')}
         </button>

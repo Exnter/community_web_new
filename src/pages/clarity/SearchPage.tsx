@@ -201,6 +201,13 @@ export function SearchPage() {
     loadResults(searchType, keyword, true)
   }
 
+  const handleClearKeyword = () => {
+    setKeyword('')
+    if (hasSearched || activeKeyword) {
+      void loadResults(searchType, '', true)
+    }
+  }
+
   const switchType = (nextType: SearchType) => {
     setSearchType(nextType)
     if (keyword.trim()) {
@@ -228,19 +235,57 @@ export function SearchPage() {
           )}
         </div>
 
-        <form className="search-row" onSubmit={handleSubmit}>
-          <label className="floating-search">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'var(--ink-400)', flex: 'none' }} aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
-            </svg>
+        <form className="search-row is-foldable" onSubmit={handleSubmit}>
+          <div className="floating-search has-mobile-inline-actions">
+            <button
+              type="submit"
+              className="search-inline-submit"
+              aria-label={t('search.submit')}
+              disabled={loading}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ color: 'var(--ink-400)', flex: 'none' }} aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+              </svg>
+            </button>
             <input
               type="search"
+              enterKeyHint="search"
+              aria-label={t('search.title')}
               value={keyword}
               placeholder={t('search.keyword.placeholder')}
               onChange={(e) => setKeyword(e.target.value)}
             />
-          </label>
+            <span className="search-mobile-inline-actions">
+              {keyword.length > 0 && (
+                <button
+                  type="button"
+                  className="dock-clear-icon-btn"
+                  aria-label={ct(lang, 'common.clearSearch')}
+                  title={ct(lang, 'common.clearSearch')}
+                  onClick={handleClearKeyword}
+                >
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <path d="M4.25 4.25 11.75 11.75M11.75 4.25 4.25 11.75" />
+                  </svg>
+                </button>
+              )}
+              <button
+                type="submit"
+                className="search-inline-go-btn"
+                aria-label={t('search.submit')}
+                disabled={loading}
+              >
+                {loading ? (
+                  <span className="loading-spinner" aria-hidden="true" />
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3.25 8h9.5M8.75 3.75 13 8l-4.25 4.25" />
+                  </svg>
+                )}
+              </button>
+            </span>
+          </div>
           <button type="submit" className="btn-ink chart-search-submit" disabled={loading}>
             {loading && <span className="loading-spinner" aria-hidden="true" />}
             {loading ? t('search.loading') : t('search.submit')}
@@ -305,7 +350,7 @@ export function SearchPage() {
                   href={`/wiki/${item.pid}`}
                   className="topic-card stagger-item"
                 >
-                  <strong style={{ fontSize: 15, color: 'var(--ink-900)' }}>
+                  <strong className="search-topic-title" style={{ fontSize: 15, color: 'var(--ink-900)' }}>
                     {item.title}
                   </strong>
                   <span className="pill-tag mono">Wiki #{item.pid}</span>
@@ -325,7 +370,7 @@ export function SearchPage() {
                       width={28}
                       height={28}
                     />
-                    <strong style={{ fontSize: 15, color: 'var(--ink-900)' }}>
+                    <strong className="search-topic-title" style={{ fontSize: 15, color: 'var(--ink-900)' }}>
                       {item.username}
                     </strong>
                   </div>

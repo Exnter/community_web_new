@@ -1,4 +1,4 @@
-import { useMemo, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react'
 import { Link } from '../context/RouterContext'
 import { useAuth } from '../context/AuthContext'
 import type { Locale } from '../i18n'
@@ -8,7 +8,8 @@ import { getOrgParam } from '../utils/locale'
 import { loadWikiTemplate } from '../utils/wikiTemplateCache'
 import type { WikiTemplate } from '../utils/wiki'
 import { applyTemplateHtml, renderTemplateHtml } from '../utils/wikiTemplates'
-import { chartTypeBadge, coverUrl, modeLabel } from '../utils/formatters'
+import { chartTypeBadge, coverUrl } from '../utils/formatters'
+import { formatChartModeLabel } from '../utils/chartMode'
 import { sanitizeHtml } from '../utils/security'
 import ModeIcon from './ModeIcon'
 import BeatmapCardBg from './BeatmapCardBg'
@@ -347,6 +348,16 @@ export function WikiContent({
 }: WikiContentProps) {
   const { lang, t } = useI18n()
   const { uid: sessionUid } = useAuth()
+  const localBodyRef = useRef<HTMLDivElement | null>(null)
+  const setBodyRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      localBodyRef.current = node
+      if (contentRef && 'current' in contentRef) {
+        ;(contentRef as { current: HTMLDivElement | null }).current = node
+      }
+    },
+    [contentRef]
+  )
 
   const segments = useMemo<WikiSegment[]>(() => {
     if (!baseHtml) return []
@@ -459,9 +470,37 @@ export function WikiContent({
   const goalLabel = t('wiki.template.goal')
   const emptyLabel = t('wiki.template.empty')
 
+  useEffect(() => {
+    const root = localBodyRef.current
+    if (!root) return
+
+    const hideBrokenImg = (img: HTMLImageElement) => {
+      img.dataset.wikiBroken = '1'
+      img.style.display = 'none'
+    }
+
+    const onErrorCapture = (ev: Event) => {
+      const target = ev.target
+      if (target instanceof HTMLImageElement) {
+        hideBrokenImg(target)
+      }
+    }
+
+    root.addEventListener('error', onErrorCapture, true)
+    root.querySelectorAll('img').forEach((img) => {
+      if (img.complete && img.naturalWidth === 0) {
+        hideBrokenImg(img)
+      }
+    })
+
+    return () => {
+      root.removeEventListener('error', onErrorCapture, true)
+    }
+  }, [segments, feishuUrl])
+
   if (feishuUrl) {
     return (
-      <div ref={contentRef} className="wiki-body wiki-feishu-wrap">
+      <div ref={setBodyRef} className="wiki-body wiki-feishu-wrap">
         <div className="wiki-feishu-bar">
           <span className="wiki-feishu-meta">
             {lang.startsWith('zh')
@@ -496,7 +535,7 @@ export function WikiContent({
   }
 
   return (
-    <div ref={contentRef} className="wiki-body">
+    <div ref={setBodyRef} className="wiki-body">
       {segments.map((seg, segIdx) => {
         if (seg.type === 'html') {
           return (
@@ -564,7 +603,7 @@ export function WikiContent({
                         {c.mode !== undefined && (
                           <span className="pill-tag">
                             <ModeIcon mode={c.mode} size={12} />
-                            {modeLabel(c.mode)}
+                            {formatChartModeLabel({ mode: c.mode, version: c.version })}
                           </span>
                         )}
                         {c.version && <span className="pill-tag">{c.version}</span>}

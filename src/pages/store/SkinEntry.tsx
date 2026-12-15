@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { PageShell } from '../../components/PageShell'
-import { Link } from '../../context/RouterContext'
+import { Link, useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
 import { useDialog } from '../../context/DialogContext'
@@ -26,6 +26,11 @@ import {
   validateUploadImage,
 } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
+import {
+  normalizeSkinCoverUrl,
+  parseOptionalSkinStatus,
+  skinStatusBadge,
+} from '../../utils/skinMeta'
 
 const MODE_BITS: { bit: number; modeId: number; label: string }[] = [
   { bit: 1, modeId: 0, label: 'Key' },
@@ -52,15 +57,16 @@ const previewSrc = (img: string) => {
 
 type UploadKind = 'cover' | 'skin' | 'preview'
 
-const initialSkinId = () => new URLSearchParams(window.location.search).get('id') ?? ''
-
 export default function SkinEntry() {
   const { lang, t } = useI18n()
+  const { location } = useRouter()
   const { isLoggedIn } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
 
-  const [skinId, setSkinId] = useState<string>(initialSkinId)
+  const [skinId, setSkinId] = useState<string>(
+    () => new URLSearchParams(location.search).get('id') ?? '',
+  )
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
   const [minv, setMinv] = useState('')
@@ -71,8 +77,14 @@ export default function SkinEntry() {
   const [coverSrc, setCoverSrc] = useState('')
   const [skinLink, setSkinLink] = useState('')
   const [saving, setSaving] = useState(false)
+  const [statusSaving, setStatusSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
+
+  useEffect(() => {
+    const nextId = new URLSearchParams(location.search).get('id') ?? ''
+    setSkinId((prev) => (prev === nextId ? prev : nextId))
+  }, [location.search])
 
   useEffect(() => {
     document.title = `${vt(lang, skinId ? 'skinEntry.editTitle' : 'skinEntry.title')} · Malody V`
@@ -86,7 +98,7 @@ export default function SkinEntry() {
     { bit: 16, label: t('Phone Portrait') },
   ]
 
-  const { data: pageData } = useLoad<Record<string, any>>(
+  const { data: pageData, reload: reloadPageData } = useLoad<Record<string, any>>(
     async () => {
       if (!isLoggedIn) return {}
       const resp = await fetchUploadSign({ type: 'skin', ...(skinId ? { id: skinId } : {}) })
@@ -99,6 +111,16 @@ export default function SkinEntry() {
   const btnStable = isLoggedIn && pageData.btn_stable === true
   const btnBeta = isLoggedIn && pageData.btn_beta === true
   const canEdit = isLoggedIn && pageData.can_edit !== false
+  const currentStatus = parseOptionalSkinStatus(pageData.skin?.status ?? pageData.status)
+  const currentStatusBadge = skinStatusBadge(currentStatus)
+  const currentStatusHint =
+    currentStatus === 2
+      ? vt(lang, 'skinEntry.statusStableHint')
+      : currentStatus === 1
+        ? vt(lang, 'skinEntry.statusBetaHint')
+        : currentStatus === 0
+          ? vt(lang, 'skinEntry.statusAlphaHint')
+          : ''
 
   useEffect(() => {
     const skin: Record<string, any> = pageData.skin ?? {}
@@ -109,7 +131,9 @@ export default function SkinEntry() {
     setMaxv(String(skin.clientmax ?? ''))
     setModeBits(MODE_BITS.filter((b) => (num(skin.mode, 0) & b.bit) !== 0).map((b) => b.bit))
     setPlatBits([1, 2, 4, 8, 16].filter((bit) => (num(skin.platform, 0) & bit) !== 0))
-    setCoverSrc(String(skin.cover_url ?? skin.cover ?? ''))
+    const rawCover = String(skin.cover ?? '')
+    const rawCoverUrl = String(skin.cover_url ?? '')
+    setCoverSrc(rawCover || rawCoverUrl ? normalizeSkinCoverUrl(rawCover, rawCoverUrl) : '')
     setSkinLink(String(skin.link ?? ''))
     const rawPreview =
       pageData.preview ?? (typeof skin.preview === 'string' ? skin.preview.split('|') : skin.preview)
@@ -156,6 +180,7 @@ export default function SkinEntry() {
       const id = num(resp?.data?.id ?? resp?.id, 0)
       toast('Skin saved successfully', 'success')
       if (id > 0 && !skinId) setSkinId(String(id))
+      else reloadPageData()
     } catch {
       toast(t('Editing is available for active account'), 'error')
     } finally {
@@ -164,18 +189,26 @@ export default function SkinEntry() {
   }
 
   const handleStatus = async (stat: number) => {
-    if (!skinId) return
+    if (!skinId || statusSaving) return
     const ok = await confirm({
-      title: stat === 2 ? 'Set Stable' : 'Set Beta',
-      message: 'Change skin status now? Unsaved changes will be lost.',
+      title: stat === 2 ? vt(lang, 'skinEntry.setStableTitle') : vt(lang, 'skinEntry.setBetaTitle'),
+      message: vt(lang, 'skinEntry.setStatusMsg'),
       confirmLabel: t('Confirm'),
     })
     if (!ok) return
+    setStatusSaving(true)
     try {
-      await setSkinStatus({ status: stat, id: skinId })
-      toast('Skin status changed successfully', 'success')
+      const resp = await setSkinStatus({ status: stat, id: skinId })
+      if (resp && typeof resp.code === 'number' && resp.code < 0) {
+        toast(String(resp.message || t('Operation failed')), 'error')
+        return
+      }
+      toast(vt(lang, 'skinEntry.setStatusOk'), 'success')
+      reloadPageData()
     } catch {
       toast(t('Operation failed'), 'error')
+    } finally {
+      setStatusSaving(false)
     }
   }
 
@@ -288,6 +321,15 @@ export default function SkinEntry() {
       </section>
 
       <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        {skinId && currentStatusBadge && (
+          <div className="skin-entry-status-bar">
+            <span className="skin-entry-status-label">{vt(lang, 'skinEntry.statusLabel')}</span>
+            <span className={currentStatusBadge.className}>{currentStatusBadge.label}</span>
+            {currentStatusHint && (
+              <span className="skin-entry-status-hint">{currentStatusHint}</span>
+            )}
+          </div>
+        )}
         {!skinId && (
           <div className="clarity-notice">
             Please save the basic info first before uploading cover, preview images, and the skin package.
@@ -384,13 +426,23 @@ export default function SkinEntry() {
               {skinId ? t('Save') : t('Next')}
             </button>
             {btnStable && (
-              <button type="button" className="btn-white" onClick={() => void handleStatus(2)}>
-                Stable
+              <button
+                type="button"
+                className="btn-white"
+                disabled={statusSaving}
+                onClick={() => void handleStatus(2)}
+              >
+                {vt(lang, 'skinEntry.setStableTitle')}
               </button>
             )}
             {btnBeta && (
-              <button type="button" className="btn-white" onClick={() => void handleStatus(1)}>
-                Beta
+              <button
+                type="button"
+                className="btn-white"
+                disabled={statusSaving}
+                onClick={() => void handleStatus(1)}
+              >
+                {vt(lang, 'skinEntry.setBetaTitle')}
               </button>
             )}
             <BackLink

@@ -28,6 +28,7 @@ import {
   playerBannerUrl,
   playerLabelUrl,
 } from '../../utils/formatters'
+import { formatChartModeLabel } from '../../utils/chartMode'
 import { chartStatsForMode, groupBadgeTone, isRedName, regionMap, resolvePlayerNameColor } from '../../utils/profile'
 import { seedPlayerNameColor } from '../../hooks/usePlayerBanners'
 import { parsePositiveIntId, sanitizeHref } from '../../utils/security'
@@ -42,6 +43,7 @@ import ClarityDialog from '../../components/ClarityDialog'
 import ModeIcon from '../../components/ModeIcon'
 import BeatmapCardBg, { pickBeatmapBgUrl } from '../../components/BeatmapCardBg'
 import ExpandableRegion, { ExpandChevron } from '../../components/ExpandableRegion'
+import LoadMoreButton from '../../components/LoadMoreButton'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import { BeatmapSkeletonGrid } from '../../components/Skeletons'
 import { usePageAmbient } from '../../context/AmbientBackdropContext'
@@ -87,7 +89,7 @@ const GROUP_NAMES: Record<number, string> = {
   6: 'Artist',
   7: 'Architect',
   8: 'Assistant',
-  9: 'Organization',
+  9: 'Organizer',
   11: 'Sponsor',
 }
 
@@ -253,6 +255,26 @@ export function PlayerPage() {
   const [rankLoading, setRankLoading] = useState(false)
   const [rankError, setRankError] = useState('')
   const [selectedMode, setSelectedMode] = useState<number | undefined>(undefined)
+  const perfTabsRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = perfTabsRef.current
+    if (!el) return
+    const sync = () => {
+      el.classList.toggle('has-scroll-left', el.scrollLeft > 4)
+      el.classList.toggle('has-scroll-right', el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+    }
+    sync()
+    el.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('resize', sync)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    ro?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
+      ro?.disconnect()
+    }
+  }, [infoLoading, ranks.length, rankLoading, lang])
 
   const [recentScores, setRecentScores] = useState<RespPlayerRecentScoreItem[]>([])
   const [recentLoading, setRecentLoading] = useState(false)
@@ -265,8 +287,14 @@ export function PlayerPage() {
 
   const [charts, setCharts] = useState<RespPlayerChartItem[]>([])
   const [chartLoading, setChartLoading] = useState(false)
+  const [chartsLoadingMore, setChartsLoadingMore] = useState(false)
+  const [chartsHasMore, setChartsHasMore] = useState(false)
+  const [chartsNext, setChartsNext] = useState<number | undefined>(undefined)
   const [chartError, setChartError] = useState('')
+  const [chartsLoadMoreError, setChartsLoadMoreError] = useState('')
   const [chartsExpanded, setChartsExpanded] = useState(false)
+  const chartsReqTokenRef = useRef(0)
+  const chartsLoadingMoreRef = useRef(false)
 
   const [labels, setLabels] = useState<RespPlayerLabelItem[]>([])
   const [labelOffset, setLabelOffset] = useState(0)
@@ -290,6 +318,20 @@ export function PlayerPage() {
   const [bioState, setBioState] = useState({ loading: true, hasContent: false })
   const [bioExpanded, setBioExpanded] = useState(false)
   const [metaExpanded, setMetaExpanded] = useState(false)
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 860px)').matches
+      : false
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 860px)')
+    const sync = () => setIsMobileViewport(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
 
   const handleBioStatus = useCallback((status: { loading: boolean; hasContent: boolean }) => {
     setBioState((prev) =>
@@ -306,6 +348,12 @@ export function PlayerPage() {
     setSelectedMode(undefined)
     setRecentExpanded(false)
     setActivityExpanded(false)
+    chartsReqTokenRef.current += 1
+    chartsLoadingMoreRef.current = false
+    setChartsLoadingMore(false)
+    setChartsHasMore(false)
+    setChartsNext(undefined)
+    setChartsLoadMoreError('')
     setChartsExpanded(false)
     setBioExpanded(false)
     setMetaExpanded(false)
@@ -445,14 +493,22 @@ export function PlayerPage() {
         if (resp.code !== 0) {
           setChartError(t('player.error.charts'))
           setCharts([])
+          setChartsHasMore(false)
+          setChartsNext(undefined)
         } else {
-          setCharts(resp.data ?? [])
+          const items = resp.data ?? []
+          const more = Boolean(resp.hasMore && resp.next !== undefined && items.length > 0)
+          setCharts(items)
+          setChartsHasMore(more)
+          setChartsNext(more ? resp.next : undefined)
         }
       })
       .catch((err) => {
         if (cancelled || isAbortError(err)) return
         console.error(err)
         setChartError(t('player.error.charts'))
+        setChartsHasMore(false)
+        setChartsNext(undefined)
       })
       .finally(() => {
         if (!cancelled) setChartLoading(false)
@@ -463,6 +519,55 @@ export function PlayerPage() {
       controller.abort()
     }
   }, [openedViaAchieveRoute, playerId, t])
+
+  const handleLoadMoreCharts = useCallback(async () => {
+    if (!playerId || chartsLoadingMoreRef.current || !chartsHasMore || chartsNext === undefined) {
+      return
+    }
+    const token = chartsReqTokenRef.current
+    chartsLoadingMoreRef.current = true
+    setChartsLoadingMore(true)
+    setChartsLoadMoreError('')
+
+    let cursor: number | undefined = chartsNext
+    let more: boolean = chartsHasMore
+    const pagesPerClick = 2
+
+    try {
+      for (let step = 0; step < pagesPerClick; step += 1) {
+        if (!more || cursor === undefined) break
+        const resp = await fetchPlayerCharts({ uid: playerId, from: cursor }, { priority: 'normal' })
+        if (token !== chartsReqTokenRef.current) return
+        if (resp.code !== 0 || !resp.data) {
+          setChartsLoadMoreError(t('player.error.charts'))
+          return
+        }
+        const batch = resp.data
+        setCharts((prev) => {
+          if (batch.length === 0) return prev
+          const seen = new Set(prev.map((item) => item.cid))
+          const fresh = batch.filter((item) => !seen.has(item.cid))
+          return fresh.length > 0 ? [...prev, ...fresh] : prev
+        })
+        const nextCursor = resp.next
+        more = Boolean(
+          resp.hasMore && nextCursor !== undefined && nextCursor !== cursor && batch.length > 0
+        )
+        cursor = more ? nextCursor : undefined
+        setChartsHasMore(more)
+        setChartsNext(cursor)
+      }
+    } catch (err) {
+      if (token !== chartsReqTokenRef.current) return
+      console.error(err)
+      setChartsLoadMoreError(t('player.error.charts'))
+    } finally {
+      if (token === chartsReqTokenRef.current) {
+        chartsLoadingMoreRef.current = false
+        setChartsLoadingMore(false)
+      }
+    }
+  }, [chartsHasMore, chartsNext, playerId, t])
 
   // Auto-scroll straight to Achievements when opened via /accounts/user/achieve/:uid
   useEffect(() => {
@@ -496,6 +601,7 @@ export function PlayerPage() {
   }, [labels.length])
 
   const canScrollLabels = !isNarrowBadges && labels.length > labelVisibleCount
+  const canToggleLabels = canScrollLabels || (isNarrowBadges && labels.length > 2)
 
   useEffect(() => {
     if (!canScrollLabels || labelExpanded || labelPaused) return
@@ -637,6 +743,17 @@ export function PlayerPage() {
     info as unknown as Record<string, unknown> | undefined,
     activeRank?.mode,
   )
+  // 创作谱面区块跨全部模式展示，标题总数优先采用玩家档案的全模式汇总（全部加载完毕后以真实条目数为准）
+  const { stable: allStableCharts, unstable: allUnstableCharts } = chartStatsForMode(
+    info as unknown as Record<string, unknown> | undefined,
+    undefined,
+  )
+  const reportedTotalCharts = allStableCharts + allUnstableCharts
+  const exactTotalCharts = !chartsHasMore
+    ? charts.length
+    : reportedTotalCharts > charts.length
+      ? reportedTotalCharts
+      : null
   const chartSlotValue = info?.chartSlot ?? info?.slot ?? info?.count_0
 
   const joinedDate = toDateValue(info?.regtime)
@@ -728,7 +845,7 @@ export function PlayerPage() {
       <section className="player-head-wrap">
         <div className="detail-crumb-row">
           <BackLink fallback="/page/all/player" fallbackLabel={t('nav.players')} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="detail-crumb-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {playerId && (
               <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
                 UID {playerId}
@@ -745,7 +862,7 @@ export function PlayerPage() {
               </>
             )}
             {isLoggedIn && sessionUid && playerId && sessionUid !== playerId && (
-              <Link href={`/talk/user/${sessionUid}/${playerId}`} className="btn-white btn-sm">
+              <Link href={`/talk/user/${playerId}/${sessionUid}`} className="btn-white btn-sm">
                 {ct(lang, 'player.action.message')}
               </Link>
             )}
@@ -804,17 +921,17 @@ export function PlayerPage() {
                           ))}
                         </div>
                         <div className="player-subline">
-                          <span>{formatRegion(areaValue)}</span>
+                          <span className="player-subline-item">{formatRegion(areaValue)}</span>
                           {joinedDate && (
                             <>
-                              <span aria-hidden="true">·</span>
-                              <span className="num">
+                              <span className="player-subline-sep" aria-hidden="true">·</span>
+                              <span className="player-subline-item num">
                                 {t('player.profile.joinedLabel')} {joinedDate.toLocaleDateString()}
                               </span>
                             </>
                           )}
-                          <span aria-hidden="true">·</span>
-                          <span className="num">
+                          <span className="player-subline-sep" aria-hidden="true">·</span>
+                          <span className="player-subline-item num">
                             {lastPlayDate
                               ? `${t('player.profile.lastPlayLabel')} ${lastPlayDate.toLocaleDateString()}`
                               : `${t('player.profile.lastPlayLabel')} ${t('player.profile.lastPlay.never')}`}
@@ -850,24 +967,28 @@ export function PlayerPage() {
                   >
                     <div className="player-meta-drawer-inner">
                       <dl className="player-master-meta-grid">
-                        <div className="player-master-meta-item">
-                          <dt>{ct(lang, 'player.meta.region')}</dt>
-                          <dd>{formatRegion(areaValue)}</dd>
-                        </div>
-                        <div className="player-master-meta-item">
-                          <dt>{t('player.profile.joinedLabel')}</dt>
-                          <dd className="num">
-                            {joinedDate ? joinedDate.toLocaleDateString() : t('player.profile.unknown')}
-                          </dd>
-                        </div>
-                        <div className="player-master-meta-item">
-                          <dt>{t('player.profile.lastPlayLabel')}</dt>
-                          <dd className="num">
-                            {lastPlayDate
-                              ? lastPlayDate.toLocaleDateString()
-                              : t('player.profile.lastPlay.never')}
-                          </dd>
-                        </div>
+                        {!isMobileViewport && (
+                          <>
+                            <div className="player-master-meta-item">
+                              <dt>{ct(lang, 'player.meta.region')}</dt>
+                              <dd>{formatRegion(areaValue)}</dd>
+                            </div>
+                            <div className="player-master-meta-item">
+                              <dt>{t('player.profile.joinedLabel')}</dt>
+                              <dd className="num">
+                                {joinedDate ? joinedDate.toLocaleDateString() : t('player.profile.unknown')}
+                              </dd>
+                            </div>
+                            <div className="player-master-meta-item">
+                              <dt>{t('player.profile.lastPlayLabel')}</dt>
+                              <dd className="num">
+                                {lastPlayDate
+                                  ? lastPlayDate.toLocaleDateString()
+                                  : t('player.profile.lastPlay.never')}
+                              </dd>
+                            </div>
+                          </>
+                        )}
                         <div className="player-master-meta-item">
                           <dt>{t('player.profile.goldLabel')}</dt>
                           <dd className="num">
@@ -955,6 +1076,7 @@ export function PlayerPage() {
                     sortedRanks.length > 0 && (
                       <div className="player-perf-tabs-row">
                         <div
+                          ref={perfTabsRef}
                           className="player-perf-tabs"
                           role="tablist"
                           aria-label={ct(lang, 'player.aria.modes')}
@@ -1060,7 +1182,7 @@ export function PlayerPage() {
         <section className="section-block">
           <div className="section-bar">
             <h2>{ct(lang, 'player.nav.bio')}</h2>
-            {bioState.hasContent && (
+            {bioState.hasContent && !isMobileViewport && (
               <button
                 type="button"
                 className="btn-ghost expand-toggle-btn"
@@ -1078,7 +1200,7 @@ export function PlayerPage() {
             touid={playerId}
             passLang
             emptyText={t('player.wiki.empty')}
-            maxHeight={bioExpanded ? undefined : 360}
+            maxHeight={bioExpanded || isMobileViewport ? undefined : 360}
             hideIfEmpty={!canEditProfile}
             className="player-bio-body"
             onStatusChange={handleBioStatus}
@@ -1196,7 +1318,7 @@ export function PlayerPage() {
                           {item.mode !== undefined && (
                             <span className="score-feed-mode">
                               <ModeIcon mode={item.mode} size={12} />
-                              {modeLabel(item.mode)}
+                              {formatChartModeLabel({ mode: item.mode, version })}
                             </span>
                           )}
                         </div>
@@ -1357,7 +1479,7 @@ export function PlayerPage() {
                     {ct(lang, 'player.badges.title')}
                     <span className="section-count-num num">({labels.length})</span>
                   </h2>
-                  {canScrollLabels && (
+                  {canToggleLabels && (
                     <button
                       type="button"
                       className="btn-ghost expand-toggle-btn"
@@ -1386,9 +1508,15 @@ export function PlayerPage() {
                 </div>
                 <div
                   ref={labelViewportRef}
-                  className="label-viewport"
-                  onPointerEnter={() => setLabelPaused(true)}
-                  onPointerLeave={() => setLabelPaused(false)}
+                  className={`label-viewport${labelExpanded ? ' is-expanded' : ''}`}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === 'touch') return
+                    setLabelPaused(true)
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType === 'touch') return
+                    setLabelPaused(false)
+                  }}
                 >
                   <div
                     className={`label-track${labelAnimate ? ' is-animated' : ''}${labelExpanded ? ' is-expanded' : ''}`}
@@ -1564,12 +1692,18 @@ export function PlayerPage() {
                 <div className="section-bar">
                   <h2>
                     {ct(lang, 'player.nav.charts')}
-                    {charts.length > 0 && (
-                      <span className="section-count-num num">({charts.length})</span>
+                    {(charts.length > 0 || reportedTotalCharts > 0) && (
+                      <span className="section-count-num num">
+                        (
+                        {exactTotalCharts !== null
+                          ? numFmt.format(exactTotalCharts)
+                          : `${numFmt.format(charts.length)}+`}
+                        )
+                      </span>
                     )}
                   </h2>
                   <div className="player-section-actions">
-                    {charts.length > 4 && (
+                    {(charts.length > 4 || chartsHasMore) && (
                       <button
                         type="button"
                         className="btn-ghost expand-toggle-btn"
@@ -1578,14 +1712,17 @@ export function PlayerPage() {
                       >
                         {chartsExpanded
                           ? ct(lang, 'player.section.showLess')
-                          : `${ct(lang, 'player.section.showMore')} (+${charts.length - 4})`}
+                          : exactTotalCharts !== null
+                            ? `${ct(lang, 'player.section.showMore')} (+${numFmt.format(Math.max(0, exactTotalCharts - 4))})`
+                            : `${ct(lang, 'player.section.showMore')} (+${numFmt.format(Math.max(0, charts.length - 4))}+)`}
                         <ExpandChevron expanded={chartsExpanded} />
                       </button>
                     )}
-                    {charts.length > 4 && charts.length === 15 && (
-                      <span className="player-section-sep" aria-hidden="true" />
-                    )}
-                    {charts.length === 15 && (
+                    {(charts.length > 4 || chartsHasMore) &&
+                      (chartsHasMore || charts.length >= 15) && (
+                        <span className="player-section-sep" aria-hidden="true" />
+                      )}
+                    {(chartsHasMore || charts.length >= 15) && (
                       <Link
                         href={
                           chartKeyword
@@ -1657,7 +1794,7 @@ export function PlayerPage() {
                           <div className="bm-meta bm-authored-meta">
                             <span className="pill-tag">
                               <ModeIcon mode={c.mode} size={12} />
-                              {modeLabel(c.mode)}
+                              {formatChartModeLabel({ mode: c.mode, version: versionText })}
                             </span>
                             {versionText && (
                               <span className="bm-chart-ver" title={versionText}>
@@ -1704,18 +1841,43 @@ export function PlayerPage() {
                   }
                   const headCharts = charts.slice(0, 4)
                   const tailCharts = charts.slice(4)
+                  const chartsLoadMeta =
+                    exactTotalCharts !== null
+                      ? `${numFmt.format(charts.length)} / ${numFmt.format(exactTotalCharts)}`
+                      : `${numFmt.format(charts.length)}+`
                   return (
                     <div className="expand-stack">
                       <div className="beatmap-grid stagger-list">
                         {headCharts.map(renderChartCard)}
                       </div>
-                      {tailCharts.length > 0 && (
+                      {(tailCharts.length > 0 || chartsHasMore) && (
                         <ExpandableRegion
                           expanded={chartsExpanded}
                           bleed
-                          bodyClassName="beatmap-grid is-expand-tail"
+                          bodyClassName="player-charts-expand-tail"
                         >
-                          {tailCharts.map(renderChartCard)}
+                          {tailCharts.length > 0 && (
+                            <div className="beatmap-grid is-expand-tail">
+                              {tailCharts.map(renderChartCard)}
+                            </div>
+                          )}
+                          {chartsLoadMoreError && (
+                            <div
+                              className="clarity-notice is-error"
+                              style={{ marginBlockStart: 14 }}
+                            >
+                              {chartsLoadMoreError}
+                            </div>
+                          )}
+                          {chartsHasMore && (
+                            <LoadMoreButton
+                              label={t('charts.loadMore')}
+                              loadingLabel={t('charts.loading')}
+                              loading={chartsLoadingMore}
+                              meta={chartsLoadMeta}
+                              onClick={() => void handleLoadMoreCharts()}
+                            />
+                          )}
                         </ExpandableRegion>
                       )}
                     </div>
@@ -1738,8 +1900,7 @@ export function PlayerPage() {
               <h2>{displayName}</h2>
               <button
                 type="button"
-                className="circle-pill"
-                style={{ inlineSize: 32, blockSize: 32, boxShadow: 'none', background: 'var(--canvas)' }}
+                className="circle-pill dlg-close-btn"
                 onClick={() => setBannerLightboxOpen(false)}
                 aria-label={ct(lang, 'common.close')}
               >
@@ -1750,7 +1911,7 @@ export function PlayerPage() {
               <img
                 src={bannerSrc}
                 alt={`${displayName} banner`}
-                style={{ inlineSize: '100%', borderRadius: 16 }}
+                style={{ display: 'block', inlineSize: '100%', blockSize: 'auto', flex: 'none', borderRadius: 16 }}
                 referrerPolicy="no-referrer"
               />
             </div>
@@ -1771,8 +1932,7 @@ export function PlayerPage() {
               <h2>{renderedAchieve.name}</h2>
               <button
                 type="button"
-                className="circle-pill"
-                style={{ inlineSize: 32, blockSize: 32, boxShadow: 'none', background: 'var(--canvas)' }}
+                className="circle-pill dlg-close-btn"
                 onClick={() => setSelectedAchieve(null)}
                 aria-label={ct(lang, 'common.close')}
               >
@@ -1818,8 +1978,7 @@ export function PlayerPage() {
               <h2>{ct(lang, 'player.badges.title')} #{renderedLabel.item}</h2>
               <button
                 type="button"
-                className="circle-pill"
-                style={{ inlineSize: 32, blockSize: 32, boxShadow: 'none', background: 'var(--canvas)' }}
+                className="circle-pill dlg-close-btn"
                 onClick={() => setSelectedLabel(null)}
                 aria-label={ct(lang, 'common.close')}
               >
@@ -1830,7 +1989,7 @@ export function PlayerPage() {
               <img
                 src={playerLabelUrl(renderedLabel.item)}
                 alt={`Badge ${renderedLabel.item}`}
-                style={{ inlineSize: '100%', borderRadius: 16 }}
+                style={{ display: 'block', inlineSize: '100%', blockSize: 'auto', flex: 'none', borderRadius: 16 }}
                 referrerPolicy="no-referrer"
               />
               {renderedLabel.count > 1 && (

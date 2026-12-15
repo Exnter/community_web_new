@@ -107,8 +107,9 @@ export default function FriendList() {
                   </Link>
                   {myUid && targetUid > 0 && myUid !== targetUid && (
                     <Link
-                      href={`/talk/user/${myUid}/${targetUid}`}
-                      className="btn-white btn-sm"
+                      href={`/talk/user/${targetUid}/${myUid}`}
+                      className="btn-white btn-sm friend-msg-btn"
+                      data-stop-row-click="true"
                     >
                       {vt(lang, 'friends.message')}
                     </Link>

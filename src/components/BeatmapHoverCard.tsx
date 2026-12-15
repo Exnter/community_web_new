@@ -14,6 +14,11 @@ import {
 import { useI18n } from '../i18n'
 import { Link } from '../context/RouterContext'
 import { chartTypeBadge, modeLabel } from '../utils/formatters'
+import {
+  compareChartsByModeCategory,
+  extractKeyCount,
+  formatChartModeLabel,
+} from '../utils/chartMode'
 import { ct } from '../utils/clarityText'
 import ModeIcon from './ModeIcon'
 import OverlayScrollbar from './OverlayScrollbar'
@@ -67,6 +72,7 @@ const writeCache = (sid: number, items: RespSongChartsItem[], hasMore: boolean) 
 type BeatmapHoverCardProps = {
   item: BeatmapCardItem
   activeMode?: number
+  activeKeyCounts?: number[]
   isOpen: boolean
   onRequestOpen: (sid: number) => void
   onRequestClose: (sid: number) => void
@@ -77,6 +83,7 @@ type BeatmapHoverCardProps = {
 export function BeatmapHoverCard({
   item,
   activeMode = -1,
+  activeKeyCounts = [],
   isOpen,
   onRequestOpen,
   onRequestClose,
@@ -145,6 +152,7 @@ export function BeatmapHoverCard({
   const [isScrollable, setIsScrollable] = useState(false)
   const [revealedFromLoad, setRevealedFromLoad] = useState(false)
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
+  const [dialogMounted, setDialogMounted] = useState(false)
 
   const clearTimers = () => {
     if (openTimerRef.current !== null) {
@@ -241,8 +249,12 @@ export function BeatmapHoverCard({
     setFlipAbove(spaceBelow < 310 && spaceAbove > spaceBelow)
   }
 
+  const canHoverDevice = () =>
+    typeof window !== 'undefined' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches
+
   const handlePointerEnter = (e: PointerEvent<HTMLDivElement>) => {
-    if (!canPopover || e.pointerType === 'touch') return
+    if (!canPopover || e.pointerType === 'touch' || !canHoverDevice()) return
     lastPointerRef.current = { x: e.clientX, y: e.clientY }
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current)
@@ -262,7 +274,7 @@ export function BeatmapHoverCard({
   }
 
   const handleSlotPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!canPopover || e.pointerType === 'touch') return
+    if (!canPopover || e.pointerType === 'touch' || !canHoverDevice()) return
     lastPointerRef.current = { x: e.clientX, y: e.clientY }
     if (isOpen) {
       updateTintTargetsFromClient(e.clientX, e.clientY)
@@ -287,24 +299,26 @@ export function BeatmapHoverCard({
 
   const sortedCharts = useMemo(() => {
     if (charts.length === 0) return []
+    const activeKeySet = activeMode === 0 && activeKeyCounts.length > 0 ? new Set(activeKeyCounts) : null
     return [...charts].sort((a, b) => {
       if (activeMode >= 0) {
         const aMatch = a.mode === activeMode ? 0 : 1
         const bMatch = b.mode === activeMode ? 0 : 1
         if (aMatch !== bMatch) return aMatch - bMatch
       }
-      const aType = a.type ?? -1
-      const bType = b.type ?? -1
-      if (aType !== bType) return bType - aType // Stable (2) -> Beta (1) -> Alpha (0)
-      const aMode = a.mode ?? 99
-      const bMode = b.mode ?? 99
-      if (aMode !== bMode) return aMode - bMode
-      return (a.level ?? 0) - (b.level ?? 0)
+      if (activeKeySet) {
+        const ak = extractKeyCount(a)
+        const bk = extractKeyCount(b)
+        const aKeyMatch = ak !== undefined && activeKeySet.has(ak) ? 0 : 1
+        const bKeyMatch = bk !== undefined && activeKeySet.has(bk) ? 0 : 1
+        if (aKeyMatch !== bKeyMatch) return aKeyMatch - bKeyMatch
+      }
+      return compareChartsByModeCategory(a, b)
     })
-  }, [charts, activeMode])
+  }, [charts, activeMode, activeKeyCounts])
 
   const isColdPending =
-    isOpen && canPopover && !error && charts.length === 0 && !readCache(item.sid)
+    wantsCharts && canPopover && !error && charts.length === 0 && !readCache(item.sid)
   const isFetching = loading || isColdPending
 
   useLayoutEffect(() => {
@@ -639,7 +653,7 @@ export function BeatmapHoverCard({
               </span>
             )}
             {formatUpdated && (
-              <span className="bm-meta-num num" style={{ marginInlineStart: 'auto' }}>
+              <span className="bm-meta-num bm-meta-date num">
                 {formatUpdated(item.lastedit)}
               </span>
             )}
@@ -657,6 +671,7 @@ export function BeatmapHoverCard({
           onClick={(e) => {
             e.preventDefault()
             e.stopPropagation()
+            setDialogMounted(true)
             setMobileSheetOpen(true)
           }}
         >
@@ -721,7 +736,12 @@ export function BeatmapHoverCard({
                           : chart.type === 1
                             ? 'is-beta'
                             : 'is-alpha'
-                      const isModeDim = activeMode >= 0 && chart.mode !== activeMode
+                      const chartKey = extractKeyCount(chart)
+                      const isModeDim =
+                        (activeMode >= 0 && chart.mode !== activeMode) ||
+                        (activeMode === 0 &&
+                          activeKeyCounts.length > 0 &&
+                          (chartKey === undefined || !activeKeyCounts.includes(chartKey)))
                       const hotValue =
                         typeof chart.hot === 'number' && Number.isFinite(chart.hot) && chart.hot >= 0
                           ? chart.hot
@@ -735,7 +755,7 @@ export function BeatmapHoverCard({
                         >
                           <span className="bm-pop-mode">
                             <ModeIcon mode={chart.mode} size={13} />
-                            <span>{modeLabel(chart.mode)}</span>
+                            <span>{formatChartModeLabel(chart)}</span>
                           </span>
                           <span className="bm-pop-ver" title={chart.version || `c${chart.cid}`}>
                             {chart.version || `c${chart.cid}`}
@@ -793,10 +813,11 @@ export function BeatmapHoverCard({
         </div>
       )}
 
-      {canPopover && (
+      {canPopover && (dialogMounted || mobileSheetOpen) && (
         <ClarityDialog
           open={mobileSheetOpen}
           onClose={() => setMobileSheetOpen(false)}
+          onExited={() => setDialogMounted(false)}
           className="bm-mobile-sheet"
           ariaLabel={item.title}
         >
@@ -844,7 +865,12 @@ export function BeatmapHoverCard({
                   const badge = chartTypeBadge(chart.type)
                   const statusCls =
                     chart.type === 2 ? 'is-stable' : chart.type === 1 ? 'is-beta' : 'is-alpha'
-                  const isModeDim = activeMode >= 0 && chart.mode !== activeMode
+                  const chartKey = extractKeyCount(chart)
+                  const isModeDim =
+                    (activeMode >= 0 && chart.mode !== activeMode) ||
+                    (activeMode === 0 &&
+                      activeKeyCounts.length > 0 &&
+                      (chartKey === undefined || !activeKeyCounts.includes(chartKey)))
                   const hotValue =
                     typeof chart.hot === 'number' && Number.isFinite(chart.hot) && chart.hot >= 0
                       ? chart.hot
@@ -858,7 +884,7 @@ export function BeatmapHoverCard({
                     >
                       <span className="bm-pop-mode">
                         <ModeIcon mode={chart.mode} size={14} />
-                        <span>{modeLabel(chart.mode)}</span>
+                        <span>{formatChartModeLabel(chart)}</span>
                       </span>
                       <span className="bm-pop-ver">{chart.version || `c${chart.cid}`}</span>
                       <span className="bm-pop-hot num">

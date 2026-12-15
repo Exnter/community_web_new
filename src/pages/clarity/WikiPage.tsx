@@ -223,6 +223,9 @@ export function WikiPage() {
   const [templateResps, setTemplateResps] = useState<Array<RespWikiTemplate | null> | undefined>()
   const [draft, setDraft] = useState('')
   const [editMode, setEditMode] = useState(false)
+  const [mobileEditorTab, setMobileEditorTab] = useState<'edit' | 'preview'>('edit')
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false)
+  const mobileActionsRef = useRef<HTMLDivElement>(null)
 
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -241,11 +244,31 @@ export function WikiPage() {
       setLangValue(LOCALE_TO_DB_LANG[lang] ?? 1)
     }
     setEditMode(false)
+    setMobileEditorTab('edit')
+    setMobileActionsOpen(false)
     setSaveError('')
     setSaveSuccess('')
     setManageError('')
     setManageSuccess('')
   }, [params, lang])
+
+  useEffect(() => {
+    if (!mobileActionsOpen) return
+    const onPointerDown = (ev: PointerEvent) => {
+      if (mobileActionsRef.current && !mobileActionsRef.current.contains(ev.target as Node)) {
+        setMobileActionsOpen(false)
+      }
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMobileActionsOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [mobileActionsOpen])
 
   useEffect(() => {
     if (!wikiKey) {
@@ -729,13 +752,14 @@ export function WikiPage() {
   const showEditBarActions = canEditCurrentWiki && editMode
   const showCrumbEdit = canEditCurrentWiki && !editMode
   const showHeadBar = visibleLangs.length > 0 || showAdminActions || showEditBarActions
+  const mobileActionsLabel = lang === 'en' ? 'More' : '操作'
 
   return (
     <>
       <section className="page-head">
         <div className="detail-crumb-row">
           <BackLink fallback={backHref} fallbackLabel={ct(lang, 'common.back')} />
-          <div className="wiki-crumb-actions">
+          <div className="wiki-crumb-actions desktop-expanded-filters">
             {showCrumbEdit && (
               <button
                 type="button"
@@ -743,6 +767,7 @@ export function WikiPage() {
                 onClick={() => {
                   setSaveError('')
                   setSaveSuccess('')
+                  setMobileEditorTab('edit')
                   setEditMode(true)
                 }}
               >
@@ -769,6 +794,102 @@ export function WikiPage() {
               <Link href="/wiki/create" className="btn-ghost">
                 {ct(lang, 'flyout.wiki.create')}
               </Link>
+            )}
+          </div>
+          <div className="wiki-mobile-actions-wrap" ref={mobileActionsRef}>
+            <button
+              type="button"
+              className="btn-white btn-sm wiki-mobile-actions-btn"
+              aria-haspopup="menu"
+              aria-expanded={mobileActionsOpen}
+              onClick={() => setMobileActionsOpen((v) => !v)}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <circle cx="3" cy="8" r="1.4" />
+                <circle cx="8" cy="8" r="1.4" />
+                <circle cx="13" cy="8" r="1.4" />
+              </svg>
+              <span>{mobileActionsLabel}</span>
+            </button>
+            {mobileActionsOpen && (
+              <>
+                <div
+                  className="clarity-pop-backdrop"
+                  aria-hidden="true"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setMobileActionsOpen(false)
+                  }}
+                />
+                <div
+                  className="clarity-dropdown is-wiki-actions"
+                  role="menu"
+                  aria-label={mobileActionsLabel}
+                >
+                  <div className="account-menu-list">
+                    {showCrumbEdit && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMobileActionsOpen(false)
+                          setSaveError('')
+                          setSaveSuccess('')
+                          setMobileEditorTab('edit')
+                          setEditMode(true)
+                        }}
+                      >
+                        {t('wiki.edit')}
+                      </button>
+                    )}
+                    {params.pid && (
+                      <Link
+                        href={`/page/change?pid=${params.pid}`}
+                        role="menuitem"
+                        onClick={() => setMobileActionsOpen(false)}
+                      >
+                        {vt(lang, 'wiki.action.history')}
+                      </Link>
+                    )}
+                    {showWikiCategories && (
+                      <Link
+                        href="/page/all/cate"
+                        role="menuitem"
+                        onClick={() => setMobileActionsOpen(false)}
+                      >
+                        {vt(lang, 'nav.cate')}
+                      </Link>
+                    )}
+                    <Link
+                      href="/page/latest"
+                      role="menuitem"
+                      onClick={() => setMobileActionsOpen(false)}
+                    >
+                      {vt(lang, 'nav.latest')}
+                    </Link>
+                    <Link
+                      href="/search?type=wiki"
+                      role="menuitem"
+                      onClick={() => setMobileActionsOpen(false)}
+                    >
+                      {ct(lang, 'flyout.wiki.search')}
+                    </Link>
+                    {canCreateWiki && (
+                      <Link
+                        href="/wiki/create"
+                        role="menuitem"
+                        onClick={() => setMobileActionsOpen(false)}
+                      >
+                        {ct(lang, 'flyout.wiki.create')}
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -884,19 +1005,44 @@ export function WikiPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {locked && <div className="clarity-notice is-mist">{t('wiki.locked')}</div>}
             {saveError && <div className="clarity-notice is-error">{saveError}</div>}
+            <div className="wiki-editor-tabs" role="tablist" aria-label={t('wiki.editing')}>
+              <button
+                type="button"
+                role="tab"
+                className="chip"
+                aria-selected={mobileEditorTab === 'edit'}
+                aria-pressed={mobileEditorTab === 'edit'}
+                onClick={() => setMobileEditorTab('edit')}
+              >
+                {t('wiki.editing')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className="chip"
+                aria-selected={mobileEditorTab === 'preview'}
+                aria-pressed={mobileEditorTab === 'preview'}
+                onClick={() => setMobileEditorTab('preview')}
+              >
+                {t('wiki.preview')}
+              </button>
+            </div>
             <div className="wiki-editor-grid">
-              <div className="surface-sheet form-stack">
+              <div
+                className={`surface-sheet form-stack wiki-editor-pane${mobileEditorTab !== 'edit' ? ' is-hidden-mobile' : ''}`}
+              >
                 <span className="form-label">{t('wiki.editing')}</span>
                 <textarea
-                  className="clarity-textarea mono"
+                  className="clarity-textarea mono wiki-editor-textarea"
                   value={draft}
                   placeholder={t('wiki.draft.placeholder')}
                   onChange={(e) => setDraft(e.target.value)}
                   rows={20}
-                  style={{ minBlockSize: 420 }}
                 />
               </div>
-              <div className="surface-sheet form-stack">
+              <div
+                className={`surface-sheet form-stack wiki-editor-pane${mobileEditorTab !== 'preview' ? ' is-hidden-mobile' : ''}`}
+              >
                 <span className="form-label">{t('wiki.preview')}</span>
                 <div
                   className="wiki-body"
@@ -904,6 +1050,26 @@ export function WikiPage() {
                 />
               </div>
             </div>
+            {canEditCurrentWiki && (
+              <div className="wiki-editor-sticky-bar">
+                <button
+                  type="button"
+                  className="btn-white btn-sm"
+                  onClick={() => setEditMode(false)}
+                >
+                  {t('wiki.edit.cancel')}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ink btn-sm"
+                  disabled={saving}
+                  onClick={performSave}
+                >
+                  {saving && <span className="loading-spinner" aria-hidden="true" />}
+                  {saving ? t('wiki.save.saving') : t('wiki.save')}
+                </button>
+              </div>
+            )}
           </div>
         ) : error ? (
           <div className="empty-state">
@@ -912,7 +1078,10 @@ export function WikiPage() {
               <button
                 type="button"
                 className="btn-ink btn-sm"
-                onClick={() => setEditMode(true)}
+                onClick={() => {
+                  setMobileEditorTab('edit')
+                  setEditMode(true)
+                }}
               >
                 {t('wiki.edit')}
               </button>

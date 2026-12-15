@@ -17,7 +17,8 @@ import { useAuth } from '../../context/AuthContext'
 import { usePageAmbient } from '../../context/AmbientBackdropContext'
 import { isOrgMember } from '../../utils/auth'
 import { seedPlayerBanners } from '../../hooks/usePlayerBanners'
-import { chartTypeBadge, coverUrl, modeLabel } from '../../utils/formatters'
+import { chartTypeBadge, coverUrl } from '../../utils/formatters'
+import { formatChartModeLabel } from '../../utils/chartMode'
 import { buildEventStatus, parseEventDate } from '../../utils/events'
 import { parsePositiveIntId } from '../../utils/security'
 import RankingBars, {
@@ -387,13 +388,13 @@ export function EventDetailPage() {
       <section className="page-head" style={{ gap: 14 }}>
         <div className="detail-crumb-row">
           <BackLink fallback="/score/event" fallbackLabel={t('nav.events')} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {canManage && eventId && (
+          {canManage && eventId && (
+            <div className="detail-crumb-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Link href={`/score/event/edit?eid=${eventId}`} className="btn-white btn-sm">
                 {t('events.edit.open')}
               </Link>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {infoError ? (
@@ -454,6 +455,17 @@ export function EventDetailPage() {
           <div className="beatmap-grid stagger-list">
             {charts.map((c) => {
               const badge = chartTypeBadge(c.type)
+              const versionText = (c.version ?? '').trim()
+              const hasLevelInVersion =
+                typeof c.level === 'number' &&
+                Number.isFinite(c.level) &&
+                c.level > 0 &&
+                new RegExp(`(?:^|[^a-z0-9])lv\\.?\\s*${c.level}(?!\\d)`, 'i').test(versionText)
+              const showLevelPill =
+                typeof c.level === 'number' &&
+                Number.isFinite(c.level) &&
+                c.level > 0 &&
+                !hasLevelInVersion
               return (
                 <Link
                   key={c.cid}
@@ -480,10 +492,10 @@ export function EventDetailPage() {
                     <div className="bm-meta">
                       <span className="pill-tag">
                         <ModeIcon mode={c.mode} size={12} />
-                        {modeLabel(c.mode)}
+                        {formatChartModeLabel({ mode: c.mode, version: versionText })}
                       </span>
-                      {c.version && <span className="pill-tag">{c.version}</span>}
-                      {c.level !== undefined && (
+                      {versionText && <span className="pill-tag">{versionText}</span>}
+                      {showLevelPill && (
                         <span className="pill-tag mono">Lv.{c.level}</span>
                       )}
                       {badge && (

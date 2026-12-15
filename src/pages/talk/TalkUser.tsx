@@ -12,6 +12,10 @@ import { getJson } from '../../network/api'
 import { avatarUidUrl } from '../../utils/formatters'
 import { formatTime, num } from '../../utils/data'
 import { vt } from '../../utils/v3Text'
+import {
+  FEEDBACK_TARGET_UID,
+  parseFeedbackPayload,
+} from '../../utils/feedbackPayload'
 import AvatarImage from '../../components/AvatarImage'
 
 type TopicUserItem = {
@@ -24,6 +28,7 @@ type TopicUserItem = {
   last_content?: string
   last_msg?: string
   content?: string
+  feedbackContent?: string
 }
 
 type TalkUserState = {
@@ -65,6 +70,17 @@ const normalize = (res: unknown, guest: number): TalkUserState => {
   }
 }
 
+const extractThreadRawPreview = (item: TopicUserItem): string =>
+  String(
+    item.preview ??
+      item.last_content ??
+      item.last_msg ??
+      item.content ??
+      item.meta?.last_content ??
+      item.meta?.content ??
+      '',
+  )
+
 export default function TalkUser() {
   const { lang } = useI18n()
   const { isLoggedIn, uid } = useAuth()
@@ -72,6 +88,7 @@ export default function TalkUser() {
 
   const [guest, setGuest] = useState(() => (num(sp.get('guest'), 0) === 1 ? 1 : 0))
   const [page, setPage] = useState(() => Math.max(1, num(sp.get('page'), 1)))
+  const [feedbackOnly, setFeedbackOnly] = useState(false)
 
   useEffect(() => {
     document.title = `${vt(lang, 'talk.inbox.title')} · Malody V`
@@ -90,9 +107,22 @@ export default function TalkUser() {
     EMPTY,
   )
 
-  const displayItems: TopicUserItem[] = data.items
-
   const profileUid = num(data.user?.id, uid ?? 0)
+  const isUid33Viewer = profileUid === FEEDBACK_TARGET_UID || uid === FEEDBACK_TARGET_UID
+
+  useEffect(() => {
+    if (!isUid33Viewer && feedbackOnly) {
+      setFeedbackOnly(false)
+    }
+  }, [isUid33Viewer, feedbackOnly])
+
+  const displayItems: TopicUserItem[] =
+    isUid33Viewer && feedbackOnly
+      ? data.items.filter(
+          (item) =>
+            parseFeedbackPayload(item.feedbackContent ?? extractThreadRawPreview(item)) !== null,
+        )
+      : data.items
 
   const switchBox = (nextGuest: number) => {
     if (nextGuest === guest) return
@@ -137,6 +167,16 @@ export default function TalkUser() {
           >
             {vt(lang, 'talk.inbox.tabOut')}
           </button>
+          {isUid33Viewer && (
+            <button
+              type="button"
+              className="chip v3-fb-filter-chip"
+              aria-pressed={feedbackOnly}
+              onClick={() => setFeedbackOnly((prev) => !prev)}
+            >
+              {vt(lang, 'talk.feedback.filterChip')}
+            </button>
+          )}
         </div>
       </section>
 
@@ -160,25 +200,91 @@ export default function TalkUser() {
         ) : (
           <div className="v3-list-sheet">
             {displayItems.map((item, i) => {
+              const rawPreview = extractThreadRawPreview(item)
+              const directFeedback = parseFeedbackPayload(rawPreview)
+              const feedback = directFeedback ?? parseFeedbackPayload(item.feedbackContent)
               const host = item.host_user ?? {}
               const send = item.send_user ?? {}
+              const hostId = num(host.id, feedback ? FEEDBACK_TARGET_UID : 0)
+              const sendId = num(send.id, 0)
               const peer = guest === 1 ? host : send
               const peerId = num(peer.id, 0)
               const peerName = String(peer.username ?? 'Player')
-              const href = `/talk/user/${host.id ?? 0}/${send.id ?? 0}`
+              const href = `/talk/user/${hostId}/${sendId}`
               const count = num(item.meta?.count, 0)
               const timeStr = item.last_reply_str ?? formatTime(item.last_reply)
-              const snippet = stripMessageSnippet(
-                item.preview ??
-                  item.last_content ??
-                  item.last_msg ??
-                  item.content ??
-                  item.meta?.last_content ??
-                  item.meta?.content,
-              )
+
+              if (feedback) {
+                const descSnippet = directFeedback
+                  ? feedback.description.replace(/\s+/g, ' ').trim()
+                  : stripMessageSnippet(rawPreview, 110, lang)
+                return (
+                  <Link
+                    key={`${href}-${i}`}
+                    href={href}
+                    className="v3-row-card v3-inbox-card is-feedback"
+                  >
+                    <AvatarImage
+                      src={avatarUidUrl(peerId)}
+                      seed={peerId || peerName}
+                      alt={peerName}
+                      width={40}
+                      height={40}
+                      className="avatar-img"
+                    />
+                    <div className="v3-row-main">
+                      <div className="v3-row-title">
+                        <span className="v3-fb-pill">{vt(lang, 'talk.feedback.badge')}</span>
+                        <span style={{ fontSize: 12.5, color: 'var(--ink-400)' }}>
+                          {vt(lang, guest === 1 ? 'talk.inbox.to' : 'talk.inbox.from')}
+                        </span>
+                        <strong>{peerName}</strong>
+                        <span
+                          className="num"
+                          style={{ fontSize: 12, color: 'var(--ink-400)', marginInlineStart: 4 }}
+                        >
+                          {timeStr}
+                        </span>
+                      </div>
+
+                      <div className="v3-fb-inbox-meta">
+                        <span className="v3-fb-path-pill mono">{feedback.url}</span>
+                        {feedback.modules.length > 0 && (
+                          <>
+                            <span className="v3-fb-mod-pill is-count">
+                              {vt(lang, 'talk.feedback.moduleCount', {
+                                count: feedback.modules.length,
+                              })}
+                            </span>
+                            {feedback.modules.slice(0, 2).map((tag, idx) => (
+                              <span key={`${tag}-${idx}`} className="v3-fb-mod-pill">
+                                #{tag}
+                              </span>
+                            ))}
+                          </>
+                        )}
+                      </div>
+
+                      {descSnippet ? (
+                        <div className="v3-row-sub v3-snippet-clamp">{descSnippet}</div>
+                      ) : null}
+                    </div>
+                    <div className="v3-row-trail">
+                      {count > 0 && (
+                        <span className="pill-tag num">
+                          {vt(lang, 'talk.inbox.replies', { count })}
+                        </span>
+                      )}
+                      <span className="v3-row-arrow" aria-hidden="true">→</span>
+                    </div>
+                  </Link>
+                )
+              }
+
+              const snippet = stripMessageSnippet(rawPreview)
 
               return (
-                <Link key={`${href}-${i}`} href={href} className="v3-row-card">
+                <Link key={`${href}-${i}`} href={href} className="v3-row-card v3-inbox-card">
                   <AvatarImage
                     src={avatarUidUrl(peerId)}
                     seed={peerId || peerName}
@@ -198,10 +304,7 @@ export default function TalkUser() {
                       </span>
                     </div>
                     {snippet ? (
-                      <div
-                        className="v3-row-sub"
-                        style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                      >
+                      <div className="v3-row-sub v3-snippet-clamp">
                         {snippet}
                       </div>
                     ) : null}
@@ -212,7 +315,7 @@ export default function TalkUser() {
                         {vt(lang, 'talk.inbox.replies', { count })}
                       </span>
                     )}
-                    <span style={{ fontSize: 13, color: 'var(--ink-400)' }}>→</span>
+                    <span className="v3-row-arrow" aria-hidden="true">→</span>
                   </div>
                 </Link>
               )

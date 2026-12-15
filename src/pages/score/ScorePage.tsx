@@ -10,6 +10,7 @@ import { useI18n, t as i18nT } from '../../i18n'
 import { showNotify } from '../../lib/notify'
 import Error404 from '../errors/Error404'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
+import ScoreGradeBadge from '../../components/ScoreGradeBadge'
 import AvatarImage from '../../components/AvatarImage'
 import ModeIcon from '../../components/ModeIcon'
 import FloatingPageRail from '../../components/FloatingPageRail'
@@ -26,7 +27,8 @@ type ScorePageSnapshot = {
   pageSize: number
 }
 import { fetchScorePage, operateScore } from '../../network/pageContent'
-import { avatarUidUrl, avatarUrl, coverUrl, modeLabel } from '../../utils/formatters'
+import { avatarUidUrl, avatarUrl, coverUrl } from '../../utils/formatters'
+import { formatChartModeLabel } from '../../utils/chartMode'
 import { asString as s, num as n, asArray, floatFormat } from '../../utils/data'
 import type { AnyRec as Rec } from '../../utils/data'
 import type { WebResp } from '../../network/pageBase'
@@ -502,7 +504,7 @@ export default function ScorePage() {
         </div>
 
         <div className="page-head-row">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, minInlineSize: 0, maxInlineSize: '100%' }}>
             {song.cover && (
               <Link href={chartHref} style={{ flex: 'none', display: 'block' }}>
                 <img
@@ -513,8 +515,8 @@ export default function ScorePage() {
                 />
               </Link>
             )}
-            <div>
-              <h1>
+            <div style={{ minInlineSize: 0, flex: '1 1 auto' }}>
+              <h1 style={{ overflowWrap: 'anywhere' }}>
                 <Link href={chartHref} style={{ color: 'inherit', textDecoration: 'none' }}>
                   {s(song.title) || `Chart #${chartId}`}
                 </Link>
@@ -522,7 +524,7 @@ export default function ScorePage() {
               <p className="page-head-sub" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span className="pill-tag">
                   <ModeIcon mode={n(chart.mode, 0)} size={12} />
-                  {modeLabel(n(chart.mode, 0))}
+                  {formatChartModeLabel({ mode: n(chart.mode, 0), version: s(chart.version) })}
                 </span>
                 <span>{s(chart.version)}</span>
                 {song.artist && <span>· {s(song.artist)}</span>}
@@ -557,7 +559,7 @@ export default function ScorePage() {
         </div>
       </section>
 
-      <section className="section-block">
+      <section className="section-block score-board-section">
         {!loading && startPage > 1 && (
           <div className="score-prev-bar">
             <button
@@ -755,33 +757,41 @@ export default function ScorePage() {
                       </div>
 
                       <div className="rank-cell-col is-num" data-col="grade" role="cell">
-                        <div className="grade-cell" tabIndex={hasTooltip ? 0 : undefined}>
-                          {validJudge !== undefined && (
-                            <span className={`judge-dot is-j${validJudge}`} />
-                          )}
-                          <span className={`pill-tag${isTopGrade ? ' is-ink' : ''}`}>
-                            {gradeText}
-                          </span>
-                          {hasTooltip && (
-                            <div className="grade-tooltip mono">
-                              {hasCounts && (
-                                <div>
-                                  B:{bestNum ?? 0} · C:{coolNum ?? 0} · G:{goodNum ?? 0} · M:{missNum ?? 0}
-                                </div>
+                        <ScoreGradeBadge
+                          hasTooltip={hasTooltip}
+                          ariaLabel={`${gradeText} ${t('chart.ranking.level')}`}
+                          pill={
+                            <>
+                              {validJudge !== undefined && (
+                                <span className={`judge-dot is-j${validJudge}`} />
                               )}
-                              {hasModField && (
-                                <ModIcons
-                                  value={modVal}
-                                  size={15}
-                                  showLabels
-                                  variant="tooltip"
-                                  none
-                                  noneLabel={t('chart.ranking.mod.none')}
-                                />
-                              )}
-                            </div>
-                          )}
-                        </div>
+                              <span className={`pill-tag${isTopGrade ? ' is-ink' : ''}`}>
+                                {gradeText}
+                              </span>
+                            </>
+                          }
+                          tooltip={
+                            hasTooltip ? (
+                              <>
+                                {hasCounts && (
+                                  <div>
+                                    B:{bestNum ?? 0} · C:{coolNum ?? 0} · G:{goodNum ?? 0} · M:{missNum ?? 0}
+                                  </div>
+                                )}
+                                {hasModField && (
+                                  <ModIcons
+                                    value={modVal}
+                                    size={15}
+                                    showLabels
+                                    variant="tooltip"
+                                    none
+                                    noneLabel={t('chart.ranking.mod.none')}
+                                  />
+                                )}
+                              </>
+                            ) : undefined
+                          }
+                        />
                       </div>
 
                       <div className="rank-cell-col is-num table-score-val" data-col="score" role="cell">

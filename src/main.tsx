@@ -4,6 +4,7 @@ import './styles/pages.css'
 import './styles/v3-clarity.css'
 import './styles/v3-bridge.css'
 import './styles/mobile.css'
+import './styles/feedback.css'
 
 import React from 'react'
 import { createRoot } from 'react-dom/client'

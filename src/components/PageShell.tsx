@@ -4,6 +4,7 @@ import SiteHeader from './SiteHeader'
 import SiteFooter from './SiteFooter'
 import AmbientGeoBackdrop from './AmbientGeoBackdrop'
 import MobileWipNotice from './MobileWipNotice'
+import FeedbackFab from './FeedbackFab'
 import { AmbientBackdropProvider } from '../context/AmbientBackdropContext'
 
 // Persist context identity across Vite HMR reloads so nested <PageShell>
@@ -214,6 +215,7 @@ export function PageShell({ children }: { children: ReactNode }) {
       </main>
       <SiteFooter />
       <MobileWipNotice />
+      <FeedbackFab />
       </AmbientBackdropProvider>
     </PageShellPresenceContext.Provider>
   )

@@ -604,7 +604,7 @@ export function PlayerEditPage() {
               </button>
             )}
 
-            <div className="player-edit-banner-bar">
+            <div className={`player-edit-banner-bar${bannerFile ? ' is-staged' : ''}`}>
               {bannerFile ? (
                 <>
                   <span className="player-edit-glass-tag">
@@ -713,14 +713,14 @@ export function PlayerEditPage() {
 
                 <div className="player-edit-identity-meta">
                   <div className="player-edit-name-row">
-                    <strong className="player-edit-name">{displayName}</strong>
+                    <strong className="player-edit-name" style={{ overflowWrap: 'anywhere' }}>{displayName}</strong>
                     {info?.uid && <span className="pill-tag mono num">UID {info.uid}</span>}
                   </div>
                   <p className="player-edit-caption">
                     {avatarFile ? (
                       <>
                         <span className="player-edit-dot is-accent" aria-hidden="true" />
-                        <span>
+                        <span style={{ overflowWrap: 'anywhere' }}>
                           {ct(lang, 'player.edit.avatar.previewTag')} · {avatarFile.name}
                         </span>
                       </>

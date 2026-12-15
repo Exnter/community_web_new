@@ -17,7 +17,13 @@ export function handleInteractiveRowClick(
 ) {
   if (ev.defaultPrevented || ev.button !== 0) return
   const target = ev.target as HTMLElement | null
-  if (target?.closest('a, button, input, select, textarea, [role="button"]')) return
+  if (
+    target?.closest(
+      'a, button, input, select, textarea, [role="button"], [data-stop-row-click], .grade-cell[role="button"]'
+    )
+  ) {
+    return
+  }
   const selection = typeof window !== 'undefined' ? window.getSelection()?.toString() : ''
   if (selection && selection.trim().length > 0) return
 

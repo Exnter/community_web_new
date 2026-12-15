@@ -24,6 +24,7 @@ import {
   type RespRankingItem,
 } from '../../network/api'
 import { avatarUidUrl, avatarUrl, coverUrl, modeLabel } from '../../utils/formatters'
+import { formatChartModeLabel } from '../../utils/chartMode'
 import { num } from '../../utils/data'
 import { listOf } from '../../utils/response'
 import { vt } from '../../utils/v3Text'
@@ -37,6 +38,7 @@ import { SubtabsBar } from '../../components/SubtabsBar'
 import ModeIcon from '../../components/ModeIcon'
 import BeatmapCardBg, { pickBeatmapBgUrl } from '../../components/BeatmapCardBg'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
+import { ScoreGradeBadge } from '../../components/ScoreGradeBadge'
 import OverlayScrollbar from '../../components/OverlayScrollbar'
 import { BeatmapSkeletonGrid, RankBoardSkeletonRows } from '../../components/Skeletons'
 import { usePageAmbient } from '../../context/AmbientBackdropContext'
@@ -308,6 +310,8 @@ export default function AllDaily() {
   const segTabsRef = useRef<HTMLDivElement>(null)
   const segGliderRef = useRef<HTMLSpanElement>(null)
   const prevBoardTabRef = useRef<BoardTab | null>(null)
+  const chartPillsRef = useRef<HTMLDivElement>(null)
+  const [chartPillsScrollCue, setChartPillsScrollCue] = useState({ left: false, right: false })
 
   const syncSegGlider = useCallback((animate: boolean) => {
     const wrapEl = segTabsRef.current
@@ -344,6 +348,41 @@ export default function AllDaily() {
     }
     return () => window.removeEventListener('resize', onResize)
   }, [showDailyOverallRank, syncSegGlider])
+
+  useEffect(() => {
+    const el = chartPillsRef.current
+    if (!el || activeTab !== 'daily' || effectiveBoardTab !== 'chart' || items.length === 0) {
+      setChartPillsScrollCue((prev) =>
+        prev.left || prev.right ? { left: false, right: false } : prev,
+      )
+      return
+    }
+    const sync = () => {
+      const maxScroll = el.scrollWidth - el.clientWidth
+      const nextLeft = el.scrollLeft > 4
+      const nextRight = maxScroll - el.scrollLeft > 4
+      setChartPillsScrollCue((prev) =>
+        prev.left === nextLeft && prev.right === nextRight
+          ? prev
+          : { left: nextLeft, right: nextRight },
+      )
+    }
+    sync()
+    const raf = window.requestAnimationFrame(sync)
+    el.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('resize', sync, { passive: true })
+    let ro: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(sync)
+      ro.observe(el)
+    }
+    return () => {
+      window.cancelAnimationFrame(raf)
+      el.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', sync)
+      ro?.disconnect()
+    }
+  }, [activeTab, effectiveBoardTab, items, lang])
 
   // Message board state (controlled by `useFeatureFlag('dailyLounge')` — visible on dev branch, hidden in PR)
   const [userPosts, setUserPosts] = useState<SavedBoardPost[]>(() =>
@@ -475,8 +514,10 @@ export default function AllDaily() {
     }
   }, [activeTab, effectiveBoardTab, selectedChartId, liveReloadNonce])
 
+  const dailyOverallScores = useMemo<NormalizedScoreRow[]>(() => [], [])
+
   const normalizedScores = useMemo<NormalizedScoreRow[]>(() => {
-    if (effectiveBoardTab === 'today') return []
+    if (effectiveBoardTab === 'today') return dailyOverallScores
     return liveScores.map((row, idx) => ({
       key: `${row.uid}-${row.ranking ?? idx + 1}-${idx}`,
       uid: row.uid,
@@ -497,7 +538,7 @@ export default function AllDaily() {
       mod: row.mod,
       time: row.time,
     }))
-  }, [effectiveBoardTab, liveScores, t])
+  }, [effectiveBoardTab, dailyOverallScores, liveScores, t])
 
   const liveTop3Uids = useMemo(
     () =>
@@ -574,20 +615,22 @@ export default function AllDaily() {
     }
   }, [])
 
-  const boardMessages = useMemo<BoardMessage[]>(() => {
-    return userPosts.map((p) => ({
-      id: p.id,
-      author: p.author,
-      seed: p.seed,
-      uid: p.uid,
-      text: p.text,
-      createdAt: p.createdAt,
-      chartId: p.chartId,
-      chartLabel: p.chartLabel,
-      likes: p.likes,
-      isOwn: true,
-    }))
-  }, [userPosts])
+  const boardMessages = useMemo<BoardMessage[]>(
+    () =>
+      userPosts.map((p) => ({
+        id: p.id,
+        author: p.author,
+        seed: p.seed,
+        uid: p.uid,
+        text: p.text,
+        createdAt: p.createdAt,
+        chartId: p.chartId,
+        chartLabel: p.chartLabel,
+        likes: p.likes,
+        isOwn: true,
+      })),
+    [userPosts],
+  )
 
   const formatMsgTime = (msg: BoardMessage) => {
     if (!msg.createdAt) return vt(lang, 'daily.lounge.justNow')
@@ -631,11 +674,16 @@ export default function AllDaily() {
     setAttachedChartId(null)
     setAttachOpen(false)
     window.requestAnimationFrame(() => {
-      if (msgStreamRef.current) {
-        msgStreamRef.current.scrollTo({
-          top: msgStreamRef.current.scrollHeight,
+      const stream = msgStreamRef.current
+      if (!stream) return
+      if (stream.scrollHeight > stream.clientHeight + 2) {
+        stream.scrollTo({
+          top: stream.scrollHeight,
           behavior: 'smooth',
         })
+      } else {
+        const target = (stream.lastElementChild as HTMLElement | null) ?? composerDockRef.current
+        target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
       }
     })
   }
@@ -793,13 +841,13 @@ export default function AllDaily() {
                           <div className="bm-title">{it.title || `Chart #${it.id}`}</div>
                           <div className="bm-sub">{it.version || `c${it.id}`}</div>
                           <div className="bm-meta">
-                            <span className="pill-tag">
+                            <span className="pill-tag daily-meta-pill">
                               <ModeIcon mode={modeId} size={12} />
-                              {modeLabel(modeId)}
+                              {formatChartModeLabel({ mode: modeId, version: it.version })}
                             </span>
                             <button
                               type="button"
-                              className={`daily-cid-chip mono${isCopied ? ' is-copied' : ''}`}
+                              className={`daily-cid-chip daily-meta-pill mono${isCopied ? ' is-copied' : ''}`}
                               onClick={(e) => void copyChartId(it.id, e)}
                               title={vt(lang, 'daily.copyId', { id: it.id })}
                             >
@@ -876,7 +924,10 @@ export default function AllDaily() {
 
               {effectiveBoardTab === 'chart' && items.length > 0 && (
                 <div className="daily-chart-picker">
-                  <div className="daily-chart-pills">
+                  <div
+                    ref={chartPillsRef}
+                    className={`daily-chart-pills${chartPillsScrollCue.left ? ' has-scroll-left' : ''}${chartPillsScrollCue.right ? ' has-scroll-right' : ''}`}
+                  >
                     {items.map((it) => {
                       const cid = num(it.id, 0)
                       const active = cid === selectedChartId
@@ -1076,33 +1127,41 @@ export default function AllDaily() {
                               </div>
 
                               <div className="rank-cell-col is-num" data-col="grade" role="cell">
-                                <div className="grade-cell" tabIndex={hasTooltip ? 0 : undefined}>
-                                  {validJudge !== undefined && (
-                                    <span className={`judge-dot is-j${validJudge}`} />
-                                  )}
-                                  <span className={`pill-tag${isTopGrade ? ' is-ink' : ''}`}>
-                                    {gradeText}
-                                  </span>
-                                  {hasTooltip && (
-                                    <div className="grade-tooltip mono">
-                                      {hasCounts && (
-                                        <div>
-                                          B:{item.best ?? 0} · C:{item.cool ?? 0} · G:{item.good ?? 0} · M:{item.miss ?? 0}
-                                        </div>
+                                <ScoreGradeBadge
+                                  hasTooltip={hasTooltip}
+                                  ariaLabel={gradeText !== '-' ? gradeText : undefined}
+                                  pill={
+                                    <>
+                                      {validJudge !== undefined && (
+                                        <span className={`judge-dot is-j${validJudge}`} />
                                       )}
-                                      {hasModField && (
-                                        <ModIcons
-                                          value={item.mod}
-                                          size={15}
-                                          showLabels
-                                          variant="tooltip"
-                                          none
-                                          noneLabel={t('chart.ranking.mod.none')}
-                                        />
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
+                                      <span className={`pill-tag${isTopGrade ? ' is-ink' : ''}`}>
+                                        {gradeText}
+                                      </span>
+                                    </>
+                                  }
+                                  tooltip={
+                                    hasTooltip ? (
+                                      <>
+                                        {hasCounts && (
+                                          <div>
+                                            B:{item.best ?? 0} · C:{item.cool ?? 0} · G:{item.good ?? 0} · M:{item.miss ?? 0}
+                                          </div>
+                                        )}
+                                        {hasModField && (
+                                          <ModIcons
+                                            value={item.mod}
+                                            size={15}
+                                            showLabels
+                                            variant="tooltip"
+                                            none
+                                            noneLabel={t('chart.ranking.mod.none')}
+                                          />
+                                        )}
+                                      </>
+                                    ) : undefined
+                                  }
+                                />
                               </div>
 
                               <div className="rank-cell-col is-num table-score-val" data-col="score" role="cell">
@@ -1211,7 +1270,7 @@ export default function AllDaily() {
                           />
                           <div className="daily-msg-body">
                             <div className="daily-msg-head">
-                              <strong className="daily-msg-author">{msg.author}</strong>
+                              <strong className="daily-msg-author" style={{ overflowWrap: 'anywhere' }}>{msg.author}</strong>
                               {msg.mode !== undefined && (
                                 <span className="daily-msg-mode">
                                   <ModeIcon mode={msg.mode} size={11} />
@@ -1240,8 +1299,8 @@ export default function AllDaily() {
                                     className="daily-msg-chart-ref"
                                     onClick={() => handleSelectChartForBoard(msg.chartId!, true)}
                                   >
-                                    <span className="mono">c{msg.chartId}</span>
-                                    <span>{msg.chartLabel}</span>
+                                    <span className="mono" style={{ flex: 'none' }}>c{msg.chartId}</span>
+                                    <span style={{ minInlineSize: 0 }}>{msg.chartLabel}</span>
                                   </button>
                                   {likeButton}
                                 </div>

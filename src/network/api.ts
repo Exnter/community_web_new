@@ -90,6 +90,7 @@ const NON_CACHEABLE_GET_PREFIXES = [
   '/community/song/cover',
   '/account/msg/unread',
   '/emiri/',
+  '/emiria/',
   '/plugin/talk/',
   '/talk/',
   '/submission/',
@@ -919,6 +920,8 @@ export type RespPlayerAchieveList = {
 export type RespPlayerChartList = {
   code: number
   data?: RespPlayerChartItem[]
+  hasMore?: boolean
+  next?: number
 }
 
 export type RespPlayerAllRankItem = {

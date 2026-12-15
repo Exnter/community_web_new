@@ -6,10 +6,12 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { Link, useRouter } from '../context/RouterContext'
 import { useAuth } from '../context/AuthContext'
 import { useI18n } from '../i18n'
+import { useTheme, type ThemePreference } from '../context/ThemeContext'
 import { useToast } from '../context/ToastContext'
 import { fetchTalkInbox, fetchTalkNotify, fetchUnreadMsg, markUserMsgRead } from '../network/pageAccount'
 import { formatTime, num } from '../utils/data'
@@ -22,7 +24,10 @@ import { stripMessageSnippet } from '../utils/snippet'
 import { useFeatureFlag } from '../config/features'
 import AvatarImage from './AvatarImage'
 import BrandMark from './BrandMark'
-import ClarityDialog from './ClarityDialog'
+import ClarityDialog, {
+  getOpenDialogCount,
+  subscribeOpenDialogCount,
+} from './ClarityDialog'
 import ModeIcon from './ModeIcon'
 import OverlayScrollbar from './OverlayScrollbar'
 
@@ -50,6 +55,26 @@ type InboxEntry = {
 }
 
 const NOTIFY_READ_STORAGE = 'malody-notify-read-ids'
+const THEME_OPTIONS: ThemePreference[] = ['light', 'dark', 'system']
+const COMPACT_POPOVER_MEDIA_QUERY = '(max-width: 860px), (hover: none) and (pointer: coarse)'
+
+const swallowTouchGhostClick = (x: number, y: number) => {
+  if (typeof window === 'undefined') return
+  const onGhostClick = (ev: MouseEvent) => {
+    if (Math.hypot(ev.clientX - x, ev.clientY - y) <= 32) {
+      ev.preventDefault()
+      ev.stopPropagation()
+      ev.stopImmediatePropagation()
+    }
+    cleanup()
+  }
+  const timer = window.setTimeout(cleanup, 360)
+  function cleanup() {
+    window.clearTimeout(timer)
+    window.removeEventListener('click', onGhostClick, true)
+  }
+  window.addEventListener('click', onGhostClick, true)
+}
 
 const readMarkedIds = (): Set<string> => {
   try {
@@ -135,10 +160,12 @@ const getActiveNav = (pathname: string, search: string): NavId => {
 export function SiteHeader() {
   const { location, navigate } = useRouter()
   const { isLoggedIn, uid, userName, groups, openAuth, signOut } = useAuth()
-  const { lang, t } = useI18n()
+  const { lang, setLang, t, locales } = useI18n()
+  const { preference, setPreference } = useTheme()
   const { toast } = useToast()
   const showNotifyMarkAll = useFeatureFlag('notifyMarkAllRead')
   const showWikiCategories = useFeatureFlag('wikiCategories')
+  const showDarkMode = useFeatureFlag('darkMode')
 
   const activeNav = useMemo(
     () => getActiveNav(location.pathname, location.search),
@@ -171,6 +198,12 @@ export function SiteHeader() {
   const [searchTarget, setSearchTarget] = useState<QuickSearchTarget>('wiki')
   const [searchQuery, setSearchQuery] = useState('')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [hasOpenDialog, setHasOpenDialog] = useState(() => getOpenDialogCount() > 0)
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(COMPACT_POPOVER_MEDIA_QUERY).matches
+      : false
+  )
 
   const headerRef = useRef<HTMLElement>(null)
   const blurDropRef = useRef<HTMLDivElement>(null)
@@ -317,7 +350,7 @@ export function SiteHeader() {
             peerId,
             peerName,
             timeStr: item.last_reply_str ?? formatTime(item.last_reply),
-            preview: stripMessageSnippet(rawPreview),
+            preview: stripMessageSnippet(rawPreview, 110, lang),
             count: num(item.meta?.count, 0),
             href,
           }
@@ -333,7 +366,7 @@ export function SiteHeader() {
     return () => {
       cancelled = true
     }
-  }, [inboxOpen, isLoggedIn, uid])
+  }, [inboxOpen, isLoggedIn, uid, lang])
 
   // Load notifications on demand when the bell popover opens
   useEffect(() => {
@@ -370,7 +403,7 @@ export function SiteHeader() {
             serverId: typeof item.id === 'string' ? item.id : undefined,
             title: vt(lang, 'bell.replied', { name: senderName }),
             meta: vt(lang, tagKey),
-            snippet: stripMessageSnippet(rawSnippet),
+            snippet: stripMessageSnippet(rawSnippet, 110, lang),
             href,
             serverUnread: item.read === false,
           }
@@ -392,18 +425,20 @@ export function SiteHeader() {
     }
   }, [notifyOpen, isLoggedIn, uid, lang, readIds, showNotifyMarkAll])
 
+  const effectiveInboxThreads = inboxThreads
+  const effectiveNotifications = notifications
+
   const unreadCount = useMemo(() => {
-    if (notifications.length > 0) {
-      return notifications.filter(
+    if (effectiveNotifications.length > 0) {
+      return effectiveNotifications.filter(
         (item) => item.serverUnread && (!showNotifyMarkAll || !readIds.has(item.id))
       ).length
     }
     return serverUnreadCount
-  }, [notifications, readIds, serverUnreadCount, showNotifyMarkAll])
+  }, [effectiveNotifications, readIds, serverUnreadCount, showNotifyMarkAll])
 
   const markRead = (id: string) => {
     if (!showNotifyMarkAll) return
-    // 服务端非破坏性已读（跨端同步）；本地 readIds 作即时反馈。
     const serverId = notifications.find((n) => n.id === id)?.serverId
     if (serverId) void markUserMsgRead({ id: serverId }).catch(() => {})
     setReadIds((prev) => {
@@ -420,7 +455,7 @@ export function SiteHeader() {
     void markUserMsgRead({ all: 1 }).catch(() => {})
     setReadIds((prev) => {
       const next = new Set(prev)
-      notifications.forEach((n) => next.add(n.id))
+      effectiveNotifications.forEach((n) => next.add(n.id))
       saveMarkedIds(next)
       return next
     })
@@ -564,6 +599,101 @@ export function SiteHeader() {
     setNotifyOpen(false)
   }, [location.pathname, location.search])
 
+  // Track compact/touch viewport for modal popover backdrop guard (never mounted on desktop mouse)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia(COMPACT_POPOVER_MEDIA_QUERY)
+    const sync = () => setIsCompactViewport(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+
+  // Clear fixed bottom nav while any top-layer ClarityDialog (e.g. MobileWipNotice) is open
+  useEffect(() => {
+    setHasOpenDialog(getOpenDialogCount() > 0)
+    return subscribeOpenDialogCount((count) => setHasOpenDialog(count > 0))
+  }, [])
+
+  // Hide mobile bottom nav on 1-to-1 private chat routes where composer pins to the bottom
+  useEffect(() => {
+    const root = document.documentElement
+    const shouldHide = /^\/talk\/user\/\d+\/\d+/.test(location.pathname)
+    root.classList.toggle('hide-mobile-nav', shouldHide)
+    return () => {
+      root.classList.remove('hide-mobile-nav')
+    }
+  }, [location.pathname])
+
+  // Track on-screen virtual keyboard on mobile viewports so bottom chrome clears typing inputs
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const root = document.documentElement
+    let blurTimer: number | null = null
+
+    const isEditableFocused = () => {
+      const el = document.activeElement
+      if (!el) return false
+      if (el instanceof HTMLTextAreaElement) return true
+      if (el instanceof HTMLInputElement) {
+        const inputType = el.type
+        return (
+          inputType !== 'checkbox' &&
+          inputType !== 'radio' &&
+          inputType !== 'range' &&
+          inputType !== 'button' &&
+          inputType !== 'submit' &&
+          inputType !== 'file'
+        )
+      }
+      return el instanceof HTMLElement && el.isContentEditable
+    }
+
+    const syncKb = () => {
+      if (window.innerWidth > 860) {
+        root.classList.remove('is-kb-open')
+        return
+      }
+      const vv = window.visualViewport
+      const kbOpen = Boolean(
+        vv &&
+        isEditableFocused() &&
+        vv.height < window.innerHeight - 140
+      )
+      root.classList.toggle('is-kb-open', kbOpen)
+    }
+
+    const onFocusOut = () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer)
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null
+        syncKb()
+      }, 60)
+    }
+
+    const vv = window.visualViewport
+    vv?.addEventListener('resize', syncKb)
+    window.addEventListener('resize', syncKb, { passive: true })
+    document.addEventListener('focusin', syncKb)
+    document.addEventListener('focusout', onFocusOut)
+    syncKb()
+
+    return () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer)
+      vv?.removeEventListener('resize', syncKb)
+      window.removeEventListener('resize', syncKb)
+      document.removeEventListener('focusin', syncKb)
+      document.removeEventListener('focusout', onFocusOut)
+      root.classList.remove('is-kb-open')
+    }
+  }, [])
+
+  const closeAllPopovers = useCallback(() => {
+    setAccountOpen(false)
+    setInboxOpen(false)
+    setNotifyOpen(false)
+  }, [])
+
   useEffect(() => {
     const onClickOutside = (ev: PointerEvent) => {
       const target = ev.target as Node
@@ -623,6 +753,18 @@ export function SiteHeader() {
   const mobileMoreLabel = lang === 'en' ? 'More' : lang === 'ja' ? 'その他' : '更多'
   const mobileMoreActive =
     mobileMenuOpen || activeNav === 'events' || activeNav === 'skins' || activeNav === 'wiki'
+
+  const handleMobileTabClick = (
+    e: ReactMouseEvent<HTMLAnchorElement>,
+    isCurrentRoot: boolean
+  ) => {
+    setMobileMenuOpen(false)
+    if (isCurrentRoot && typeof window !== 'undefined' && window.scrollY > 40) {
+      e.preventDefault()
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
+    }
+  }
 
   const handleQuickSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -719,6 +861,27 @@ export function SiteHeader() {
           <div className="header-right">
             <button
               type="button"
+              className="circle-pill mobile-tablet-more-btn"
+              aria-label={mobileMoreLabel}
+              title={mobileMoreLabel}
+              aria-expanded={mobileMenuOpen}
+              aria-haspopup="dialog"
+              onClick={() => {
+                closeFlyout()
+                closeAllPopovers()
+                setMobileMenuOpen((v) => !v)
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="6.5" height="6.5" rx="1.8" />
+                <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8" />
+                <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" />
+                <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
               className="circle-pill"
               aria-label={`${t('search.submit')} (/)`}
               title={`${t('search.submit')} (/)`}
@@ -765,9 +928,9 @@ export function SiteHeader() {
                         <div className="notify-pop-head">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <strong style={{ fontSize: 14 }}>{vt(lang, 'pm.title')}</strong>
-                            {!inboxLoading && inboxThreads.length > 0 && (
+                            {!inboxLoading && effectiveInboxThreads.length > 0 && (
                               <span className="pill-tag num">
-                                {vt(lang, 'pm.threads', { count: inboxThreads.length })}
+                                {vt(lang, 'pm.threads', { count: effectiveInboxThreads.length })}
                               </span>
                             )}
                           </div>
@@ -775,16 +938,16 @@ export function SiteHeader() {
 
                         <div className="notify-pop-list-wrap">
                           <div ref={inboxListRef} className="notify-pop-list">
-                            {inboxLoading && inboxThreads.length === 0 ? (
+                            {inboxLoading && effectiveInboxThreads.length === 0 ? (
                               <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--ink-400)', padding: '18px 8px' }}>
                                 {vt(lang, 'pm.loading')}
                               </p>
-                            ) : inboxThreads.length === 0 ? (
+                            ) : effectiveInboxThreads.length === 0 ? (
                               <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--ink-400)', padding: '18px 8px' }}>
                                 {vt(lang, 'talk.inbox.empty')}
                               </p>
                             ) : (
-                              inboxThreads.map((item) => (
+                              effectiveInboxThreads.map((item) => (
                                 <button
                                   key={item.id}
                                   type="button"
@@ -881,11 +1044,10 @@ export function SiteHeader() {
                             `POST /account/msg/read` ({ all: 1 } / { id }). It is non-destructive
                             and keeps history, unlike `/account/msg/delete` on `/talk/user/notify`.
                           */}
-                          {showNotifyMarkAll && (
+                          {showNotifyMarkAll && unreadCount > 0 && (
                             <button
                               type="button"
                               className="btn-ghost notify-read-btn"
-                              disabled={unreadCount === 0}
                               onClick={markAllRead}
                             >
                               {ct(lang, 'notify.markAll')}
@@ -895,16 +1057,16 @@ export function SiteHeader() {
 
                         <div className="notify-pop-list-wrap">
                           <div ref={notifyListRef} className="notify-pop-list">
-                            {notifyLoading && notifications.length === 0 ? (
+                            {notifyLoading && effectiveNotifications.length === 0 ? (
                               <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--ink-400)', padding: '18px 8px' }}>
                                 {vt(lang, 'bell.loading')}
                               </p>
-                            ) : notifications.length === 0 ? (
+                            ) : effectiveNotifications.length === 0 ? (
                               <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--ink-400)', padding: '18px 8px' }}>
                                 {vt(lang, 'bell.empty')}
                               </p>
                             ) : (
-                              notifications.map((item) => {
+                              effectiveNotifications.map((item) => {
                                 const isUnread =
                                   Boolean(item.serverUnread) &&
                                   (!showNotifyMarkAll || !readIds.has(item.id))
@@ -1414,6 +1576,27 @@ export function SiteHeader() {
         </div>
       </header>
 
+      {/* Mobile/Touch Header Popover Dismiss Backdrop (z-index: 164, directly behind .site-header.is-dropdown-open at 165) */}
+      {isCompactViewport && (accountOpen || inboxOpen || notifyOpen) && (
+        <div
+          className="clarity-pop-backdrop"
+          aria-hidden="true"
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (e.pointerType === 'touch') {
+              swallowTouchGhostClick(e.clientX, e.clientY)
+            }
+            closeAllPopovers()
+          }}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            closeAllPopovers()
+          }}
+        />
+      )}
+
       {/* Soft Page Blur Scrim Behind Open Flyout */}
       <div
         className={`nav-flyout-scrim${activeFlyout ? ' is-open' : ''}`}
@@ -1486,11 +1669,17 @@ export function SiteHeader() {
       </ClarityDialog>
 
       {/* Mobile Floating Glass Bottom Tab Bar (<=860px only) */}
-      <nav className="mobile-bottom-nav" aria-label={ct(lang, 'nav.ariaMain')}>
+      <nav
+        className="mobile-bottom-nav"
+        aria-label={ct(lang, 'nav.ariaMain')}
+        aria-hidden={hasOpenDialog || undefined}
+        style={hasOpenDialog ? { display: 'none' } : undefined}
+      >
         <Link
           href="/"
           className={`mobile-tab-item${activeNav === 'home' && !mobileMenuOpen ? ' is-active' : ''}`}
           aria-current={activeNav === 'home' ? 'page' : undefined}
+          onClick={(e) => handleMobileTabClick(e, location.pathname === '/')}
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M3 10.5 12 3l9 7.5" />
@@ -1502,6 +1691,12 @@ export function SiteHeader() {
           href="/all_chart"
           className={`mobile-tab-item${activeNav === 'charts' && !mobileMenuOpen ? ' is-active' : ''}`}
           aria-current={activeNav === 'charts' ? 'page' : undefined}
+          onClick={(e) =>
+            handleMobileTabClick(
+              e,
+              location.pathname === '/all_chart' || location.pathname === '/page/all/chart'
+            )
+          }
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M9 18V5l12-2v13" />
@@ -1514,6 +1709,14 @@ export function SiteHeader() {
           href="/page/all/player"
           className={`mobile-tab-item${activeNav === 'rankings' && !mobileMenuOpen ? ' is-active' : ''}`}
           aria-current={activeNav === 'rankings' ? 'page' : undefined}
+          onClick={(e) =>
+            handleMobileTabClick(
+              e,
+              location.pathname === '/page/all/player' ||
+                location.pathname === '/all_player' ||
+                location.pathname === '/rank'
+            )
+          }
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M8 21h8" />
@@ -1528,6 +1731,12 @@ export function SiteHeader() {
           href="/page/all/daily"
           className={`mobile-tab-item${activeNav === 'daily' && !mobileMenuOpen ? ' is-active' : ''}`}
           aria-current={activeNav === 'daily' ? 'page' : undefined}
+          onClick={(e) =>
+            handleMobileTabClick(
+              e,
+              location.pathname === '/page/all/daily' || location.pathname === '/daily'
+            )
+          }
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <rect x="3" y="4.5" width="18" height="16.5" rx="3" />
@@ -1679,6 +1888,38 @@ export function SiteHeader() {
                 <button type="button" onClick={() => goTo('/score/event/edit')}>{ct(lang, 'flyout.events.create')}</button>
               )}
             </div>
+          </div>
+
+          {/* Language & Theme Preferences Strip */}
+          <div className="mobile-nav-prefs">
+            <div className="mobile-nav-prefs-group" role="group" aria-label={t('footer.language')}>
+              {locales.map(({ code, name }) => (
+                <button
+                  key={code}
+                  type="button"
+                  className={lang === code ? 'is-active' : undefined}
+                  aria-pressed={lang === code}
+                  onClick={() => setLang(code)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            {showDarkMode && (
+              <div className="mobile-nav-prefs-group" role="group" aria-label={t('footer.theme')}>
+                {THEME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    className={preference === opt ? 'is-active' : undefined}
+                    aria-pressed={preference === opt}
+                    onClick={() => setPreference(opt)}
+                  >
+                    {t(`theme.${opt}`)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </ClarityDialog>

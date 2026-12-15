@@ -440,6 +440,7 @@ export function EventEditPage() {
                 <input
                   className="clarity-field-control mono"
                   type="text"
+                  inputMode="numeric"
                   value={wiki}
                   placeholder="0"
                   disabled={!canManage}
@@ -466,6 +467,7 @@ export function EventEditPage() {
                 <input
                   className="clarity-field-control mono"
                   type="text"
+                  inputMode="numeric"
                   value={chartInput}
                   placeholder={t('events.edit.chart.placeholder')}
                   disabled={!canManage}
@@ -495,35 +497,36 @@ export function EventEditPage() {
                     return (
                       <div key={cid} className="topic-card" style={{ padding: '10px 14px', background: 'var(--canvas)', boxShadow: 'none' }}>
                         {entry?.status === 'ready' && entry.data ? (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minInlineSize: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 auto', minInlineSize: 0 }}>
                             <img
                               src={coverUrl(entry.data.cover)}
                               alt={entry.data.title ?? ''}
                               style={{ inlineSize: 48, blockSize: 48, borderRadius: 10, objectFit: 'cover', flex: 'none' }}
                               referrerPolicy="no-referrer"
                             />
-                            <div style={{ minInlineSize: 0 }}>
+                            <div style={{ flex: '1 1 auto', minInlineSize: 0 }}>
                               <strong style={{ display: 'block', fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {entry.data.title || `#${cid}`}
                               </strong>
-                              <span style={{ fontSize: 12, color: 'var(--ink-500)' }}>
+                              <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {entry.data.artist} · {modeLabel(entry.data.mode)} · {entry.data.version}
                               </span>
                             </div>
                           </div>
                         ) : entry?.status === 'loading' ? (
-                          <span className="mono" style={{ fontSize: 12.5, color: 'var(--ink-400)' }}>
+                          <span className="mono" style={{ fontSize: 12.5, color: 'var(--ink-400)', flex: '1 1 auto', minInlineSize: 0 }}>
                             #{cid} …
                           </span>
                         ) : (
-                          <span className="mono" style={{ fontSize: 12.5, color: 'var(--danger-ink)' }}>
+                          <span className="mono" style={{ fontSize: 12.5, color: 'var(--danger-ink)', flex: '1 1 auto', minInlineSize: 0, overflowWrap: 'anywhere' }}>
                             #{cid} · {entry?.message ?? t('events.edit.chart.notFound')}
                           </span>
                         )}
                         {canManage && (
                           <button
                             type="button"
-                            className="btn-ghost"
+                            className="btn-ghost event-chart-remove-btn"
+                            aria-label={`${t('Delete')} #${cid}`}
                             onClick={() => removeChartId(cid)}
                           >
                             ✕

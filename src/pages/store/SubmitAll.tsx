@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PageShell } from '../../components/PageShell'
 import { Link } from '../../context/RouterContext'
 import { useI18n } from '../../i18n'
@@ -23,6 +23,39 @@ export default function SubmitAll() {
   const [page, setPage] = useState(1)
   const [mode, setMode] = useState(-1)
   const [status, setStatus] = useState(0)
+  const modeRowRef = useRef<HTMLDivElement>(null)
+  const [modeScrollCue, setModeScrollCue] = useState({ left: false, right: false })
+
+  useEffect(() => {
+    const el = modeRowRef.current
+    if (!el) return
+    const update = () => {
+      const left = el.scrollLeft > 4
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+      setModeScrollCue((prev) =>
+        prev.left === left && prev.right === right ? prev : { left, right },
+      )
+    }
+    update()
+    const raf = window.requestAnimationFrame(update)
+    el.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    ro?.observe(el)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      el.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      ro?.disconnect()
+    }
+  }, [lang])
+
+  const modeCueClass = [
+    modeScrollCue.left ? 'has-scroll-left' : '',
+    modeScrollCue.right ? 'has-scroll-right' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   useEffect(() => {
     document.title = `${vt(lang, 'submitAll.title')} · Malody V`
@@ -58,7 +91,10 @@ export default function SubmitAll() {
         </div>
 
         <div className="v3-toolbar">
-          <div className="v3-chip-row">
+          <div
+            ref={modeRowRef}
+            className={`v3-chip-row${modeCueClass ? ` ${modeCueClass}` : ''}`}
+          >
             <button
               type="button"
               className="chip"
