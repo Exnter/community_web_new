@@ -394,8 +394,12 @@ img { display: block; max-inline-size: 100%; }
   --geo-fill-near: #8E9EB9;
 }
 
-/* Single static Rec.709 canvas-anchored content-image horizon wash (zero motion, rasterized once) */
+/* Single static Rec.709 canvas-anchored content-image horizon wash (zero motion, rasterized once).
+   Disabled outright on any device/browser that does not cleanly support SVG filter: url(#...) +
+   mask-image (phones, tablets/iPads, WebKit/Safari, legacy or reduced-transparency environments)
+   so dark/vivid covers never degrade into muddy or unfiltered textures at the bottom of the page. */
 .ambient-geo-banner-wash {
+  display: none;
   position: absolute;
   inset-inline: 0;
   inset-block-end: 0;
@@ -434,14 +438,18 @@ img { display: block; max-inline-size: 100%; }
   object-position: center;
   display: block;
   transform: scale(1.16);
-  filter: contrast(0.45) brightness(1.36) saturate(1.45) blur(14px);
+  filter: var(--flt-geo-tint-eq, url(#clarity-geo-tint-eq));
 }
-@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
-  .ambient-geo-banner-wash img {
-    filter: var(--flt-geo-tint-eq, url(#clarity-geo-tint-eq));
-  }
-  :root[data-theme="dark"] .ambient-geo-banner-wash img {
-    filter: var(--flt-geo-tint-eq-dark, url(#clarity-geo-tint-eq-dark));
+:root[data-theme="dark"] .ambient-geo-banner-wash img {
+  filter: var(--flt-geo-tint-eq-dark, url(#clarity-geo-tint-eq-dark));
+}
+@supports (filter: url(#clarity-geo-tint-eq)) and
+  ((mask-image: linear-gradient(to top, #000, transparent)) or
+    (-webkit-mask-image: linear-gradient(to top, #000, transparent))) {
+  @media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+    :root[data-ambient-color="on"] .ambient-geo-banner-wash {
+      display: block;
+    }
   }
 }
 
@@ -457,15 +465,19 @@ img { display: block; max-inline-size: 100%; }
   will-change: transform;
   transform: translate3d(0, 0, 0);
 }
-@media (max-width: 768px) {
-  .ambient-geo-banner-wash {
-    block-size: min(36vh, 300px);
+@media (max-width: 860px), (hover: none) and (pointer: coarse) {
+  .ambient-geo-backdrop {
+    --geo-hi: rgba(255, 255, 255, 0.28);
+  }
+  :root[data-theme="dark"] .ambient-geo-backdrop {
+    --geo-hi: rgba(255, 255, 255, 0.025);
   }
   .ambient-geo-layer {
     inset-inline-start: 0;
     inset-block-start: 0;
     inline-size: 100%;
     block-size: 100%;
+    opacity: 0.42;
     will-change: auto;
   }
 }

@@ -30,6 +30,14 @@ const getFallbackCopy = () => {
       home: 'Back to Home',
     }
   }
+  if (lower.includes('hant') || lower.includes('tw') || lower.includes('hk') || lower === 'tc') {
+    return {
+      title: '頁面渲染遇到異常',
+      desc: '可能是網路波動或版本更新導致資源載入中斷，請重新整理頁面或返回首頁重試',
+      reload: '重新整理頁面',
+      home: '返回首頁',
+    }
+  }
   return {
     title: '页面渲染遇到异常',
     desc: '可能是网络波动或版本更新导致资源加载中断，请刷新页面或返回首页重试',

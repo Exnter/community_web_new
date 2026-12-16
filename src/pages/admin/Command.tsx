@@ -16,12 +16,12 @@ import { useLoad } from '../../lib/useLoad'
 import { execCommand, fetchCommandAccess } from '../../network/api'
 import { vt } from '../../utils/v3Text'
 
-const ERROR_MSG: Record<number, string> = {
-  '-1': 'params error',
-  '-2': 'params error',
-  '-3': 'Permission denied',
-  '-4': 'Permission denied',
-  '-1000': 'Please login again',
+const ERROR_MSG_KEY: Record<number, string> = {
+  '-1': 'common.paramsError',
+  '-2': 'common.paramsError',
+  '-3': 'common.permissionDenied',
+  '-4': 'common.permissionDenied',
+  '-1000': 'common.loginAgain',
 }
 
 type LineKind = 'cmd' | 'res' | 'err'
@@ -122,14 +122,14 @@ export default function Command() {
     try {
       const raw: unknown = await execCommand(cmd)
       if (typeof raw === 'string') {
-        toast('Unexpected response', 'error')
-        append([{ text: raw.length > 0 ? raw : 'Empty response', kind: 'err' }])
+        toast(vt(lang, 'common.unexpectedResponse'), 'error')
+        append([{ text: raw.length > 0 ? raw : vt(lang, 'common.emptyResponse'), kind: 'err' }])
         return
       }
       const res = (raw ?? {}) as { code?: number; data?: string }
       const code = res.code ?? 0
       if (code < 0) {
-        toast(ERROR_MSG[code] ?? 'Please try again later', 'error')
+        toast(vt(lang, ERROR_MSG_KEY[code] ?? 'common.tryAgainLater'), 'error')
         append([{ text: `Error ${code}`, kind: 'err' }])
         return
       }
@@ -137,11 +137,11 @@ export default function Command() {
       append(
         rows.length > 0
           ? rows.map((text) => ({ text, kind: 'res' as LineKind }))
-          : [{ text: 'Done', kind: 'res' }],
+          : [{ text: vt(lang, 'common.done'), kind: 'res' }],
       )
     } catch {
-      toast('Please try again later', 'error')
-      append([{ text: 'Request failed', kind: 'err' }])
+      toast(vt(lang, 'common.tryAgainLater'), 'error')
+      append([{ text: vt(lang, 'common.requestFailed'), kind: 'err' }])
     } finally {
       inFlight.current = false
       setBusy(false)

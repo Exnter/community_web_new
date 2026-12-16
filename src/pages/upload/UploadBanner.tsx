@@ -52,7 +52,7 @@ export default function UploadBanner() {
     if (!isLoggedIn) return
     const ok = await confirm({
       title: t('Delete'),
-      message: 'Remove your custom profile banner?',
+      message: vt(lang, 'upload.banner.removeConfirm'),
       confirmLabel: t('Delete'),
       danger: true,
     })
@@ -60,9 +60,9 @@ export default function UploadBanner() {
     try {
       await deleteBanner()
       setDeleted(true)
-      toast('Banner removed', 'success')
+      toast(vt(lang, 'upload.banner.removed'), 'success')
     } catch {
-      toast('Delete failed', 'error')
+      toast(vt(lang, 'common.deleteFailed'), 'error')
     }
   }
 
@@ -106,7 +106,7 @@ export default function UploadBanner() {
                 fontSize: 13,
               }}
             >
-              No banner configured
+              {vt(lang, 'upload.banner.none')}
             </div>
           )}
 
@@ -146,15 +146,7 @@ export default function UploadBanner() {
                   {t('Select file')}
                 </button>
                 <span className="clarity-file-name">
-                  {file
-                    ? file.name
-                    : lang === 'zh-hant'
-                      ? '未選擇檔案'
-                      : lang.startsWith('zh')
-                        ? '未选择文件'
-                        : lang === 'ja'
-                          ? 'ファイル未選択'
-                          : 'No file selected'}
+                  {file ? file.name : vt(lang, 'common.noFileSelected')}
                 </span>
               </div>
             </div>

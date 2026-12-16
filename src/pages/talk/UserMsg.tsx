@@ -406,8 +406,8 @@ export default function UserMsg() {
                 className={`usermsg-fmt-toggle${fmtOpen ? ' is-open' : ''}`}
                 aria-expanded={fmtOpen}
                 aria-controls="usermsg-composer-tools"
-                aria-label={lang.startsWith('zh') ? '格式工具' : lang === 'ja' ? '書式ツール' : 'Formatting tools'}
-                title={lang.startsWith('zh') ? '格式工具' : lang === 'ja' ? '書式ツール' : 'Formatting tools'}
+                aria-label={vt(lang, 'talk.tool.toggle')}
+                title={vt(lang, 'talk.tool.toggle')}
                 onClick={() => setFmtOpen((prev) => !prev)}
               >
                 <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '-0.02em' }} aria-hidden="true">

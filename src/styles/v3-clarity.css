@@ -420,6 +420,68 @@
   border-block-start: 1px solid var(--hairline);
 }
 
+/* Chart Move Dialog preview card */
+.chart-move-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  font-size: 13px;
+  color: var(--ink-600);
+}
+.chart-move-current > span {
+  flex: none;
+  white-space: nowrap;
+}
+.chart-move-current strong {
+  color: var(--ink-900);
+  font-weight: 600;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-move-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--hairline);
+}
+.chart-move-preview img {
+  inline-size: 52px;
+  block-size: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  background: var(--canvas);
+}
+.chart-move-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.chart-move-preview-meta strong {
+  font-size: 14px;
+  color: var(--ink-900);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-move-preview-meta span {
+  font-size: 12px;
+  color: var(--ink-500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Daily & Quest Grids */
 .v3-daily-grid {
   display: grid;

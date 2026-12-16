@@ -19,7 +19,7 @@ export default function Error500() {
         <p>{vt(lang, 'error.500.desc')}</p>
         <div className="v3-status-actions">
           <button type="button" className="btn-ink btn-sm" onClick={() => window.location.reload()}>
-            Reload
+            {vt(lang, 'common.reload')}
           </button>
           <Link href="/" className="btn-white btn-sm">
             {vt(lang, 'error.goHome')}

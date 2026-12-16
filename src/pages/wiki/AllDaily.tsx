@@ -27,6 +27,7 @@ import { avatarUidUrl, avatarUrl, coverUrl, modeLabel } from '../../utils/format
 import { formatChartModeLabel } from '../../utils/chartMode'
 import { num } from '../../utils/data'
 import { listOf } from '../../utils/response'
+import { localizeQuest } from '../../utils/serverText'
 import { vt } from '../../utils/v3Text'
 import { ct } from '../../utils/clarityText'
 import { useFeatureFlag } from '../../config/features'
@@ -61,6 +62,7 @@ type QuestItem = {
   type?: number
   period?: number
   require?: string
+  award?: string
   status?: number
   percent?: number
 }
@@ -131,15 +133,16 @@ const formatTodayDisplay = (lang: Locale) => {
   const y = now.getFullYear()
   const m = String(now.getMonth() + 1).padStart(2, '0')
   const d = String(now.getDate()).padStart(2, '0')
-  const langGroup: 'zh' | 'en' | 'ja' = lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'zh'
-  const weekdayMap: Record<'zh' | 'en' | 'ja', string[]> = {
-    zh: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+  const weekdayMap: Record<Locale, string[]> = {
+    'zh-hans': ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+    'zh-hant': ['週日', '週一', '週二', '週三', '週四', '週五', '週六'],
     en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     ja: ['日', '月', '火', '水', '木', '金', '土'],
   }
+  const weekdays = weekdayMap[lang] ?? weekdayMap.en
   return {
     date: `${y} / ${m} / ${d}`,
-    weekday: weekdayMap[langGroup][now.getDay()],
+    weekday: weekdays[now.getDay()],
   }
 }
 
@@ -1450,18 +1453,24 @@ export default function AllDaily() {
                 {questItems.map((it) => {
                   const pct = Math.max(0, Math.min(100, Number(it.percent ?? 0)))
                   const completed = it.status === 2 || pct >= 100
+                  const localized = localizeQuest(lang, it)
                   return (
                     <article className="v3-store-card daily-quest-card stagger-item" key={it.id}>
                       <div className="v3-store-card-top">
-                        <h2 className="v3-store-name">{it.name || `Quest #${it.id}`}</h2>
-                        {it.type === 0 && it.period ? (
-                          <span className="pill-tag num">{it.period}d</span>
-                        ) : completed ? (
-                          <span className="pill-tag is-ink">{t('Complete!')}</span>
-                        ) : null}
+                        <h2 className="v3-store-name">{localized.name || `Quest #${it.id}`}</h2>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          {localized.award && (
+                            <span className="pill-tag num">{localized.award}</span>
+                          )}
+                          {it.type === 0 && localized.periodLabel ? (
+                            <span className="pill-tag num">{localized.periodLabel}</span>
+                          ) : completed ? (
+                            <span className="pill-tag is-ink">{t('Complete!')}</span>
+                          ) : null}
+                        </div>
                       </div>
                       <div className="daily-quest-meta">
-                        <p className="v3-store-desc">{it.require || '—'}</p>
+                        <p className="v3-store-desc">{localized.require || '—'}</p>
                         <span className={`daily-quest-pct mono num${completed ? ' is-done' : ''}`}>
                           {completed ? t('Complete!') : `${pct}%`}
                         </span>

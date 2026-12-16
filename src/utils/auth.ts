@@ -36,6 +36,7 @@ export type ChartPermissionInput = {
     chartUid?: number
     chartType?: number
     canDel?: boolean
+    canMerge?: boolean
     isAdmin?: boolean
   }
 }
@@ -44,6 +45,7 @@ export type ChartPermissions = {
   isCreator: boolean
   canEdit: boolean
   canDelete: boolean
+  canMerge: boolean
   canPromote: boolean
   canManageRanking: boolean
   hasPubRole: boolean
@@ -90,10 +92,13 @@ export const resolveChartPermissions = ({
   const canPromote = Boolean(isCreator && chartType !== 2)
   const canManageRanking = Boolean(isLoggedIn && (hasPubRole || page?.isAdmin === true))
 
-  // Trust the backend `/community/chart/page` `canDel` flag directly so every role
-  // permitted by the actual API (creator, Assistant, Publisher, Organizer, Admin) gets Delete
-  // and unauthorized roles never see a broken button.
+  // Strictly trust the backend `/community/chart/page` `canDel` flag so every role
+  // permitted by the actual API gets Delete and unauthorized roles never see a broken button.
   const canDelete = Boolean(isLoggedIn && page?.canDel === true)
+
+  // Strictly trust the backend `/community/chart/page` `canMerge` flag so chart
+  // moving stays aligned with backend role rules.
+  const canMerge = Boolean(isLoggedIn && page?.canMerge === true)
 
   const metaLocked = chartType === 2 && !hasStaffEditRole
 
@@ -101,6 +106,7 @@ export const resolveChartPermissions = ({
     isCreator,
     canEdit,
     canDelete,
+    canMerge,
     canPromote,
     canManageRanking,
     hasPubRole,

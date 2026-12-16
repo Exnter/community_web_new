@@ -4752,6 +4752,18 @@ a.event-rank-micro-rank:focus-visible {
 :root[data-theme="dark"] .bm-pop-tint-field img {
   filter: var(--flt-pop-tint-eq-dark, url(#clarity-pop-tint-eq-dark));
 }
+:root:not([data-ambient-color="on"]) .bm-pop-tint {
+  display: none;
+}
+@supports not (
+  (filter: url(#clarity-pop-tint-eq)) and
+    ((mask-image: radial-gradient(#000, transparent)) or
+      (-webkit-mask-image: radial-gradient(#000, transparent)))
+) {
+  .bm-pop-tint {
+    display: none;
+  }
+}
 @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
   .bm-pop-tint {
     display: none;

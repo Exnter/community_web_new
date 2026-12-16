@@ -207,7 +207,7 @@ export default function Notify() {
               const { href, tagKey } = resolveSafeTopicLink(key, '/talk/user')
               const rawSnippet =
                 item.talk?.content ?? item.talk?.raw ?? item.talk?.msg ?? item.content ?? ''
-              const snippet = stripMessageSnippet(rawSnippet)
+              const snippet = stripMessageSnippet(rawSnippet, 110, lang)
               return (
                 <Link
                   key={`${key}-${idx}`}

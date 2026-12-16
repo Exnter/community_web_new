@@ -752,7 +752,7 @@ export function WikiPage() {
   const showEditBarActions = canEditCurrentWiki && editMode
   const showCrumbEdit = canEditCurrentWiki && !editMode
   const showHeadBar = visibleLangs.length > 0 || showAdminActions || showEditBarActions
-  const mobileActionsLabel = lang === 'en' ? 'More' : '操作'
+  const mobileActionsLabel = vt(lang, 'common.actions')
 
   return (
     <>

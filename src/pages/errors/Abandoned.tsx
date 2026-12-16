@@ -65,7 +65,7 @@ export function LegacyRedirect({ autoRedirect = false }: { autoRedirect?: boolea
       <div className="v3-status-wrap">
         <span className="v3-status-code">COMMUNITY</span>
         <h1>{vt(lang, 'error.abandoned.title')}</h1>
-        <p>Community discussion channels have moved to Discord and TapTap.</p>
+        <p>{vt(lang, 'error.abandoned.communityDesc')}</p>
         <div className="v3-status-actions">
           <a
             className={target === DISCORD_URL ? 'btn-ink btn-sm' : 'btn-white btn-sm'}

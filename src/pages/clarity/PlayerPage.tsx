@@ -33,6 +33,7 @@ import { chartStatsForMode, groupBadgeTone, isRedName, regionMap, resolvePlayerN
 import { seedPlayerNameColor } from '../../hooks/usePlayerBanners'
 import { parsePositiveIntId, sanitizeHref } from '../../utils/security'
 import { ct } from '../../utils/clarityText'
+import { localizeAchievement, localizePlayerActivity } from '../../utils/serverText'
 import { vt } from '../../utils/v3Text'
 import { formatGradePill, normalizeJudgeLevel, resolveMGrade } from '../../utils/scoreGrade'
 import { handleInteractiveRowClick } from '../../utils/rowClick'
@@ -1414,7 +1415,9 @@ export function PlayerPage() {
                 <p className="player-empty-line">{t('player.activity.empty')}</p>
               ) : (() => {
                 const renderActivityRow = (item: RespPlayerActivityItem, idx: number) => {
-                  const titleText = item.msg || item.text || t('player.activity.unknown')
+                  const titleText =
+                    localizePlayerActivity(lang, item.msg || item.text) ||
+                    t('player.activity.unknown')
                   const timeDate = item.time ? new Date(item.time * 1000) : undefined
                   const timeText = timeDate
                     ? `${timeDate.toLocaleDateString()} ${timeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
@@ -1630,6 +1633,7 @@ export function PlayerPage() {
               ) : (() => {
                 const renderAchieveTile = (item: NormalizedAchieve) => {
                   const unlockedDate = toDateValue(item.time)
+                  const localizedAch = localizeAchievement(lang, item)
                   return (
                     <button
                       key={item.key}
@@ -1640,7 +1644,7 @@ export function PlayerPage() {
                       <div className="player-ach-thumb">
                         <img
                           src={item.cover}
-                          alt={item.name}
+                          alt={localizedAch.name}
                           width={72}
                           height={72}
                           loading="lazy"
@@ -1651,9 +1655,9 @@ export function PlayerPage() {
                         )}
                       </div>
                       <div className="ach-card-body">
-                        <div className="ach-card-title">{item.name}</div>
+                        <div className="ach-card-title">{localizedAch.name}</div>
                         <div className="ach-card-desc">
-                          {item.desc || ct(lang, 'player.achieve.noDesc')}
+                          {localizedAch.desc || ct(lang, 'player.achieve.noDesc')}
                         </div>
                         <div className="player-ach-foot">
                           <span>{achieveTypeLabel(item.type)}</span>
@@ -1741,7 +1745,7 @@ export function PlayerPage() {
                 {chartLoading ? (
                   <BeatmapSkeletonGrid count={4} />
                 ) : (() => {
-                  const hotTitlePrefix = lang === 'ja' ? '人気' : lang === 'en' ? 'Hot' : '热度'
+                  const hotTitlePrefix = vt(lang, 'common.hot')
                   const renderChartCard = (c: RespPlayerChartItem) => {
                     const badge = chartTypeBadge(c.type)
                     const versionText = (c.display_version || c.version || '').trim()
@@ -1929,7 +1933,7 @@ export function PlayerPage() {
         {renderedAchieve && (
           <>
             <div className="dlg-head">
-              <h2>{renderedAchieve.name}</h2>
+              <h2>{localizeAchievement(lang, renderedAchieve).name}</h2>
               <button
                 type="button"
                 className="circle-pill dlg-close-btn"
@@ -1943,12 +1947,12 @@ export function PlayerPage() {
               <div className="ach-modal-cover">
                 <img
                   src={renderedAchieve.cover}
-                  alt={renderedAchieve.name}
+                  alt={localizeAchievement(lang, renderedAchieve).name}
                   referrerPolicy="no-referrer"
                 />
               </div>
               <p style={{ color: 'var(--ink-700)', fontSize: 14, lineHeight: 1.65 }}>
-                {renderedAchieve.desc || ct(lang, 'player.achieve.noDesc')}
+                {localizeAchievement(lang, renderedAchieve).desc || ct(lang, 'player.achieve.noDesc')}
               </p>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span className="pill-tag is-ink">{achieveTypeLabel(renderedAchieve.type)}</span>

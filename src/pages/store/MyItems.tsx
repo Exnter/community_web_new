@@ -1,64 +1,75 @@
 import { useEffect, useState } from 'react'
 import { PageShell } from '../../components/PageShell'
-import { Link, useRouter } from '../../context/RouterContext'
+import { Link } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
+import { fetchPlayerInfo, type RespPlayerInfoData } from '../../network/api'
 import { fetchMyItems, useStoreItem } from '../../network/pageContent'
 import { asArray, num } from '../../utils/data'
 import { payloadOf } from '../../utils/response'
+import { localizeStoreItem } from '../../utils/serverText'
 import { vt } from '../../utils/v3Text'
+import {
+  CHANGE_NAME_ITEM_ID,
+  CHART_SLOT_ITEM_ID,
+  CUSTOM_BANNER_ITEM_ID,
+  REMOVE_SCORE_ITEM_ID,
+  resolveChartSlotUsage,
+  resolveStoreItemStatus,
+  type StoreItemLike,
+} from '../../utils/storeItems'
 
-type MyItemRow = {
-  item?: {
-    id?: number | string
-    name?: string
-    detail?: string
-    type?: number | string
-  }
-  id?: number | string
-  name?: string
-  detail?: string
-  type?: number | string
-  endtime_str?: string
-  count?: number | string
+type MyItemsLoaded = {
+  rows: StoreItemLike[]
+  playerInfo?: RespPlayerInfoData
 }
+
+const EMPTY_LOADED: MyItemsLoaded = { rows: [] }
 
 export default function MyItems() {
   const { lang, t } = useI18n()
-  const { isLoggedIn } = useAuth()
-  const { navigate } = useRouter()
+  const { isLoggedIn, uid } = useAuth()
   const { toast } = useToast()
 
   useEffect(() => {
     document.title = `${vt(lang, 'myItems.title')} · Malody V`
   }, [lang])
 
-  const { data: rows, loading, reload } = useLoad<MyItemRow[]>(
+  const { data: loaded, loading, reload } = useLoad<MyItemsLoaded>(
     async () => {
-      if (!isLoggedIn) return []
-      return asArray<MyItemRow>(payloadOf(await fetchMyItems()))
+      if (!isLoggedIn) return EMPTY_LOADED
+      const [itemsResp, playerResp] = await Promise.all([
+        fetchMyItems().catch(() => undefined),
+        uid && uid > 1 ? fetchPlayerInfo({ uid }).catch(() => undefined) : Promise.resolve(undefined),
+      ])
+      const rows = itemsResp ? asArray<StoreItemLike>(payloadOf(itemsResp)) : []
+      const playerInfo = (playerResp?.data ?? playerResp) as RespPlayerInfoData | undefined
+      return { rows, playerInfo }
     },
-    [isLoggedIn],
-    [] as MyItemRow[],
+    [isLoggedIn, uid],
+    EMPTY_LOADED,
   )
-  const displayRows: MyItemRow[] = rows
+
+  const visibleItems = loaded.rows
+    .map((row) => ({ row, status: resolveStoreItemStatus(row) }))
+    .filter(({ status }) => status.isOwned)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const handleUse = async (id: number | string) => {
+  const handleUse = async (row: StoreItemLike) => {
+    const it = row.item ?? row
+    const id = it.id ?? ''
     const sid = num(id, 0)
-    if (sid === 1) {
-      navigate('/upload/banner')
-      return
-    }
-    if (sid === 2) {
-      toast('Delete score in chart page')
-      return
-    }
-    if (sid === 3) {
-      navigate('/accounts/config/profile')
+    const status = resolveStoreItemStatus(row)
+    if (
+      sid === CHART_SLOT_ITEM_ID ||
+      sid === CUSTOM_BANNER_ITEM_ID ||
+      status.isPassive ||
+      status.isTimed ||
+      !status.canActivelyUse
+    ) {
       return
     }
     if (busyId !== null) return
@@ -69,17 +80,17 @@ export default function MyItems() {
       if (code < 0) {
         const msg =
           code === -3
-            ? 'No item available'
+            ? vt(lang, 'myItems.noItemAvailable')
             : code === -2
               ? t('Operation failed')
-              : 'Internal error'
+              : vt(lang, 'common.internalError')
         toast(msg, 'error')
       } else {
-        toast(String(resp?.data?.msg ?? resp?.msg ?? 'Successful'), 'success')
+        toast(String(resp?.data?.msg ?? resp?.msg ?? vt(lang, 'myItems.useSuccess')), 'success')
         reload()
       }
     } catch {
-      toast('Internal error', 'error')
+      toast(vt(lang, 'common.internalError'), 'error')
     } finally {
       setBusyId(null)
     }
@@ -112,7 +123,7 @@ export default function MyItems() {
               </div>
             ))}
           </div>
-        ) : displayRows.length === 0 ? (
+        ) : visibleItems.length === 0 ? (
           <div className="empty-state">
             <p>{vt(lang, 'myItems.empty')}</p>
             <Link href="/store/all" className="btn-ink btn-sm" style={{ marginBlockStart: 12 }}>
@@ -121,31 +132,96 @@ export default function MyItems() {
           </div>
         ) : (
           <div className="v3-store-grid">
-            {displayRows.map((row, idx) => {
+            {visibleItems.map(({ row, status }, idx) => {
               const it = row.item ?? row
               const id = it.id ?? ''
-              const type = num(it.type, 0)
+              const localized = localizeStoreItem(lang, {
+                id,
+                name: it.name,
+                detail: it.detail,
+              })
+
+              if (status.isPassive) {
+                const usage = resolveChartSlotUsage({
+                  playerInfo: loaded.playerInfo,
+                  itemRow: row,
+                })
+                const occupiedText = usage.occupied !== undefined ? String(usage.occupied) : '—'
+                const totalText = usage.total !== undefined ? String(usage.total) : '—'
+                const isFull =
+                  usage.occupied !== undefined &&
+                  usage.total !== undefined &&
+                  usage.total > 0 &&
+                  usage.occupied >= usage.total
+
+                return (
+                  <article className="v3-store-card" key={`${id}-${idx}`}>
+                    <div className="v3-store-card-top">
+                      <h2 className="v3-store-name">{localized.name}</h2>
+                      <span className="pill-tag">{vt(lang, 'myItems.passive')}</span>
+                    </div>
+                    <p className="v3-store-desc">{localized.detail}</p>
+                    <div className="v3-store-foot">
+                      <span
+                        className="num"
+                        style={{
+                          fontSize: 12.5,
+                          color: isFull ? 'var(--danger-ink)' : 'var(--ink-500)',
+                        }}
+                      >
+                        {vt(lang, 'myItems.slotUsage', {
+                          occupied: occupiedText,
+                          total: totalText,
+                        })}
+                      </span>
+                      <Link href="/store/all" className="btn-ghost btn-sm">
+                        {vt(lang, 'myItems.slotExpand')}
+                      </Link>
+                    </div>
+                  </article>
+                )
+              }
+
+              const sid = num(id, 0)
               return (
                 <article className="v3-store-card" key={`${id}-${idx}`}>
                   <div className="v3-store-card-top">
-                    <h2 className="v3-store-name">{it.name ?? ''}</h2>
+                    <h2 className="v3-store-name">{localized.name}</h2>
                     <span className="pill-tag is-ink">{vt(lang, 'myItems.active')}</span>
                   </div>
-                  <p className="v3-store-desc">{it.detail ?? ''}</p>
+                  <p className="v3-store-desc">{localized.detail}</p>
                   <div className="v3-store-foot">
                     <span className="num" style={{ fontSize: 12.5, color: 'var(--ink-500)' }}>
-                      {type === 1
-                        ? vt(lang, 'store.expire', { date: row.endtime_str ?? '—' })
-                        : vt(lang, 'store.left', { count: num(row.count, 0) })}
+                      {status.isTimed
+                        ? vt(lang, 'store.expire', { date: status.expireStr || '—' })
+                        : vt(lang, 'store.left', { count: status.leftCount })}
                     </span>
-                    <button
-                      type="button"
-                      className="btn-ink btn-sm"
-                      disabled={busyId !== null}
-                      onClick={() => void handleUse(id)}
-                    >
-                      {vt(lang, 'myItems.use')}
-                    </button>
+                    {sid === CUSTOM_BANNER_ITEM_ID || status.isTimed ? (
+                      <Link href="/accounts/config/profile" className="btn-ghost btn-sm">
+                        {vt(lang, 'myItems.editBanner')}
+                      </Link>
+                    ) : sid === CHANGE_NAME_ITEM_ID ? (
+                      <Link href="/accounts/config/profile" className="btn-ghost btn-sm">
+                        {vt(lang, 'myItems.renameAction')}
+                      </Link>
+                    ) : sid === REMOVE_SCORE_ITEM_ID ? (
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        onClick={() => toast(vt(lang, 'myItems.deleteScoreHint'))}
+                      >
+                        {vt(lang, 'myItems.howToUse')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-ink btn-sm"
+                        disabled={busyId !== null}
+                        onClick={() => void handleUse(row)}
+                      >
+                        {vt(lang, 'myItems.use')}
+                      </button>
+                    )}
                   </div>
                 </article>
               )

@@ -68,17 +68,17 @@ export default function WikiCate() {
   const handleDelete = async () => {
     const ok = await confirm({
       title: vt(lang, 'cate.delete'),
-      message: `Delete category "${data.name || cateId}"?`,
+      message: vt(lang, 'cate.deleteConfirm', { name: data.name || cateId }),
       confirmLabel: vt(lang, 'cate.delete'),
       danger: true,
     })
     if (!ok) return
     try {
       await deleteWikiCategory(cateId)
-      toast('Deleted', 'success')
+      toast(vt(lang, 'common.deleted'), 'success')
       navigate('/page/all/cate')
     } catch {
-      toast('Delete failed', 'error')
+      toast(vt(lang, 'common.deleteFailed'), 'error')
     }
   }
 
@@ -87,10 +87,10 @@ export default function WikiCate() {
     if (!to || to <= 0) return
     try {
       await mergeWikiCategory(cateId, to)
-      toast('Merged', 'success')
+      toast(vt(lang, 'common.merged'), 'success')
       navigate(`/page/cate/${to}`)
     } catch {
-      toast('Merge failed', 'error')
+      toast(vt(lang, 'common.mergeFailed'), 'error')
     }
   }
 
@@ -123,11 +123,7 @@ export default function WikiCate() {
           <div>
             <h1>{data.name || `#${cateId}`}</h1>
             <p className="page-head-sub num">
-              {lang.startsWith('zh')
-                ? `共 ${data.items.length} 个条目`
-                : lang === 'ja'
-                  ? `全 ${data.items.length} 件`
-                  : `${data.items.length} pages`}
+              {vt(lang, 'cate.pageCount', { count: data.items.length })}
             </p>
           </div>
         </div>
@@ -141,13 +137,7 @@ export default function WikiCate() {
                 className="v3-input num"
                 style={{ maxInlineSize: 220 }}
                 type="number"
-                placeholder={
-                  lang.startsWith('zh')
-                    ? '目标分类 ID'
-                    : lang === 'ja'
-                      ? '統合先カテゴリ ID'
-                      : 'Target Category ID'
-                }
+                placeholder={vt(lang, 'cate.mergeTargetPlaceholder')}
                 value={mergeTarget}
                 onChange={(e) => setMergeTarget(e.target.value)}
               />

@@ -11,6 +11,7 @@ import { applyTemplateHtml, renderTemplateHtml } from '../utils/wikiTemplates'
 import { chartTypeBadge, coverUrl } from '../utils/formatters'
 import { formatChartModeLabel } from '../utils/chartMode'
 import { sanitizeHtml } from '../utils/security'
+import { vt } from '../utils/v3Text'
 import ModeIcon from './ModeIcon'
 import BeatmapCardBg from './BeatmapCardBg'
 import RankingBars, { type RankingBarItem } from './RankingBars'
@@ -503,11 +504,7 @@ export function WikiContent({
       <div ref={setBodyRef} className="wiki-body wiki-feishu-wrap">
         <div className="wiki-feishu-bar">
           <span className="wiki-feishu-meta">
-            {lang.startsWith('zh')
-              ? '此页面托管于飞书文档'
-              : lang === 'ja'
-                ? 'このページは Feishu ドキュメントで公開されています'
-                : 'Hosted on Feishu Docs'}
+            {vt(lang, 'wiki.feishu.hosted')}
           </span>
           <a
             href={feishuUrl}
@@ -515,11 +512,7 @@ export function WikiContent({
             rel="noopener noreferrer"
             className="btn-white btn-sm"
           >
-            {lang.startsWith('zh')
-              ? '在新标签页打开 ↗'
-              : lang === 'ja'
-                ? '新しいタブで開く ↗'
-                : 'Open in new tab ↗'}
+            {vt(lang, 'wiki.feishu.openNewTab')}
           </a>
         </div>
         <iframe

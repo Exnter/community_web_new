@@ -445,7 +445,7 @@ export default function ScorePage() {
     if (!meta.isAdmin || chartId <= 0) return
     const ok = await confirm({
       title: t('Clear All Records'),
-      message: 'Clear all scores on this chart? This cannot be undone.',
+      message: vt(lang, 'score.clearAllConfirm'),
       confirmLabel: t('Confirm'),
       danger: true,
     })
@@ -453,7 +453,7 @@ export default function ScorePage() {
     try {
       const res = await operateScore({ chart_id: chartId, type: 'clear' })
       if (notifyScoreError(res)) return
-      toast('Cleared', 'success')
+      toast(vt(lang, 'common.cleared'), 'success')
       void loadFromPage(1)
     } catch {
       toast(t(SCORE_OP_FALLBACK_KEY), 'error')

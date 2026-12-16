@@ -119,7 +119,7 @@ export default function EventRank() {
                         {modeLabel(modeId)}
                       </span>
                       <span>{s(chart.version)}</span>
-                      {Boolean(item.finish) && <span className="pill-tag is-ink">Complete</span>}
+                      {Boolean(item.finish) && <span className="pill-tag is-ink">{vt(lang, 'common.complete')}</span>}
                     </div>
                   </div>
                 </>

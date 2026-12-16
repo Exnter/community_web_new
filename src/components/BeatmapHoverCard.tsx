@@ -14,12 +14,14 @@ import {
 import { useI18n } from '../i18n'
 import { Link } from '../context/RouterContext'
 import { chartTypeBadge, modeLabel } from '../utils/formatters'
+import { useAmbientColorSupport } from '../utils/ambientSupport'
 import {
   compareChartsByModeCategory,
   extractKeyCount,
   formatChartModeLabel,
 } from '../utils/chartMode'
 import { ct } from '../utils/clarityText'
+import { vt } from '../utils/v3Text'
 import ModeIcon from './ModeIcon'
 import OverlayScrollbar from './OverlayScrollbar'
 import BeatmapCardBg from './BeatmapCardBg'
@@ -91,6 +93,7 @@ export function BeatmapHoverCard({
   formatUpdated,
 }: BeatmapHoverCardProps) {
   const { lang } = useI18n()
+  const ambientColorSupported = useAmbientColorSupport()
   const slotRef = useRef<HTMLDivElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -690,7 +693,7 @@ export function BeatmapHoverCard({
           role="region"
           aria-label={ct(lang, 'charts.hover.title')}
         >
-          {item.cover && (
+          {ambientColorSupported && item.cover && (
             <span className="bm-pop-tint" aria-hidden="true">
               <span className="bm-pop-tint-field">
                 <img
@@ -746,7 +749,7 @@ export function BeatmapHoverCard({
                         typeof chart.hot === 'number' && Number.isFinite(chart.hot) && chart.hot >= 0
                           ? chart.hot
                           : null
-                      const hotTitle = lang === 'ja' ? '人気' : lang === 'en' ? 'Hot' : '热度'
+                      const hotTitle = vt(lang, 'common.hot')
                       return (
                         <Link
                           key={chart.cid}

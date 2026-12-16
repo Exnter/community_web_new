@@ -117,15 +117,7 @@ export default function UploadCover() {
                   {t('Select file')}
                 </button>
                 <span className="clarity-file-name">
-                  {file
-                    ? file.name
-                    : lang === 'zh-hant'
-                      ? '未選擇檔案'
-                      : lang.startsWith('zh')
-                        ? '未选择文件'
-                        : lang === 'ja'
-                          ? 'ファイル未選択'
-                          : 'No file selected'}
+                  {file ? file.name : vt(lang, 'common.noFileSelected')}
                 </span>
               </div>
             </div>

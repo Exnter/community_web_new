@@ -281,7 +281,7 @@ export default function TalkUser() {
                 )
               }
 
-              const snippet = stripMessageSnippet(rawPreview)
+              const snippet = stripMessageSnippet(rawPreview, 110, lang)
 
               return (
                 <Link key={`${href}-${i}`} href={href} className="v3-row-card v3-inbox-card">

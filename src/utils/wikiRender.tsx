@@ -3,7 +3,8 @@ import { type RespWikiTemplate } from '../network/api'
 import { loadWikiTemplate } from './wikiTemplateCache'
 import { fetchWikiLang } from '../network/pageWeb'
 import { showNotify } from '../lib/notify'
-import { t as i18nT } from '../i18n'
+import { getCurrentLocale, t as i18nT, useI18n } from '../i18n'
+import { vt } from './v3Text'
 import {
   renderWiki, renderChat, wikiRenderOptions, escapeHtml, sanitizeUrl,
   looksLikeLegacyHtml, detectWikiLang, isWikiLang, resolveAutoWikiLang,
@@ -15,26 +16,31 @@ import { renderTemplateHtml, applyTemplateHtml } from './wikiTemplates'
 
 const FEISHU_PREFIX = '<p>https://cbo17ty22x.feishu.cn/wiki/'
 
-export const RENDER_OPTIONS: WikiRenderOptions = {
+const getRenderOptions = (): WikiRenderOptions => ({
   hiddenLabel: i18nT('Click to display'),
   templateLabel: i18nT('Template'),
   templateLoading: i18nT('Loading template...'),
-}
+})
 
-const TMPL_TEXT: Record<string, string> = {
-  'wiki.template.login': 'Please sign in to view this block.',
-  'wiki.template.finish': 'Finished',
-  'wiki.template.empty': 'No entries yet.',
-  'wiki.template.group': 'Group {{id}}',
-  'wiki.template.eventsum': 'Event summary',
-  'wiki.template.table.rank': '#',
-  'wiki.template.table.player': i18nT('Player'),
-  'wiki.template.table.value': 'Total',
-  'wiki.template.unsupported': 'Template coming soon.',
-  'wiki.template.unknown': 'Unknown template.',
-}
+export const RENDER_OPTIONS: WikiRenderOptions = getRenderOptions()
+
+const TMPL_VT_KEYS = new Set([
+  'wiki.template.login',
+  'wiki.template.finish',
+  'wiki.template.empty',
+  'wiki.template.group',
+  'wiki.template.eventsum',
+  'wiki.template.unsupported',
+  'wiki.template.unknown',
+])
+
 export const tr = (key: string, vars?: Record<string, string | number>): string => {
-  let s = i18nT(TMPL_TEXT[key] ?? key)
+  const loc = getCurrentLocale()
+  if (key === 'wiki.template.table.rank') return '#'
+  if (key === 'wiki.template.table.player') return i18nT('Player')
+  if (key === 'wiki.template.table.value') return vt(loc, 'wiki.template.value')
+  if (TMPL_VT_KEYS.has(key)) return vt(loc, key, vars)
+  let s = i18nT(key)
   if (vars) Object.keys(vars).forEach((k) => { s = s.replace(`{{${k}}}`, String(vars[k])) })
   return s
 }
@@ -54,7 +60,7 @@ export function wikiToHtml(
   options: Partial<WikiRenderOptions> = {},
 ): { html: string; templates: WikiTemplate[] } {
   const text = String(raw ?? '')
-  const r = renderWiki(text, wikiRenderOptions({ ...RENDER_OPTIONS, ...options }))
+  const r = renderWiki(text, wikiRenderOptions({ ...getRenderOptions(), ...options }))
   const html = sanitizeHtml(r.html)
   if (html.startsWith(FEISHU_PREFIX)) {
     const url = sanitizeUrl(html.replace(/<\/?p>/g, '').trim())
@@ -70,17 +76,18 @@ export function wikiToHtml(
 }
 
 export function useWikiHtml(raw: string, options: Partial<WikiRenderOptions> = {}): string {
+  const { lang } = useI18n()
   const { hiddenLabel, templateLabel, templateLoading, ignoreTemplates, literalTemplates } = options
   const result = useMemo(
     () => wikiToHtml(raw, {
-      ...RENDER_OPTIONS,
+      ...getRenderOptions(),
       ...(hiddenLabel !== undefined ? { hiddenLabel } : {}),
       ...(templateLabel !== undefined ? { templateLabel } : {}),
       ...(templateLoading !== undefined ? { templateLoading } : {}),
       ...(ignoreTemplates !== undefined ? { ignoreTemplates } : {}),
       ...(literalTemplates !== undefined ? { literalTemplates } : {}),
     }),
-    [raw, hiddenLabel, templateLabel, templateLoading, ignoreTemplates, literalTemplates],
+    [lang, raw, hiddenLabel, templateLabel, templateLoading, ignoreTemplates, literalTemplates],
   )
   const [filled, setFilled] = useState<{ src: typeof result; html: string } | null>(null)
   useEffect(() => {

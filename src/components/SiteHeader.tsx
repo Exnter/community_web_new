@@ -754,7 +754,7 @@ export function SiteHeader() {
     navigate(href)
   }
 
-  const mobileMoreLabel = lang === 'en' ? 'More' : lang === 'ja' ? 'その他' : '更多'
+  const mobileMoreLabel = vt(lang, 'common.more')
   const mobileMoreActive =
     mobileMenuOpen || activeNav === 'events' || activeNav === 'skins' || activeNav === 'wiki'
 

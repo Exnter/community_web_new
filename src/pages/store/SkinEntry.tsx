@@ -150,15 +150,15 @@ export default function SkinEntry() {
   const handleSave = async (e: FormEvent) => {
     e.preventDefault()
     if (!canEdit) {
-      toast('You have no permission to edit this skin', 'error')
+      toast(vt(lang, 'skinEntry.noPermission'), 'error')
       return
     }
     if (!name.trim() || name.length > 100) {
-      toast('Required and should be less than 100 characters', 'error')
+      toast(vt(lang, 'skinEntry.validName'), 'error')
       return
     }
     if (price === '' || !Number.isFinite(Number(price))) {
-      toast('Required and should be a number', 'error')
+      toast(vt(lang, 'skinEntry.validPrice'), 'error')
       return
     }
     if (modeValue === 0 || platValue === 0) {
@@ -178,7 +178,7 @@ export default function SkinEntry() {
         ...(skinId ? { id: num(skinId, 0) } : {}),
       })
       const id = num(resp?.data?.id ?? resp?.id, 0)
-      toast('Skin saved successfully', 'success')
+      toast(vt(lang, 'skinEntry.saved'), 'success')
       if (id > 0 && !skinId) setSkinId(String(id))
       else reloadPageData()
     } catch {
@@ -215,7 +215,7 @@ export default function SkinEntry() {
   const handleDeletePreview = async (img: string) => {
     const ok = await confirm({
       title: t('Delete'),
-      message: 'Delete this preview image?',
+      message: vt(lang, 'skinEntry.deletePreviewMsg'),
       confirmLabel: t('Delete'),
       danger: true,
     })
@@ -223,15 +223,15 @@ export default function SkinEntry() {
     try {
       await removeSkinPreview({ img, id: skinId })
       setPreview((list) => list.filter((p) => p !== img))
-      toast('Deleted', 'success')
+      toast(vt(lang, 'common.deleted'), 'success')
     } catch {
-      toast('Delete failed', 'error')
+      toast(vt(lang, 'common.deleteFailed'), 'error')
     }
   }
 
   const uploadFile = async (kind: UploadKind, file: File) => {
     if (!skinId) {
-      toast('Please save the skin info first', 'error')
+      toast(vt(lang, 'skinEntry.saveFirst'), 'error')
       return
     }
     setUploading(true)
@@ -266,9 +266,9 @@ export default function SkinEntry() {
       if (kind === 'cover') setCoverSrc(previewSrc(key))
       if (kind === 'preview') setPreview((list) => [...list, key])
       if (kind === 'skin') setSkinLink(`https://file.mugzone.net/${key}`)
-      toast('Upload succeeded', 'success')
+      toast(vt(lang, 'common.uploadSuccess'), 'success')
     } catch {
-      toast('Upload failed', 'error')
+      toast(vt(lang, 'common.uploadFailed'), 'error')
     } finally {
       setUploading(false)
       setProgress(null)
@@ -281,19 +281,19 @@ export default function SkinEntry() {
     e.target.value = ''
     if (!canEdit) return
     if (kind === 'preview' && preview.length >= 5) {
-      toast('You can upload at most 5 preview images', 'error')
+      toast(vt(lang, 'skinEntry.previewLimit'), 'error')
       return
     }
     if (kind === 'skin') {
       const check = validateSkinPackage(file)
       if (check !== 'ok') {
-        toast(check === 'size' ? 'Skin package is too large' : 'Only .msz / .msp files are supported', 'error')
+        toast(check === 'size' ? vt(lang, 'skinEntry.pkgTooLarge') : vt(lang, 'skinEntry.onlyMszMsp'), 'error')
         return
       }
     } else {
       const check = validateUploadImage(file, MAX_AVATAR_COVER_BYTES)
       if (check !== 'ok') {
-        toast(check === 'size' ? 'Image file is too large' : 'Only PNG / JPEG images are supported', 'error')
+        toast(check === 'size' ? vt(lang, 'common.imageTooLarge') : vt(lang, 'common.onlyPngJpeg'), 'error')
         return
       }
     }
@@ -332,11 +332,11 @@ export default function SkinEntry() {
         )}
         {!skinId && (
           <div className="clarity-notice">
-            Please save the basic info first before uploading cover, preview images, and the skin package.
+            {vt(lang, 'skinEntry.saveFirstBanner')}
           </div>
         )}
         {!canEdit && (
-          <div className="clarity-notice is-error">You have no permission to edit this skin.</div>
+          <div className="clarity-notice is-error">{vt(lang, 'skinEntry.noPermission')}</div>
         )}
 
         <form className="v3-editor-sheet" onSubmit={handleSave}>
@@ -369,7 +369,7 @@ export default function SkinEntry() {
                 className="v3-input"
                 type="text"
                 value={minv}
-                placeholder="Min client version"
+                placeholder={vt(lang, 'skinEntry.minVerPlaceholder')}
                 onChange={(e) => setMinv(e.target.value)}
               />
             </div>
@@ -380,7 +380,7 @@ export default function SkinEntry() {
                 className="v3-input"
                 type="text"
                 value={maxv}
-                placeholder="Max client version"
+                placeholder={vt(lang, 'skinEntry.maxVerPlaceholder')}
                 onChange={(e) => setMaxv(e.target.value)}
               />
             </div>
@@ -465,7 +465,7 @@ export default function SkinEntry() {
                 {coverSrc && (
                   <img
                     src={coverSrc}
-                    alt="Cover"
+                    alt={t('Cover')}
                     style={{ inlineSize: 128, blockSize: 72, objectFit: 'cover', borderRadius: 12, background: 'var(--surface-soft)' }}
                   />
                 )}

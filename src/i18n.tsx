@@ -63,6 +63,8 @@ const detectLocale = (): Locale => {
 
 let currentLocale: Locale = detectLocale()
 
+export const getCurrentLocale = (): Locale => currentLocale
+
 const formatMessage = (template: string, vars?: TranslateVars): string => {
   if (!vars) return template
   let output = template
@@ -72,11 +74,8 @@ const formatMessage = (template: string, vars?: TranslateVars): string => {
   return output
 }
 
-const clarityBucket = (loc: Locale): 'en' | 'zh-hans' | 'ja' => {
-  if (loc === 'ja') return 'ja'
-  if (loc === 'zh-hans' || loc === 'zh-hant') return 'zh-hans'
-  return 'en'
-}
+const clarityBucket = (loc: Locale): Locale =>
+  loc in clarityTranslations ? loc : fallbackLocale
 
 export const t = (key: string, vars?: TranslateVars): string => {
   const dict = translations[currentLocale] ?? {}

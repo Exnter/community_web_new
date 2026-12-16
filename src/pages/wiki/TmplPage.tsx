@@ -62,17 +62,17 @@ export default function TmplPage() {
   const handleDelete = async () => {
     const ok = await confirm({
       title: t('Delete'),
-      message: `Delete template "${data.name || name}"?`,
+      message: vt(lang, 'tmpl.deleteConfirm', { name: data.name || name }),
       confirmLabel: t('Delete'),
       danger: true,
     })
     if (!ok) return
     try {
       await operateWikiPage('delete', { key: data.key })
-      toast('Deleted', 'success')
+      toast(vt(lang, 'common.deleted'), 'success')
       navigate('/page/special/tmpl')
     } catch {
-      toast('Delete failed', 'error')
+      toast(vt(lang, 'common.deleteFailed'), 'error')
     }
   }
 
@@ -103,7 +103,7 @@ export default function TmplPage() {
       <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div className="v3-editor-sheet">
           <strong style={{ fontSize: 13.5, color: 'var(--ink-900)' }}>
-            {lang.startsWith('zh') ? '调用方式' : lang === 'ja' ? '使い方' : 'Usage'}
+            {vt(lang, 'tmpl.usage')}
           </strong>
           <pre
             className="mono"
@@ -120,7 +120,7 @@ export default function TmplPage() {
           </pre>
 
           <strong style={{ fontSize: 13.5, color: 'var(--ink-900)', marginBlockStart: 4 }}>
-            {lang.startsWith('zh') ? '模板源码' : lang === 'ja' ? 'ソース' : 'Source'}
+            {vt(lang, 'tmpl.source')}
           </strong>
           <pre
             className="mono"

@@ -19,6 +19,7 @@ import { parsePositiveIntId } from '../../utils/security'
 import { MODE_OPTIONS, ct } from '../../utils/clarityText'
 import { vt } from '../../utils/v3Text'
 import { ClaritySegmented, ClaritySelect } from '../../components/ClarityFormControls'
+import ChartMoveDialog from '../../components/ChartMoveDialog'
 
 const parseChartId = (pathname: string, search: string): number | undefined => {
   const match = pathname.match(/\/chart\/(\d+)/)
@@ -66,6 +67,7 @@ export function ChartEditPage() {
     chartUid?: number
     chartType?: number
     canDel?: boolean
+    canMerge?: boolean
     isAdmin?: boolean
   }>()
   const [loading, setLoading] = useState(false)
@@ -85,6 +87,8 @@ export function ChartEditPage() {
 
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false)
+  const [reloadNonce, setReloadNonce] = useState(0)
   const [saveError, setSaveError] = useState('')
   const [saveSuccess, setSaveSuccess] = useState('')
 
@@ -99,11 +103,12 @@ export function ChartEditPage() {
       }),
     [isLoggedIn, sessionUid, groups, info, pageMeta],
   )
-  const { hasPubRole, canEditType, canEditHide, canEditCreator, metaLocked, canDelete } = perms
+  const { hasPubRole, canEditType, canEditHide, canEditCreator, metaLocked, canDelete, canMerge } = perms
   const hasAnyEditableField = !metaLocked || canEditType || canEditCreator
 
   useEffect(() => {
     setPageMeta(undefined)
+    setMoveDialogOpen(false)
     if (!chartId || Number.isNaN(chartId)) {
       setLoadError(t('chart.error.missingId'))
       return
@@ -151,6 +156,7 @@ export function ChartEditPage() {
           chartUid: Number.isSafeInteger(rawChartUid) && rawChartUid > 0 ? rawChartUid : undefined,
           chartType: Number.isInteger(rawChartType) ? rawChartType : undefined,
           canDel: payload.canDel === true,
+          canMerge: payload.canMerge === true,
           isAdmin: payload.isAdmin === true,
         })
       })
@@ -159,7 +165,7 @@ export function ChartEditPage() {
     return () => {
       cancelled = true
     }
-  }, [chartId, isLoggedIn, sessionUid, t])
+  }, [chartId, isLoggedIn, sessionUid, reloadNonce, t])
 
   const clearFeedback = () => {
     setSaveError('')
@@ -544,16 +550,29 @@ export function ChartEditPage() {
           {saveSuccess && <p className="dlg-ok">{saveSuccess}</p>}
 
           <div className="form-actions">
-            {chartId && canDelete && (
-              <button
-                type="button"
-                className="btn-danger-soft btn-md"
-                style={{ marginInlineEnd: 'auto' }}
-                disabled={deleting || saving}
-                onClick={() => void handleDeleteChart()}
-              >
-                {deleting ? vt(lang, 'chart.action.deleting') : vt(lang, 'chart.action.delete')}
-              </button>
+            {chartId && (canDelete || canMerge) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', flexWrap: 'wrap' }}>
+                {canDelete && (
+                  <button
+                    type="button"
+                    className="btn-danger-soft btn-md"
+                    disabled={deleting || saving}
+                    onClick={() => void handleDeleteChart()}
+                  >
+                    {deleting ? vt(lang, 'chart.action.deleting') : vt(lang, 'chart.action.delete')}
+                  </button>
+                )}
+                {canMerge && (
+                  <button
+                    type="button"
+                    className="btn-white btn-md"
+                    disabled={deleting || saving}
+                    onClick={() => setMoveDialogOpen(true)}
+                  >
+                    {vt(lang, 'chart.action.move')}
+                  </button>
+                )}
+              </div>
             )}
             <button type="submit" className="btn-ink" disabled={saving || deleting || !hasAnyEditableField}>
               {saving && <span className="loading-spinner" aria-hidden="true" />}
@@ -561,6 +580,22 @@ export function ChartEditPage() {
             </button>
           </div>
         </form>
+      )}
+
+      {chartId && (
+        <ChartMoveDialog
+          open={moveDialogOpen}
+          onClose={() => setMoveDialogOpen(false)}
+          chartId={chartId}
+          chartLabel={
+            info?.version
+              ? `${info.titleOrg || info.title || `c${chartId}`} · ${info.version}`
+              : info?.titleOrg || info?.title || `c${chartId}`
+          }
+          currentSid={info?.sid}
+          currentSongTitle={info?.titleOrg || info?.title}
+          onMoved={() => setReloadNonce((n) => n + 1)}
+        />
       )}
     </>
   )

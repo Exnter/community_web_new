@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react'
+import { getCurrentLocale } from '../../i18n'
 import { showNotify } from '../../lib/notify'
 import { fetchUploadSign } from '../../network/pageContent'
 import { finishImageUpload } from '../../network/api'
@@ -10,6 +11,7 @@ import {
   sanitizeHref,
   validateUploadImage,
 } from '../../utils/security'
+import { vt } from '../../utils/v3Text'
 import type { AnyRec as Rec } from '../../utils/data'
 
 
@@ -81,7 +83,7 @@ const uploadToOSS = async (
 export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void> => {
   const { form, file, signParams, defaultHost, onProgress, successUrl } = options
   if (!file) {
-    showNotify('Please select a file', 'err')
+    showNotify(vt(getCurrentLocale(), 'common.selectFileFirst'), 'err')
     return
   }
   if (!form) return
@@ -89,7 +91,12 @@ export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void
     const maxBytes = signParams.type === 1 ? MAX_BANNER_BYTES : MAX_AVATAR_COVER_BYTES
     const check = validateUploadImage(file, maxBytes)
     if (check !== 'ok') {
-      showNotify(check === 'size' ? 'Image file is too large' : 'Only PNG / JPEG images are supported', 'err')
+      showNotify(
+        check === 'size'
+          ? vt(getCurrentLocale(), 'common.imageTooLarge')
+          : vt(getCurrentLocale(), 'common.onlyPngJpeg'),
+        'err',
+      )
       return
     }
   }
@@ -98,7 +105,7 @@ export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void
     const key = String(data.key ?? data?.meta?.key ?? '')
     if (key) {
       await uploadToOSS(data, file, key, defaultHost, onProgress)
-      showNotify('Upload succeeded', 'succ')
+      showNotify(vt(getCurrentLocale(), 'common.uploadSuccess'), 'succ')
       const safeSuccess = successUrl
         ? sanitizeHref(successUrl, { allowExternal: false, allowHash: false })?.href
         : undefined
@@ -119,7 +126,7 @@ export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void
     form.action = actionHost
     form.submit()
   } catch {
-    showNotify('Upload failed', 'err')
+    showNotify(vt(getCurrentLocale(), 'common.uploadFailed'), 'err')
   } finally {
     onProgress?.(null)
   }

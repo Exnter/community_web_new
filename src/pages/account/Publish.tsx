@@ -70,10 +70,10 @@ export default function Publish() {
       await operatePublisher({ uid, type: 'add' })
       setAdding(false)
       setNewUid('')
-      toast('OK', 'success')
+      toast(vt(lang, 'common.saved'), 'success')
       reload()
     } catch {
-      toast('Permission denied', 'error')
+      toast(vt(lang, 'common.permissionDenied'), 'error')
     } finally {
       setBusy(false)
     }
@@ -82,18 +82,18 @@ export default function Publish() {
   const removeUser = async (uid: string, name: string) => {
     if (!canManage) return
     const ok = await confirm({
-      title: 'Remove Assistant',
-      message: `Remove ${name || `UID ${uid}`} from assistants?`,
+      title: vt(lang, 'publish.removeTitle'),
+      message: vt(lang, 'publish.removeMsg', { name: name || `UID ${uid}` }),
       confirmLabel: t('Delete'),
       danger: true,
     })
     if (!ok) return
     try {
       await operatePublisher({ uid, type: 'del' })
-      toast('Removed', 'success')
+      toast(vt(lang, 'common.removed'), 'success')
       reload()
     } catch {
-      toast('Delete failed', 'error')
+      toast(vt(lang, 'common.deleteFailed'), 'error')
     }
   }
 
@@ -115,7 +115,7 @@ export default function Publish() {
           <div className="v3-config-head">
             <div className="v3-config-title-group">
               <h2 className="v3-config-title">
-                {lang.startsWith('zh') ? '审谱助手' : 'Assistants'}
+                {vt(lang, 'publish.assistants')}
               </h2>
               <span className="pill-tag mono num">{data.assistants.length}</span>
             </div>
@@ -163,9 +163,9 @@ export default function Publish() {
             ) : (
               <div className="v3-config-grid-wrap">
                 <div className="v3-config-cols is-pub-assist is-readonly" aria-hidden="true">
-                  <span>{lang.startsWith('zh') ? '成员' : 'Member'}</span>
-                  <span>{lang.startsWith('zh') ? '最近活跃' : 'Last Active'}</span>
-                  <span className="is-right">{lang.startsWith('zh') ? '操作' : 'Action'}</span>
+                  <span>{vt(lang, 'publish.col.member')}</span>
+                  <span>{vt(lang, 'publish.col.lastActive')}</span>
+                  <span className="is-right">{vt(lang, 'publish.col.action')}</span>
                 </div>
                 <div className="v3-config-rows">
                   {data.assistants.length === 0 ? (
@@ -238,7 +238,7 @@ export default function Publish() {
             <div className="v3-config-head">
               <div className="v3-config-title-group">
                 <h2 className="v3-config-title">
-                  {lang.startsWith('zh') ? '审谱动态' : 'Activities'}
+                  {vt(lang, 'publish.activities')}
                 </h2>
                 <span className="pill-tag mono num">{data.activities.length}</span>
               </div>
@@ -247,9 +247,9 @@ export default function Publish() {
             <div className="v3-config-body">
               <div className="v3-config-grid-wrap">
                 <div className="v3-config-cols is-pub-act is-readonly" aria-hidden="true">
-                  <span>{lang.startsWith('zh') ? '操作人' : 'Reviewer'}</span>
-                  <span>{lang.startsWith('zh') ? '谱面与状态' : 'Chart & Status'}</span>
-                  <span className="is-right">{lang.startsWith('zh') ? '时间' : 'Time'}</span>
+                  <span>{vt(lang, 'publish.col.reviewer')}</span>
+                  <span>{vt(lang, 'publish.col.chartStatus')}</span>
+                  <span className="is-right">{vt(lang, 'publish.col.time')}</span>
                 </div>
                 <div className="v3-config-rows">
                   {data.activities.map((item: Rec, i: number) => {

@@ -71,6 +71,25 @@ export const parsePositiveIntId = (raw?: string | number | null): number | undef
   return Number.isSafeInteger(num) && num > 0 ? num : undefined
 }
 
+/**
+ * Parse a user-entered target song identifier:
+ * - Plain positive integer (`523`)
+ * - Prefixed ID (`s523`, `S523`)
+ * - Relative or absolute song URL (`/song/523`, `https://m.mugzone.net/song/523?foo=1`)
+ */
+export const parseTargetSongId = (raw?: string | null): number | undefined => {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const direct = parsePositiveIntId(trimmed)
+  if (direct) return direct
+  const prefixed = trimmed.match(/^s(\d+)$/i)
+  if (prefixed) return parsePositiveIntId(prefixed[1])
+  const urlMatch = trimmed.match(/\/song\/(\d+)(?:[/?#]|$)/i)
+  if (urlMatch) return parsePositiveIntId(urlMatch[1])
+  return undefined
+}
+
 /** Strictly validate room history match log IDs to prevent path traversal into sibling API endpoints. */
 export const isSafeHistoryMid = (raw?: string | null): boolean => {
   if (!raw) return false

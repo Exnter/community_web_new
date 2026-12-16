@@ -75,14 +75,14 @@ export default function SkinHash() {
   const runAction = async (act: 'del' | 'save') => {
     if (inFlight.current) return
     if (selected < 0 || selected >= rows.length) {
-      toast(lang.startsWith('zh') ? '请先选中一行' : 'Select a row first', 'warning')
+      toast(vt(lang, 'common.selectRowFirst'), 'warning')
       return
     }
     const row = rows[selected]
     if (act === 'del' && row.id === 0) {
       setRows(rows.filter((_, i) => i !== selected))
       setSelected(-1)
-      toast(lang.startsWith('zh') ? '已移除未保存行' : 'Removed', 'success')
+      toast(vt(lang, 'common.removedUnsavedRow'), 'success')
       return
     }
     inFlight.current = true
@@ -96,13 +96,13 @@ export default function SkinHash() {
       })
       const res = raw as { code?: number } | null
       if (typeof raw === 'string' || (res?.code ?? 0) < 0) {
-        toast('Please try again later', 'error')
+        toast(vt(lang, 'common.tryAgainLater'), 'error')
         return
       }
-      toast('Saved', 'success')
+      toast(vt(lang, 'common.saved'), 'success')
       await refreshRows()
     } catch {
-      toast('Please try again later', 'error')
+      toast(vt(lang, 'common.tryAgainLater'), 'error')
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -148,9 +148,7 @@ export default function SkinHash() {
               <h2 className="v3-config-title">skinhash</h2>
               <span className="pill-tag mono num">{rows.length}</span>
               <span className="v3-config-hint">
-                {lang.startsWith('zh')
-                  ? '客户端皮肤完整性校验列表（Skin ID → SHA-256 Hash）'
-                  : 'Client skin integrity verification entries (Skin ID → SHA-256 Hash)'}
+                {vt(lang, 'admin.skinhash.hint')}
               </span>
             </div>
             <div className="v3-config-actions">
@@ -186,7 +184,7 @@ export default function SkinHash() {
               <div className="v3-config-rows">
                 {rows.length === 0 ? (
                   <div className="v3-config-empty">
-                    {lang.startsWith('zh') ? '暂无皮肤校验记录' : 'No skin hash entries'}
+                    {vt(lang, 'admin.skinhash.empty')}
                   </div>
                 ) : (
                   rows.map((row, idx) => (

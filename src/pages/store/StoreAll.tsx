@@ -7,32 +7,29 @@ import { useDialog } from '../../context/DialogContext'
 import { useToast } from '../../context/ToastContext'
 import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
+import { fetchPlayerInfo, type RespPlayerInfoData } from '../../network/api'
 import { buyStoreItem, fetchMyItems } from '../../network/pageContent'
 import { asArray, num } from '../../utils/data'
 import { payloadOf } from '../../utils/response'
+import { localizeStoreItem } from '../../utils/serverText'
 import { vt } from '../../utils/v3Text'
+import {
+  isPassiveChartSlotItem,
+  resolveChartSlotUsage,
+  resolveStoreItemStatus,
+  type StoreItemLike,
+} from '../../utils/storeItems'
 
-type StoreItemRow = {
-  item?: {
-    id?: number | string
-    name?: string
-    price?: number | string
-    detail?: string
-    type?: number | string
-  }
-  id?: number | string
-  name?: string
-  price?: number | string
-  detail?: string
-  type?: number | string
-  buy?: { endtime_str?: string; count?: number | string }
-  endtime_str?: string
-  count?: number | string
+type StoreAllLoaded = {
+  rows: StoreItemLike[]
+  playerInfo?: RespPlayerInfoData
 }
+
+const EMPTY_LOADED: StoreAllLoaded = { rows: [] }
 
 export default function StoreAll() {
   const { lang, t } = useI18n()
-  const { isLoggedIn } = useAuth()
+  const { isLoggedIn, uid } = useAuth()
   const { confirm } = useDialog()
   const { toast } = useToast()
 
@@ -40,14 +37,23 @@ export default function StoreAll() {
     document.title = `${vt(lang, 'store.title')} · Malody V`
   }, [lang])
 
-  const { data: rows, loading, reload } = useLoad<StoreItemRow[]>(
+  const { data: loaded, loading, reload } = useLoad<StoreAllLoaded>(
     async () => {
-      return asArray<StoreItemRow>(payloadOf(await fetchMyItems()))
+      const [itemsResp, playerResp] = await Promise.all([
+        fetchMyItems().catch(() => undefined),
+        isLoggedIn && uid && uid > 1
+          ? fetchPlayerInfo({ uid }).catch(() => undefined)
+          : Promise.resolve(undefined),
+      ])
+      const rows = itemsResp ? asArray<StoreItemLike>(payloadOf(itemsResp)) : []
+      const playerInfo = (playerResp?.data ?? playerResp) as RespPlayerInfoData | undefined
+      return { rows, playerInfo }
     },
-    [isLoggedIn],
-    [] as StoreItemRow[],
+    [isLoggedIn, uid],
+    EMPTY_LOADED,
   )
-  const displayRows: StoreItemRow[] = rows
+
+  const displayRows = loaded.rows
   const [buyingId, setBuyingId] = useState<string | null>(null)
 
   const handleBuy = async (id: number | string, name: string, price: number) => {
@@ -65,12 +71,12 @@ export default function StoreAll() {
       if (code < 0) {
         const msg =
           code === -4
-            ? 'You already have it!'
+            ? vt(lang, 'store.alreadyOwned')
             : code === -3
-              ? 'Gold not enough'
+              ? vt(lang, 'store.goldNotEnough')
               : code === -2
                 ? t('Operation failed')
-                : 'Internal error'
+                : vt(lang, 'common.internalError')
         toast(msg, 'error')
       } else {
         const spent = num(resp?.data?.price ?? resp?.price, price)
@@ -78,7 +84,7 @@ export default function StoreAll() {
         reload()
       }
     } catch {
-      toast('Internal error', 'error')
+      toast(vt(lang, 'common.internalError'), 'error')
     } finally {
       setBuyingId(null)
     }
@@ -123,9 +129,23 @@ export default function StoreAll() {
             {displayRows.map((row, idx) => {
               const it = row.item ?? row
               const id = it.id ?? ''
-              const name = String(it.name ?? '')
+              const localized = localizeStoreItem(lang, {
+                id,
+                name: it.name,
+                detail: it.detail,
+              })
+              const name = localized.name
               const price = num(it.price, 0)
-              const type = num(it.type, 0)
+              const isSlotItem = isPassiveChartSlotItem(row)
+              const status = resolveStoreItemStatus(row)
+              const slotUsage =
+                isSlotItem && isLoggedIn
+                  ? resolveChartSlotUsage({
+                      playerInfo: loaded.playerInfo,
+                      itemRow: row,
+                    })
+                  : undefined
+
               return (
                 <article className="v3-store-card" key={`${id}-${idx}`}>
                   <div className="v3-store-card-top">
@@ -134,13 +154,22 @@ export default function StoreAll() {
                       {vt(lang, 'store.gold', { n: price.toLocaleString() })}
                     </span>
                   </div>
-                  <p className="v3-store-desc">{it.detail ?? ''}</p>
+                  <p className="v3-store-desc">{localized.detail}</p>
                   <div className="v3-store-foot">
                     <span className="num" style={{ fontSize: 12.5, color: 'var(--ink-500)' }}>
-                      {row.buy
-                        ? type === 1
-                          ? vt(lang, 'store.expire', { date: row.buy.endtime_str ?? '—' })
-                          : vt(lang, 'store.left', { count: num(row.buy.count, 0) })
+                      {isLoggedIn
+                        ? isSlotItem
+                          ? slotUsage && slotUsage.occupied !== undefined
+                            ? vt(lang, 'myItems.slotUsage', {
+                                occupied: slotUsage.occupied,
+                                total: slotUsage.total ?? '—',
+                              })
+                            : ''
+                          : status.isOwned
+                            ? status.isTimed
+                              ? vt(lang, 'store.expire', { date: status.expireStr || '—' })
+                              : vt(lang, 'store.left', { count: status.leftCount })
+                            : ''
                         : ''}
                     </span>
                     {isLoggedIn && (

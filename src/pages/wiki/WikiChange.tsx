@@ -53,9 +53,9 @@ export default function WikiChange() {
     try {
       const resp: any = await fetchWikiBackup(pid)
       setBackupContent(String(resp?.data?.content ?? resp?.content ?? resp?.data ?? ''))
-      toast('Loaded backup')
+      toast(vt(lang, 'wikiChange.backupLoaded'))
     } catch {
-      toast('Failed to read backup', 'error')
+      toast(vt(lang, 'wikiChange.backupReadFailed'), 'error')
     } finally {
       setBusy(false)
     }
@@ -65,7 +65,7 @@ export default function WikiChange() {
     if (!canManageBackup) return
     const ok = await confirm({
       title: t('Backup'),
-      message: 'Recover this wiki page from the backup content?',
+      message: vt(lang, 'wikiChange.recoverConfirm'),
       confirmLabel: t('Confirm'),
       danger: true,
     })
@@ -73,9 +73,9 @@ export default function WikiChange() {
     setBusy(true)
     try {
       await saveWikiBackup(pid, backupContent)
-      toast('Recover successful!', 'success')
+      toast(vt(lang, 'wikiChange.recoverSuccess'), 'success')
     } catch {
-      toast('Recover failed', 'error')
+      toast(vt(lang, 'wikiChange.recoverFailed'), 'error')
     } finally {
       setBusy(false)
     }
@@ -108,7 +108,7 @@ export default function WikiChange() {
               aria-pressed={activeTab === 'changes'}
               onClick={() => setTab('changes')}
             >
-              {lang.startsWith('zh') ? '改动记录' : lang === 'ja' ? '変更履歴' : 'Changes'}
+              {vt(lang, 'wikiChange.tabChanges')}
             </button>
             {canManageBackup && (
               <button
@@ -191,10 +191,10 @@ export default function WikiChange() {
               <strong style={{ fontSize: 14, color: 'var(--ink-900)' }}>{t('Backup')} · #{pid}</strong>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn-white btn-sm" disabled={busy} onClick={() => void readBackup()}>
-                  {lang.startsWith('zh') ? '读取备份' : lang === 'ja' ? '読み込む' : 'Read'}
+                  {vt(lang, 'wikiChange.readBackup')}
                 </button>
                 <button type="button" className="btn-ink btn-sm" disabled={busy} onClick={() => void writeBackup()}>
-                  {lang.startsWith('zh') ? '恢复备份' : lang === 'ja' ? '復元' : 'Recover'}
+                  {vt(lang, 'wikiChange.recoverBackup')}
                 </button>
               </div>
             </div>

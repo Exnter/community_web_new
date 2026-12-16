@@ -37,11 +37,7 @@ export default function Visit() {
       <div className="v3-status-wrap">
         <span className="v3-status-code mono">404</span>
         <h1>{vt(lang, 'error.404.title')}</h1>
-        <p>
-          {lang.startsWith('zh')
-            ? `未找到短链「${key}」对应的 Wiki 页面，可以尝试搜索或新建页面。`
-            : `No wiki page matches "${key}". Try searching or creating a new page.`}
-        </p>
+        <p>{vt(lang, 'visit.notFound', { key })}</p>
         <div className="v3-status-actions">
           <Link href={`/search?type=wiki&keyword=${encodeURIComponent(key)}`} className="btn-ink btn-sm">
             {t('search.submit')}

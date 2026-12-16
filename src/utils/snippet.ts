@@ -1,4 +1,5 @@
 import { formatFeedbackSnippet, parseFeedbackPayload } from './feedbackPayload'
+import { vt } from './v3Text'
 
 /**
  * Strips Malody BBCode / Wiki markup and HTML tags to produce a crisp
@@ -17,8 +18,9 @@ export function stripMessageSnippet(raw: unknown, maxLen = 110, lang?: string): 
   }
 
   let s = text.slice(0, 2000)
+  const imgPlaceholder = vt(lang || 'zh-hans', 'common.imagePlaceholder')
   s = s
-    .replace(/\[img:[^\]]*\]/gi, '[图片]')
+    .replace(/\[img:[^\]]*\]/gi, imgPlaceholder)
     .replace(/\[https?:\/\/[^\s\]]+\s+([^\]]+)\]/gi, '$1')
     .replace(/\[https?:\/\/([^\]]+)\]/gi, '$1')
     .replace(/<[^>]+>/g, ' ')

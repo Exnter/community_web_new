@@ -15,6 +15,7 @@ import { useToast } from '../context/ToastContext'
 import { Link } from '../context/RouterContext'
 import { avatarUidUrl } from '../utils/formatters'
 import { ct } from '../utils/clarityText'
+import { vt } from '../utils/v3Text'
 import AvatarImage from './AvatarImage'
 import LoadMoreButton from './LoadMoreButton'
 import OverlayScrollbar from './OverlayScrollbar'
@@ -62,16 +63,15 @@ const formatCompactTime = (ts?: number, lang?: string) => {
   if (!ts) return ''
   const nowSec = Math.floor(Date.now() / 1000)
   const diff = Math.max(0, nowSec - ts)
-  const isZh = lang?.startsWith('zh')
-  const isJa = lang === 'ja'
-  if (diff < 60) return isZh ? '刚刚' : isJa ? 'たった今' : 'just now'
+  const locale = lang || 'zh-hans'
+  if (diff < 60) return vt(locale, 'common.timeJustNow')
   if (diff < 3600) {
     const m = Math.floor(diff / 60)
-    return isZh ? `${m} 分钟前` : isJa ? `${m}分前` : `${m}m ago`
+    return vt(locale, 'common.timeMinutesAgo', { n: m })
   }
   if (diff < 86400) {
     const h = Math.floor(diff / 3600)
-    return isZh ? `${h} 小时前` : isJa ? `${h}時間前` : `${h}h ago`
+    return vt(locale, 'common.timeHoursAgo', { n: h })
   }
   const date = new Date(ts * 1000)
   if (Number.isNaN(date.getTime())) return ''

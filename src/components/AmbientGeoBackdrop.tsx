@@ -5,6 +5,7 @@ import {
   useAmbientBackdropState,
   type AmbientTone,
 } from '../context/AmbientBackdropContext'
+import { useAmbientColorSupport } from '../utils/ambientSupport'
 
 type RotatedParaSpec = {
   /** Top 45-degree peak x in 1920x680 viewBox (includes horizontal bleed for parallax) */
@@ -109,6 +110,7 @@ function inferRouteTone(pathname: string): AmbientTone {
 export function AmbientGeoBackdrop() {
   const { pathname } = useLocation()
   const pageSpec = useAmbientBackdropState()
+  const ambientColorSupported = useAmbientColorSupport(true)
 
   const farRef = useRef<SVGSVGElement>(null)
   const midRef = useRef<SVGSVGElement>(null)
@@ -123,7 +125,7 @@ export function AmbientGeoBackdrop() {
     [pageSpec.mode, effectiveTone],
   )
 
-  const targetImage = pageSpec.imageUrl
+  const targetImage = ambientColorSupported ? pageSpec.imageUrl : undefined
 
   // Smoothly crossfade single static content-image wash on route/banner transitions
   useEffect(() => {
@@ -238,7 +240,7 @@ export function AmbientGeoBackdrop() {
     }
   }, [])
 
-  const hasImageTint = Boolean(loadedImage && imageReady)
+  const hasImageTint = Boolean(ambientColorSupported && loadedImage && imageReady)
 
   return (
     <div
@@ -252,8 +254,8 @@ export function AmbientGeoBackdrop() {
         } as React.CSSProperties
       }
     >
-      {/* Single STATIC Rec.709 canvas-white-point anchored banner wash (zero smudge, zero motion) */}
-      {loadedImage && (
+      {/* Single STATIC Rec.709 canvas-white-point anchored banner wash (only mounted when SVG filter support is verified) */}
+      {ambientColorSupported && loadedImage && (
         <div className={`ambient-geo-banner-wash${hasImageTint ? ' is-ready' : ''}`}>
           <img
             src={loadedImage}

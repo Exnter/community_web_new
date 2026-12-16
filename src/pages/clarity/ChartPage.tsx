@@ -58,6 +58,7 @@ import OverlayScrollbar from '../../components/OverlayScrollbar'
 import { RankBoardSkeletonRows } from '../../components/Skeletons'
 import { SubtabsBar } from '../../components/SubtabsBar'
 import DockFilterMenu, { type DockFilterOption } from '../../components/DockFilterMenu'
+import ChartMoveDialog from '../../components/ChartMoveDialog'
 import { usePlayerBanners, seedPlayerBanners } from '../../hooks/usePlayerBanners'
 import { useFeatureFlag } from '../../config/features'
 
@@ -74,6 +75,7 @@ type ChartPageExtra = {
   chartUid?: number
   chartType?: number
   canDel?: boolean
+  canMerge?: boolean
   canEdit?: boolean
   isAdmin?: boolean
 }
@@ -206,6 +208,8 @@ export function ChartPage() {
   const [deletingMyScore, setDeletingMyScore] = useState(false)
   const [promoting, setPromoting] = useState(false)
   const [deletingChart, setDeletingChart] = useState(false)
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false)
+  const [chartReloadNonce, setChartReloadNonce] = useState(0)
 
   // Chart download dropdown popover (requires authenticated session)
   const [dlOpen, setDlOpen] = useState(false)
@@ -241,6 +245,7 @@ export function ChartPage() {
     setJudgeMenuOpen(false)
     setMobileRankMenu(null)
     setDlOpen(false)
+    setMoveDialogOpen(false)
     setDlItems([])
     setDlError('')
     setDlLoading(false)
@@ -293,6 +298,7 @@ export function ChartPage() {
           chartUid: Number.isSafeInteger(rawChartUid) && rawChartUid > 0 ? rawChartUid : undefined,
           chartType: Number.isInteger(rawChartType) ? rawChartType : undefined,
           canDel: payload.canDel === true,
+          canMerge: payload.canMerge === true,
           canEdit: payload.canEdit === true,
           isAdmin: payload.isAdmin === true,
         })
@@ -314,7 +320,7 @@ export function ChartPage() {
     return () => {
       cancelled = true
     }
-  }, [chartId, orgParam, isLoggedIn, sessionUid, t])
+  }, [chartId, orgParam, isLoggedIn, sessionUid, chartReloadNonce, t])
 
   const loadRanking = useCallback(async () => {
     if (!chartId) return
@@ -1051,6 +1057,15 @@ export function ChartPage() {
               <Link href={`/chart/${chartId}/edit`} className="btn-white btn-sm">
                 {t('chart.edit.open')}
               </Link>
+            )}
+            {chartId && chartPerms.canMerge && (
+              <button
+                type="button"
+                className="btn-white btn-sm"
+                onClick={() => setMoveDialogOpen(true)}
+              >
+                {vt(lang, 'chart.action.move')}
+              </button>
             )}
             {chartId && chartPerms.canDelete && (
               <button
@@ -2095,6 +2110,18 @@ export function ChartPage() {
             deleteComment={deleteChartCommentCb}
           />
         </section>
+      )}
+
+      {chartId && (
+        <ChartMoveDialog
+          open={moveDialogOpen}
+          onClose={() => setMoveDialogOpen(false)}
+          chartId={chartId}
+          chartLabel={info?.version ? `${displayTitle} · ${info.version}` : displayTitle}
+          currentSid={info?.sid}
+          currentSongTitle={displayTitle}
+          onMoved={() => setChartReloadNonce((n) => n + 1)}
+        />
       )}
     </>
   )

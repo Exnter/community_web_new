@@ -30,28 +30,7 @@ const toGroups = (groups: RunningConfigGroup[]): CfgGroup[] =>
     rows: (g.rows ?? []).map((r) => ({ id: r.id, key: r.key, val: r.val })),
   }))
 
-const GROUP_HINTS: Record<string, { zh: string; en: string }> = {
-  client: {
-    zh: '推送给客户端的自定义键值配置（key → value）',
-    en: 'Pushed to clients as custom config (key → value)',
-  },
-  banner: {
-    zh: '首页轮播横幅配置，格式：img|link',
-    en: 'Home banner format: img|link',
-  },
-  update: {
-    zh: '客户端热更新包配置，格式：hash|file',
-    en: 'Client update package format: hash|file',
-  },
-  home: {
-    zh: '首页推荐关键词，格式：title|link',
-    en: 'Home keywords format: title|link',
-  },
-  extra: {
-    zh: '扩展运行开关与动态参数',
-    en: 'Extra runtime flags & parameters',
-  },
-}
+const GROUP_HINT_NAMES = new Set(['client', 'banner', 'update', 'home', 'extra'])
 
 const fetchAll = async (): Promise<Access> => {
   const res = await fetchRunningList()
@@ -119,13 +98,13 @@ export default function Running() {
       const raw: unknown = await fn()
       const res = raw as { code?: number } | null
       if (typeof raw === 'string' || (res?.code ?? 0) < 0) {
-        toast('Check the fields and try again', 'error')
+        toast(vt(lang, 'common.checkFields'), 'error')
         return
       }
-      toast('Saved', 'success')
-      if (!(await refresh())) toast('Please try again later', 'error')
+      toast(vt(lang, 'common.saved'), 'success')
+      if (!(await refresh())) toast(vt(lang, 'common.tryAgainLater'), 'error')
     } catch {
-      toast('Please try again later', 'error')
+      toast(vt(lang, 'common.tryAgainLater'), 'error')
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -156,7 +135,7 @@ export default function Running() {
     const rows = groups.find((g) => g.type === group)?.rows ?? []
     const idx = pick(group)
     if (idx < 0 || idx >= rows.length) {
-      toast(lang.startsWith('zh') ? '请先选中一行' : 'Select a row first', 'warning')
+      toast(vt(lang, 'common.selectRowFirst'), 'warning')
       return
     }
     const row = rows[idx]
@@ -167,7 +146,7 @@ export default function Running() {
         ),
       )
       select(group, -1)
-      toast(lang.startsWith('zh') ? '已移除未保存行' : 'Removed', 'success')
+      toast(vt(lang, 'common.removedUnsavedRow'), 'success')
       return
     }
     void send(() =>
@@ -189,14 +168,14 @@ export default function Running() {
   const runNews = (act: 'del' | 'save') => {
     const idx = pick(NEWS_KEY)
     if (idx < 0 || idx >= news.length) {
-      toast(lang.startsWith('zh') ? '请先选中一行' : 'Select a row first', 'warning')
+      toast(vt(lang, 'common.selectRowFirst'), 'warning')
       return
     }
     const row = news[idx]
     if (act === 'del' && row.id === 0) {
       setNews((prev) => prev.filter((_, i) => i !== idx))
       select(NEWS_KEY, -1)
-      toast(lang.startsWith('zh') ? '已移除未保存行' : 'Removed', 'success')
+      toast(vt(lang, 'common.removedUnsavedRow'), 'success')
       return
     }
     void send(() =>
@@ -245,8 +224,9 @@ export default function Running() {
 
       <section className="section-block" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         {groups.map((g) => {
-          const hintObj = GROUP_HINTS[g.name]
-          const hintText = hintObj ? (lang.startsWith('zh') ? hintObj.zh : hintObj.en) : ''
+          const hintText = GROUP_HINT_NAMES.has(g.name)
+            ? vt(lang, `admin.running.hint.${g.name}`)
+            : ''
           const selectedIdx = pick(g.type)
           const hasSelection = selectedIdx >= 0 && selectedIdx < g.rows.length
           return (
@@ -285,12 +265,12 @@ export default function Running() {
                   <div className="v3-config-cols is-kv" aria-hidden="true">
                     <span>ID</span>
                     <span>Key</span>
-                    <span>Value</span>
+                    <span>{vt(lang, 'admin.running.colValue')}</span>
                   </div>
                   <div className="v3-config-rows">
                     {g.rows.length === 0 ? (
                       <div className="v3-config-empty">
-                        {lang.startsWith('zh') ? '暂无配置项' : 'No entries'}
+                        {vt(lang, 'admin.running.empty')}
                       </div>
                     ) : (
                       g.rows.map((row, idx) => (
@@ -337,9 +317,7 @@ export default function Running() {
                 <div className="v3-config-title-group">
                   <h2 className="v3-config-title">news</h2>
                   <span className="v3-config-hint">
-                    {lang.startsWith('zh')
-                      ? '推送至客户端与社区首页公告，标题与链接必填'
-                      : 'Pushed to clients and the home page; title and link are required'}
+                    {vt(lang, 'admin.running.hint.news')}
                   </span>
                 </div>
                 <div className="v3-config-actions">
@@ -369,14 +347,14 @@ export default function Running() {
                 <div className="v3-config-grid-wrap">
                   <div className="v3-config-cols is-news" aria-hidden="true">
                     <span>ID</span>
-                    <span>Title</span>
-                    <span>Desc</span>
-                    <span>Link</span>
+                    <span>{vt(lang, 'admin.running.colTitle')}</span>
+                    <span>{vt(lang, 'admin.running.colDesc')}</span>
+                    <span>{vt(lang, 'admin.running.colLink')}</span>
                   </div>
                   <div className="v3-config-rows">
                     {news.length === 0 ? (
                       <div className="v3-config-empty">
-                        {lang.startsWith('zh') ? '暂无公告条目' : 'No news entries'}
+                        {vt(lang, 'admin.running.emptyNews')}
                       </div>
                     ) : (
                       news.map((row, idx) => (

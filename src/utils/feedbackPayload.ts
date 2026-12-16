@@ -287,11 +287,14 @@ export function isFeedbackPayload(rawOrRendered: string | null | undefined): boo
 }
 
 export function formatFeedbackSnippet(parsed: FeedbackPayloadData, lang?: string): string {
-  const label = lang === 'ja'
+  const lower = (lang ?? '').toLowerCase()
+  const label = lower === 'ja'
     ? '[フィードバック]'
-    : lang && !lang.startsWith('zh')
-      ? '[Feedback]'
-      : '[意见反馈]'
+    : lower === 'zh-hant' || lower === 'tc' || lower === 'zh-tw' || lower === 'zh-hk'
+      ? '[意見回饋]'
+      : lower && !lower.startsWith('zh')
+        ? '[Feedback]'
+        : '[意见反馈]'
 
   const modPart = parsed.modules.length > 0
     ? ` (${parsed.modules.slice(0, 2).join(', ')}${parsed.modules.length > 2 ? ` +${parsed.modules.length - 2}` : ''})`

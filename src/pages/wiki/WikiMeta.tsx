@@ -117,7 +117,7 @@ export default function WikiMeta() {
     const must = metaType === 'song' ? ['title', 'artist', 'length', 'bpm'] : ['version']
     for (const m of must) {
       if (!form[m]?.trim()) {
-        toast(`${m} is required`, 'error')
+        toast(vt(lang, 'wikiMeta.fieldRequired', { field: m }), 'error')
         return
       }
     }
@@ -183,7 +183,7 @@ export default function WikiMeta() {
     }
     const ok = await confirm({
       title: vt(lang, 'chart.action.promoteConfirmTitle'),
-      message: `Pay ${price.toLocaleString()} Gold to promote this chart?`,
+      message: vt(lang, 'wikiMeta.promoteConfirmMsg', { price: price.toLocaleString() }),
       confirmLabel: t('Confirm'),
     })
     if (!ok) return
@@ -281,10 +281,10 @@ export default function WikiMeta() {
                 </select>
               </div>
               <div className="v3-field">
-                <label>Free Style</label>
+                <label>{vt(lang, 'wikiMeta.freeStyle')}</label>
                 <select className="v3-input" value={form.free ?? '0'} onChange={(e) => setField('free', e.target.value)}>
-                  <option value="0">None</option>
-                  <option value="1">RM Style</option>
+                  <option value="0">{vt(lang, 'wikiMeta.none')}</option>
+                  <option value="1">{vt(lang, 'wikiMeta.rmStyle')}</option>
                 </select>
               </div>
               {isAss && (
@@ -303,15 +303,15 @@ export default function WikiMeta() {
               )}
               {canHide && (
                 <div className="v3-field">
-                  <label>Hide</label>
+                  <label>{vt(lang, 'wikiMeta.hide')}</label>
                   <select className="v3-input" value={form.hide ?? 'False'} onChange={(e) => setField('hide', e.target.value)}>
-                    <option value="False">No</option>
-                    <option value="True">Yes</option>
+                    <option value="False">{vt(lang, 'wikiMeta.no')}</option>
+                    <option value="True">{vt(lang, 'wikiMeta.yes')}</option>
                   </select>
                 </div>
               )}
               <div className="v3-field">
-                <label>Offset</label>
+                <label>{vt(lang, 'wikiMeta.offset')}</label>
                 <input className="v3-input num" value={form.offset ?? ''} onChange={(e) => setField('offset', e.target.value)} />
               </div>
               <div className="v3-field">
@@ -323,7 +323,7 @@ export default function WikiMeta() {
 
           {data.tags.length > 0 && (
             <div className="v3-field">
-              <label>Tags</label>
+              <label>{vt(lang, 'wikiMeta.tags')}</label>
               <div className="v3-chip-row">
                 {data.tags.map((tag, i) => {
                   const tid = tag.id ?? 0
