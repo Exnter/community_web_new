@@ -2056,7 +2056,6 @@ export const fetchRoomHistoryLog = (params: { mid: string | number }) => {
 }
 
 export type DanSource = {
-  pro?: boolean
   client: string
   platform?: 'pc' | 'mobile'
   judge: 'A' | 'B' | 'C' | 'D' | 'E'

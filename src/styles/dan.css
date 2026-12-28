@@ -411,16 +411,6 @@
   }
 }
 
-.dan-score-group .dan-pro-judge {
-  font-size: .75rem;
-  line-height: 1.4;
-  font-weight: 600;
-  white-space: nowrap;
-  padding: .1em .45em;
-  border-radius: .45em;
-  background: rgba(100, 125, 180, .13);
-}
-
 .dan-hero small.dan-peak-meta {
   display: flex;
   align-items: center;

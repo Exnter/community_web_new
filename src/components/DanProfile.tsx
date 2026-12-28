@@ -46,7 +46,6 @@ function Score({ play, showMods = true }: { play: DanPlay; showMods?: boolean })
   return (
     <span className="dan-score-group">
     {showMods && <DanMods mods={play.mods} />}
-    {play.pro === true && <span className="dan-pro-judge">Pro Judge</span>}
     <strong className="dan-score">
       <span
         style={{
@@ -107,7 +106,7 @@ function Result({ earned, series, mark, record, track }: { earned?: boolean; ser
         )}
         {!only && <span>
           {t('dan.line')}  {line === undefined ? '—' : line.toFixed(2) + '%'}
-          {mismatch && <small> ({t('dan.apiLine')} {record.line.toFixed(2)}%)</small>}
+          {mismatch && <small> ({t('dan.apiLine')} ≠ {series === 'v3' && mark?.startsWith('REG-') ? 95 : 96}%)</small>}
         </span>}
         {play && <Score play={play} />}
       </div>
@@ -332,8 +331,9 @@ export function DanProfile({
   }
   const ruleLabel = (s: DanSet) => {
     const rule = s.series === 'ring' ? 'E ≥ 97%' :
-      s.series === 'catch' || s.series === '6k' ? 'C ≥ 96%' : ''
-    if (s.series === 'v4') return null
+      s.series === 'catch' || s.series === '6k' ? 'C ≥ 96%' :
+      s.series === 'v3' ? 'REG C/E ≥ 95% · EX C/E ≥ 96%' :
+      s.series === 'v4' ? 'REG C/E ≥ 96% · EX D/E ≥ 96%' : ''
     return <span className="dan-allowed"><small>{rule && rule + ' · '}{t('dan.allowed')}</small><DanMods mods={allowedMods} /></span>
   }
   const groups = [...new Set(courses.map((c) => c.group ?? ''))]
@@ -427,6 +427,7 @@ export function DanProfile({
                   </button>)}
                 </div>
                 {!rows.length && filter !== 'all53' && <p>{t('dan.none')}</p>}
+                {filter === 'all53' && record && <Result earned={k === 'standard' && peak?.gokou?.status === 'PASS'} series={s.series} mark={peak?.mark} key={peak?.cid} record={record} track={k} />}
                 {rows
                   .map((c) => {
                     const r = courseView(c,k)
