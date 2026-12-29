@@ -3,8 +3,9 @@ import type { DanRecord, DanSet, DanResult, DanSource } from '../network/api'
 // Display only. The server owns eligibility, MOD validation and certification.
 export function danDisplay(series: DanSet['series'], mark: string | undefined, record: DanRecord, track?: 'standard' | 'gokou') {
   const { play, status, failReason } = record
+  const match = mark?.match(/^(REG-(0[0-9]|10)|EX-(0[1-9]|FINAL))$/)
   const expected = series === 'v4' ? 96 : series !== 'v3' ? undefined
-    : mark?.startsWith('REG-') ? 95 : mark?.startsWith('EX-') ? 96 : undefined
+    : match?.[2] ? 95 : match?.[3] ? 96 : undefined
   const line = Number.isFinite(record.line) ? record.line : expected
   const mismatch = expected !== undefined && line !== expected
   const source = play ?? record.verifiedSource

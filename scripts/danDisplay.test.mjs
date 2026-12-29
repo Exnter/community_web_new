@@ -193,3 +193,7 @@ for(const [series,mark,expected] of [['v3','REG-10',95],['v3','EX-06',96],['v4',
 test('v3 without mark preserves API line',()=>{
  assert.deepEqual(danDisplay('v3',undefined,{status:'PASS',line:95}),{line:95,mismatch:false,note:undefined})
 })
+test('malformed v3 mark does not fabricate a line mismatch',()=>{
+ for(const mark of ['REG-XX','EX-99','EX-FINAL-X','reg-06'])
+  assert.deepEqual(danDisplay('v3',mark,{status:'PASS',line:95.7}),{line:95.7,mismatch:false,note:undefined})
+})

@@ -4,9 +4,10 @@
 
 ## 资料与偏好
 
-- GET /player/info?touid=100704 保留现有字段，在 data 增加 showDanCertification 和 showDanRating。取值为数字 1 开启、0 隐藏、null 默认开启。不要返回字符串。缺少前者时不请求段位，缺少后者时不显示能力分析。
+- GET /player/info?touid=100704 保留现有字段，在**响应体顶层平铺**增加 showDanCertification 和 showDanRating：该接口是平铺结构（code、uid、username 同级），没有 data 包裹；只有 /player/profile 是 {"code":0,"data":{...}}，两者资料字段同源。取值为数字 1 开启、0 隐藏、null 默认开启。不要返回字符串。缺少前者时不请求段位，缺少后者时不显示能力分析。
 - POST /player/info 沿用现有表单和鉴权，保存上述两个字段，未传保持原值，只允许本人修改。成功返回 {"code":0}。资料和段位缓存同步更新。
-- 隐藏认证时，公开查询不得返回成绩或能力数据。仅隐藏能力时，移除各系列 rating（包含后光）。直接请求也应执行权限检查。
+- 隐藏认证时，公开查询不得返回成绩或能力数据。仅隐藏能力时，移除各系列 rating（包含后光）。直接请求也应执行权限检查：前端 getJson 默认注入 key 与 uid，实际请求为 /player/dan?touid=...&key=...&uid=...，服务端以 community token 解出查看者 uid 与 touid 比对。
+- 隐私拒绝或玩家无成绩时返回 {"code":0,"data":{"uid":<touid>,"sets":[]}}，不要用负业务码：fetchPlayerDan 未开 allowBizError，负码会被当作请求失败静默吞掉。
 
 ## GET /player/dan?touid=100704
 

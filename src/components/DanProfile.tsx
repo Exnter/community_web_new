@@ -106,7 +106,7 @@ function Result({ earned, series, mark, record, track }: { earned?: boolean; ser
         )}
         {!only && <span>
           {t('dan.line')}  {line === undefined ? '—' : line.toFixed(2) + '%'}
-          {mismatch && <small> ({t('dan.apiLine')} ≠ {series === 'v3' && mark?.startsWith('REG-') ? 95 : 96}%)</small>}
+          {mismatch && <small> ({t('dan.apiLine')} {record.line.toFixed(2)}%)</small>}
         </span>}
         {play && <Score play={play} />}
       </div>
