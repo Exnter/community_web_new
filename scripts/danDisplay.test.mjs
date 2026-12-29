@@ -4,19 +4,19 @@ import assert from 'node:assert/strict'
 import {danDisplay} from '../src/components/danDisplay.ts'
 
 for (const [mark, client, raw, acc, expected, note, reason] of [
-  ['EX-06','Malody V',96,97.60667419433594,96.5,'dan.checkEligibility'],
+  ['EX-06','Malody V',96,97.60667419433594,96,'dan.checkEligibility'],
   ['EX-04','Malody V',96,96.02156829833984,96,'dan.checkEligibility'],
-  ['EX-07','Malody V',96,94.65093994140625,96.5],
-  ['REG-09','Malody V',95,99.72198486328125,95.5,'dan.checkEligibility'],
+  ['EX-07','Malody V',96,94.65093994140625,96],
+  ['REG-09','Malody V',95,99.72198486328125,95,'dan.checkEligibility'],
   ['REG-10','4.3.7',95,99.74,95,'dan.checkEligibility'],
   ['EX-FINAL','4.3.7',96,95.99,96],
-  ['EX-FINAL','Malody V',96,96.49999,96.5],
-  ['REG-06','Malody V',95,99,95.5,'dan.invalid','INVALID_MOD'],
+  ['EX-FINAL','Malody V',96,96.49999,96,'dan.checkEligibility'],
+  ['REG-06','Malody V',95,99,95,'dan.invalid','INVALID_MOD'],
   ['REG-05','Malody V',95,94,95],
 ]) {
   test(mark + ' ' + client, () => {
     const record = Object.freeze({status:'FAIL',line:raw,play:{client,acc},failReason:reason})
-    assert.deepEqual(danDisplay('v3',mark,record),{line:expected,mismatch:raw !== expected,note})
+    assert.deepEqual(danDisplay('v3',mark,record),{line:expected,mismatch:false,note})
   })
 }
 test('preserve other series, missing play and non-failure states', () => {
@@ -47,7 +47,7 @@ test('diagnostic summary contains counts only',()=>{
   const [out]=danSummary([{series:'v3',courses:[{cid:113081,mark:'EX-06',
     standard:{status:'FAIL',line:96,play:{acc:97.61,client:'Malody V',date:'2025-08-14'}},
     gokou:{status:'PASS',line:96}}]}])
-  assert.equal(out.lineMismatch,1)
+  assert.equal(out.lineMismatch,0)
   assert.equal(out.passWithoutPlay,1)
   assert.equal(out.checkEligibility,1)
   assert.doesNotMatch(JSON.stringify(out),/113081|97\.61|2025-08-14/)
@@ -93,7 +93,7 @@ function fromServer(play,extra={}) {
 for(const [client,judge,platform,legacy437Overwritten,valid] of [
  ['Malody V','C','pc',false,false],['Malody V','D','mobile',false,false],
  ['Malody V','E','pc',false,true],['PE','E','mobile',false,true],
- ['4.3.7','D','pc',false,true],['4.3.7','E','pc',false,false],
+ ['4.3.7','D','pc',false,true],['4.3.7','E','pc',false,true],
  ['4.3.7','D','pc',true,false],['4.3.7','D','mobile',false,false],
  ['4.3.7','E','mobile',false,true],['4.3.7','D',undefined,undefined,false],
  ['4.3.7','E',undefined,undefined,true],['PC 4.3.7','D',undefined,undefined,true]
@@ -143,7 +143,7 @@ for(const [tag,series,cid,mark,client,judge,acc,line,status,track] of [
  assert.equal(result.status,status)
  assert.deepEqual(result.play,play)
  const display=danDisplay(series,mark,result,track)
- assert.equal(display.line,series==='v3' && client==='Malody V' && mark==='REG-10'?95.5:line)
+ assert.equal(display.line,line)
  assert.equal(display.note,status==='FAIL'?'dan.checkEligibility':undefined)
 })
 test('non-E unknown 4.3.7 failure stays visible without awarding Gokou',()=>{
@@ -152,4 +152,44 @@ test('non-E unknown 4.3.7 failure stays visible without awarding Gokou',()=>{
  assert.equal(c.gokou.status,'FAIL')
  assert.equal(courseMatches(c,'gokou','PASS'),false)
  assert.equal(danDisplay('v3','REG-01',c.gokou,'gokou').note,'dan.sourceMismatch')
+})
+for (const [client, platform, judge, line, valid] of [
+  ['4.3.7','pc','D',96,true],
+  ['4.3.7','pc','E',96,true],
+  ['PC 4.3.7',undefined,'D',96,true],
+  ['4.3.7',undefined,'D',96,false],
+  ['4.3.7',undefined,'E',96,true],
+  ['4.3.7','mobile','E',96,true],
+  ['Malody V','pc','D',96,false],
+  ['Malody V','pc','E',96,true],
+  ['Unknown',undefined,'E',96,false],
+]) test(`EX-06 gokou ${client} ${platform} ${judge}`, () => {
+  for (const pro of [undefined, true, false]) {
+    const play = { client, platform, judge, acc: 99, pro }
+    assert.deepEqual(danDisplay('v3','EX-06',{status:'PASS',line,play},'gokou'),
+      {line, mismatch:false, note:valid ? undefined : 'dan.sourceMismatch'})
+  }
+})
+for(const series of ['v3','v4']) test(series+' PC raw E and summary',()=>{
+ const gokou={status:'PASS',line:96,play:{client:'4.3.7',platform:'pc',judge:'E',rawJudge:'E',acc:96,mods:['Death']}}
+ assert.deepEqual(danDisplay(series,'EX-06',gokou,'gokou'),{line:96,mismatch:false,note:undefined})
+ const record={...gokou,line:96,play:{...gokou.play,client:'Malody V',acc:97}}
+ assert.equal(danSummary([{series,courses:[{mark:'EX-06',standard:{status:'NONE',line:96},gokou:record}]}])[0].lineMismatch,0)
+})
+test('legacy API line is visible and counted exactly once',()=>{
+ const standard={status:'PASS',line:96.5}
+ assert.equal(danDisplay('v3','EX-06',standard).line,96.5)
+ assert.equal(danSummary([{series:'v3',courses:[{mark:'EX-06',standard,gokou:{status:'NONE',line:96}}]}])[0].lineMismatch,1)
+})
+
+for(const [series,mark,expected] of [['v3','REG-10',95],['v3','EX-06',96],['v4','REG-10',96],['v4','EX-06',96]])
+ test(series+' '+mark+' both tracks',()=>{
+  for(const track of ['standard','gokou']){
+   assert.equal(danDisplay(series,mark,{status:'NONE'},track).line,expected)
+   assert.equal(danDisplay(series,mark,{status:'NONE',line:expected},track).mismatch,false)
+   assert.equal(danDisplay(series,mark,{status:'NONE',line:95.5},track).mismatch,true)
+  }
+ })
+test('v3 without mark preserves API line',()=>{
+ assert.deepEqual(danDisplay('v3',undefined,{status:'PASS',line:95}),{line:95,mismatch:false,note:undefined})
 })

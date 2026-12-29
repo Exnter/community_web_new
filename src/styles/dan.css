@@ -410,3 +410,10 @@
     left: min(0px, 28px - 50%);
   }
 }
+
+.dan-hero small.dan-peak-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}

@@ -3,14 +3,10 @@ import type { DanRecord, DanSet, DanResult, DanSource } from '../network/api'
 // Display only. The server owns eligibility, MOD validation and certification.
 export function danDisplay(series: DanSet['series'], mark: string | undefined, record: DanRecord, track?: 'standard' | 'gokou') {
   const { play, status, failReason } = record
-  let line = Number.isFinite(record.line) ? record.line : undefined
-  const match = mark?.match(/^(REG-(0[0-9]|10)|EX-(0[1-9]|FINAL))$/)
-  if (series === 'v3' && match && (play?.client === 'Malody V' || play?.client === '4.3.7')) {
-    const level = match[2] ?? match[3]
-    const high = level === 'FINAL' || Number(level) >= 6
-    line = (match[2] ? 95 : 96) + (play.client === 'Malody V' && high ? 0.5 : 0)
-  }
-  const mismatch = Number.isFinite(record.line) && line !== record.line
+  const expected = series === 'v4' ? 96 : series !== 'v3' ? undefined
+    : mark?.startsWith('REG-') ? 95 : mark?.startsWith('EX-') ? 96 : undefined
+  const line = Number.isFinite(record.line) ? record.line : expected
+  const mismatch = expected !== undefined && line !== expected
   const source = play ?? record.verifiedSource
   const sourceMismatch = track === 'gokou' && (series === 'v3' || series === 'v4') &&
     status !== 'NONE' && source && !gokouSource(source)
@@ -38,8 +34,9 @@ function pc437(p: DanSource) {
     (!p.platform && /PC/i.test(p.client)))
 }
 function gokouSource(p: DanSource) {
-  if (pc437(p)) return p.judge === 'D'
-  return p.judge === 'E' && (is437(p) || p.platform === 'mobile' ||
+  const raw = p.rawJudge ?? p.judge
+  if (pc437(p)) return raw === 'D' || raw === 'E'
+  return raw === 'E' && (is437(p) || p.platform === 'mobile' ||
     /^(?:Malody V|V|Malody PE|PE|Mobile|Android|iOS)$/i.test(p.client?.trim()))
 }
 // Only an explicit replacement marker proves that a historical score is stale.
