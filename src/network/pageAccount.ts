@@ -1,4 +1,5 @@
 import { get, post, type WebResp, type Params } from './pageBase'
+import { postForm } from './api'
 
 export const saveTalk = (payload: Params) => post<WebResp>('/plugin/talk/save', payload)
 
@@ -31,12 +32,25 @@ export const fetchPublisher = () => get<WebResp>('/account/publish')
 export const operatePublisher = (payload: Params) => post<WebResp>('/account/publish/oper', payload)
 
 export const requestPasswordReset = (email: string) =>
-  post<WebResp>('/account/password/forget/wt', { email }, undefined, false)
+  postForm<WebResp>('/account/password/forget/wt', {
+    body: { email },
+    auth: false,
+    allowBizError: true,
+  })
 
-export const resetPassword = (payload: Params) => post<WebResp>('/account/password/reset/wt', payload, undefined, false)
+export const resetPassword = (payload: Params) =>
+  postForm<WebResp>('/account/password/reset/wt', {
+    body: payload,
+    auth: false,
+    allowBizError: true,
+  })
 
 export const requestEmailChange = (email: string) =>
-  post<WebResp>('/account/email/change', { email }, undefined, true)
+  postForm<WebResp>('/account/email/change', {
+    body: { email },
+    auth: true,
+    allowBizError: true,
+  })
 
 export const activateAccount = (key: string) => get<WebResp>('/account/activate/wt', { key }, false)
 

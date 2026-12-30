@@ -61,7 +61,7 @@ const readInitialPreference = (enabled: boolean): ThemePreference => {
   } catch {
     // ignore storage errors
   }
-  const attr = document.documentElement.dataset.themePref
+  const attr = typeof document !== 'undefined' ? document.documentElement?.dataset?.themePref : undefined
   if (isPreference(attr)) return attr
   return 'light'
 }

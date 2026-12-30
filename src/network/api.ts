@@ -91,6 +91,10 @@ const NON_CACHEABLE_GET_PREFIXES = [
   '/event/image',
   '/community/song/cover',
   '/account/msg/unread',
+  '/account/activate/',
+  '/account/email/',
+  '/account/publish',
+  '/account/invite',
   '/emiri/',
   '/emiria/',
   '/plugin/talk/',
@@ -452,6 +456,8 @@ const ensureSession = async (): Promise<AuthSession> => {
   if (!sessionPromise) {
     sessionPromise = fetchGuestSession()
       .then((session) => {
+        const current = loadStoredSession()
+        if (current) return current
         setSession(session)
         return session
       })
@@ -499,23 +505,23 @@ const parseBizPack = (text: string): PackBase | undefined => {
   return undefined
 }
 
-const expireSessionIfNeeded = (requiresAuth: boolean) => {
+const expireSessionIfNeeded = (requiresAuth: boolean, sentSession?: AuthSession) => {
   if (!requiresAuth || typeof window === 'undefined') return
   const current = loadStoredSession()
-  if (!current || current.uid <= 1) {
-    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
-    return
-  }
-  if (loadStoredSession() !== current) return
+  if (!current || current.uid <= 1) return
+  if (sentSession && (current.uid !== sentSession.uid || current.key !== sentSession.key)) return
   setSession(undefined)
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
 }
 
-const handleBizCode = (text: string, opts: { requiresAuth: boolean; allowBizError?: boolean }) => {
+const handleBizCode = (
+  text: string,
+  opts: { requiresAuth: boolean; allowBizError?: boolean; sentSession?: AuthSession },
+) => {
   const pack = parseBizPack(text)
   if (!pack || pack.code >= 0) return
   if (pack.code === CODE_NOT_LOGIN) {
-    expireSessionIfNeeded(opts.requiresAuth)
+    expireSessionIfNeeded(opts.requiresAuth, opts.sentSession)
     // 登录态失效统一在此终止，不受 allowBizError 影响：避免 -1000 被页面兜底成网络错误。
     throw new BizError(pack.code, 'Please login')
   }
@@ -528,9 +534,11 @@ const doPostForm = async <T>(path: string, options?: PostOptions): Promise<T> =>
   const requiresAuth = options?.auth ?? true
   const params: Record<string, string | number | undefined> = { ...(options?.params ?? {}) }
   const body: Record<string, string | number | undefined> = { ...(options?.body ?? {}) }
+  let sentSession: AuthSession | undefined
 
   if (requiresAuth) {
     const session = await ensureSession()
+    sentSession = session
     const isStorePath = path.includes('/store/') || path.includes('/skin/')
     const keyToUse = isStorePath ? session.storeKey ?? session.key : session.key
     if (!params.key) params.key = keyToUse
@@ -564,7 +572,7 @@ const doPostForm = async <T>(path: string, options?: PostOptions): Promise<T> =>
     throw new Error(`Request failed: ${res.status}`)
   }
   const text = await res.text()
-  handleBizCode(text, { requiresAuth, allowBizError: options?.allowBizError })
+  handleBizCode(text, { requiresAuth, allowBizError: options?.allowBizError, sentSession })
   clearApiCache()
   try {
     return JSON.parse(text) as T
@@ -590,9 +598,11 @@ export const getJson = async <T>(path: string, options?: FetchOptions): Promise<
   }
   const requiresAuth = options?.auth ?? true
   const params = { ...(options?.params ?? {}) }
+  let sentSession: AuthSession | undefined
 
   if (requiresAuth) {
     const session = await ensureSession()
+    sentSession = session
     if (signal?.aborted) {
       throw createAbortError()
     }
@@ -618,7 +628,7 @@ export const getJson = async <T>(path: string, options?: FetchOptions): Promise<
         (data as unknown as { code: number }).code < 0
       ) {
         const pack = data as unknown as { code: number; message?: string }
-        if (pack.code === CODE_NOT_LOGIN) expireSessionIfNeeded(requiresAuth)
+        if (pack.code === CODE_NOT_LOGIN) expireSessionIfNeeded(requiresAuth, sentSession)
         throw new BizError(
           pack.code,
           pack.code === CODE_NOT_LOGIN ? 'Please login' : pack.message,
@@ -644,7 +654,7 @@ export const getJson = async <T>(path: string, options?: FetchOptions): Promise<
           throw new Error(`Request failed: ${res.status}`)
         }
         const text = await res.text()
-        handleBizCode(text, { requiresAuth, allowBizError: options?.allowBizError })
+        handleBizCode(text, { requiresAuth, allowBizError: options?.allowBizError, sentSession })
         const parsed = JSON.parse(text) as T
         if (cacheable) {
           pruneCache()
@@ -715,9 +725,11 @@ export const getText = async (path: string, options?: FetchOptions): Promise<str
   }
   const requiresAuth = options?.auth ?? true
   const params = { ...(options?.params ?? {}) }
+  let sentSession: AuthSession | undefined
 
   if (requiresAuth) {
     const session = await ensureSession()
+    sentSession = session
     if (signal?.aborted) {
       throw createAbortError()
     }
@@ -737,7 +749,7 @@ export const getText = async (path: string, options?: FetchOptions): Promise<str
     throw new Error(`Request failed: ${res.status}`)
   }
   const text = await res.text()
-  handleBizCode(text, { requiresAuth })
+  handleBizCode(text, { requiresAuth, sentSession })
   return text
 }
 
@@ -768,6 +780,7 @@ export type RespPlayerInfoData = {
   uid?: number
   username?: string
   name?: string
+  email?: string
   avatar?: string
   banner?: string
   banner_url?: string

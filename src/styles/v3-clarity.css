@@ -294,10 +294,10 @@
 }
 .v3-input {
   inline-size: 100%;
-  block-size: 40px;
+  block-size: 44px;
   padding: 0 14px;
   border: 1px solid var(--hairline-mid);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface-soft);
   color: var(--ink-900);
   font-family: inherit;
@@ -309,6 +309,29 @@
   border-color: var(--ink-900);
   background: var(--surface);
 }
+.v3-input[aria-invalid="true"] {
+  border-color: var(--danger-ink);
+}
+.v3-auth-notice-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.v3-auth-notice-title {
+  font-weight: 600;
+}
+.v3-auth-notice-link {
+  color: currentColor;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.v3-auth-state-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 .v3-auth-links {
   display: flex;
   align-items: center;
@@ -318,7 +341,7 @@
   color: var(--ink-500);
 }
 .v3-auth-links a {
-  color: var(--ink-600);
+  color: var(--ink-500);
   text-decoration: none;
 }
 .v3-auth-links a:hover {

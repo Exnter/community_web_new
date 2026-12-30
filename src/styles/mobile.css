@@ -954,12 +954,14 @@ dialog.clarity-dialog.skin-lightbox-dialog {
     inset-inline: 14px;
     align-items: center;
   }
-  .back-to-top-btn {
+  .clarity-list-top {
     inset-block-end: calc(14px + var(--mobile-bottom-clearance));
     inset-inline-end: 14px;
     inline-size: 42px;
     block-size: 42px;
   }
+  :root[data-page-rail-pager="1"] .portal-main,
+  :root[data-page-rail-top="1"] .portal-main,
   .portal-main:has(.floating-page-rail) {
     padding-block-end: 72px;
   }
@@ -977,10 +979,16 @@ dialog.clarity-dialog.skin-lightbox-dialog {
     padding: 7px 6px;
   }
   .floating-page-editor {
-    max-inline-size: 136px;
+    max-inline-size: min(184px, calc(100dvw - 28px));
     block-size: 42px;
     padding: 4px 4px 4px 8px;
     gap: 4px;
+  }
+  html.is-kb-open .clarity-list-top,
+  html.is-kb-open .floating-page-rail:not(.is-editing) {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
   .floating-page-input {
     inline-size: 42px;
@@ -3831,7 +3839,7 @@ dialog.clarity-dialog.skin-lightbox-dialog {
     border-radius: 22px 22px 0 0;
   }
   .player-edit-banner-empty {
-    padding: 48px 16px 18px;
+    padding: 48px 16px 52px;
     gap: 4px;
   }
   .player-edit-banner-bar {
@@ -3870,7 +3878,8 @@ dialog.clarity-dialog.skin-lightbox-dialog {
   .player-edit-master:has(.player-edit-banner-bar.is-staged) .player-edit-avatar-slot {
     margin-block-start: 4px;
   }
-  .player-edit-glass-btn {
+  .player-edit-glass-btn,
+  .player-edit-glass-tag.is-locked {
     min-block-size: 38px;
     block-size: 38px;
   }
@@ -3886,7 +3895,8 @@ dialog.clarity-dialog.skin-lightbox-dialog {
     min-block-size: 38px;
     block-size: 38px;
   }
-  .player-edit-footer > .btn-ink {
+  .player-edit-footer > .btn-ink,
+  .account-settings-actions > .btn-ink {
     min-block-size: 40px;
     block-size: 40px;
   }

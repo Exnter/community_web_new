@@ -26,7 +26,7 @@ const ROUTES = [
   '/page/all/quest', '/page/all/daily', '/page/all', '/page/special/cate',
   '/page/tmpl/user', '/page/tmpl/edit', '/page/download/100', '/visit/stable',
   '/accounts/login', '/accounts/register', '/accounts/forget', '/accounts/change_email',
-  '/accounts/password_reset/abc-token', '/accounts/user/1', '/accounts/user/achieve/1', '/accounts/config/profile',
+  '/accounts/password_reset/abc-token', '/accounts/user/1', '/accounts/user/achieve/1', '/accounts/config/profile', '/accounts/config/security',
   '/accounts/friend', '/accounts/limit', '/accounts/invite', '/accounts/publish',
   '/accounts/activate/key', '/accounts/confirm_email/key',
   '/talk/user', '/talk/user/notify', '/talk/user/1/2', '/talk/chart?cid=100',

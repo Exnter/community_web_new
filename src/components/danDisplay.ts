@@ -73,14 +73,17 @@ export function prepareDan(sets: DanSet[]) {
       skipped.push(c?.cid ?? -1)
       return false
     }).map(raw => {
+      const validGokou =
+        raw.gokou && ['PASS', 'FAIL', 'Choke', 'NONE'].includes(raw.gokou.status)
+          ? raw.gokou
+          : undefined
       const c = series === 'v3' || series === 'v4' ? {
         ...raw, standard:filteredRecord(raw.standard),
-        gokou:raw.gokou && filteredRecord(raw.gokou)
-      } : raw
+        gokou:validGokou && filteredRecord(validGokou)
+      } : { ...raw, gokou: validGokou }
       if (c.standard.status === 'GOKOU_ONLY' && c.gokou?.status !== 'PASS') {
         return {...c,standard:{status:'NONE' as const,line:c.standard.line,singles:c.standard.singles}}
       }
-      if (c.gokou?.status === 'GOKOU_ONLY') return {...c, gokou: undefined}
       if (c.standard.status !== 'GOKOU_ONLY') return c
       // Never show a stray E score in the standard column.
       const {status, line, reason, lastAttempt, singles} = c.standard

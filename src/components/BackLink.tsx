@@ -72,6 +72,9 @@ function describeKnownRoute(pathname: string, search: string, lang: Locale): str
   if (path.startsWith('/player/') || path.startsWith('/accounts/user')) {
     return pickLocale(lang, { zhHans: '玩家', zhHant: '玩家', en: 'Player', ja: 'プレイヤー' })
   }
+  if (path === '/accounts/config/security') {
+    return pickLocale(lang, { zhHans: '账户设置', zhHant: '帳號設定', en: 'Account settings', ja: 'アカウント設定' })
+  }
   if (path.startsWith('/accounts/config')) {
     return pickLocale(lang, { zhHans: '个人设置', zhHant: '個人設定', en: 'Profile settings', ja: 'プロフィール設定' })
   }

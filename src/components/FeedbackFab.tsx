@@ -3,12 +3,20 @@ import { useLocation } from 'react-router-dom'
 import { useToast } from '../context/ToastContext'
 import { useI18n } from '../i18n'
 import { isFeedbackInspectFrame } from '../utils/feedbackTarget'
+import { normalizeDecodedPathname } from '../utils/security'
 import { vt } from '../utils/v3Text'
 
 const OFFICIAL_QQ_GROUP = '397756023'
 const OFFICIAL_DISCORD_URL = 'https://discord.gg/Ya4A8zsQ8d'
 const OFFICIAL_DISCORD_DISPLAY = 'discord.gg/Ya4A8zsQ8d'
 const HOVER_CLOSE_DELAY_MS = 180
+
+const HIDDEN_FAB_PREFIXES = [
+  '/feedback',
+  '/accounts/password_reset',
+  '/accounts/activate',
+  '/accounts/confirm_email',
+]
 
 const canUseDesktopHover = () =>
   typeof window !== 'undefined' &&
@@ -50,6 +58,7 @@ export function FeedbackFab() {
   const [qqCopied, setQqCopied] = useState(false)
 
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
   const closeTimerRef = useRef<number | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
   const hoverOpenedAtRef = useRef(0)
@@ -61,11 +70,25 @@ export function FeedbackFab() {
     }
   }, [])
 
-  const closeMenu = useCallback(() => {
-    clearCloseTimer()
-    setOpen(false)
-    setPinned(false)
-  }, [clearCloseTimer])
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      clearCloseTimer()
+      if (
+        typeof document !== 'undefined' &&
+        rootRef.current?.contains(document.activeElement) &&
+        document.activeElement !== triggerRef.current
+      ) {
+        if (restoreFocus) {
+          triggerRef.current?.focus()
+        } else if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur()
+        }
+      }
+      setOpen(false)
+      setPinned(false)
+    },
+    [clearCloseTimer],
+  )
 
   useEffect(() => {
     closeMenu()
@@ -89,19 +112,33 @@ export function FeedbackFab() {
       closeMenu()
     }
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') closeMenu()
+      if (ev.key === 'Escape') closeMenu(true)
     }
+    const onFocusOut = (ev: FocusEvent) => {
+      const root = rootRef.current
+      if (!root) return
+      const nextTarget = ev.relatedTarget
+      if (nextTarget instanceof Node && root.contains(nextTarget)) return
+      if (nextTarget !== null) closeMenu(false)
+    }
+    const root = rootRef.current
     document.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('keydown', onKeyDown)
+    root?.addEventListener('focusout', onFocusOut)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('keydown', onKeyDown)
+      root?.removeEventListener('focusout', onFocusOut)
     }
   }, [open, closeMenu])
 
   if (isFeedbackInspectFrame()) return null
-  const normalizedPath = pathname.toLowerCase()
-  if (normalizedPath === '/feedback' || normalizedPath.startsWith('/feedback/')) {
+  const normalizedPath = normalizeDecodedPathname(pathname)
+  if (
+    HIDDEN_FAB_PREFIXES.some(
+      (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`),
+    )
+  ) {
     return null
   }
 
@@ -125,7 +162,7 @@ export function FeedbackFab() {
     clearCloseTimer()
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null
-      setOpen(false)
+      closeMenu(false)
     }, HOVER_CLOSE_DELAY_MS)
   }
 
@@ -145,7 +182,11 @@ export function FeedbackFab() {
   }
 
   const handleCopyQq = async () => {
-    await copyTextToClipboard(OFFICIAL_QQ_GROUP)
+    const ok = await copyTextToClipboard(OFFICIAL_QQ_GROUP)
+    if (!ok) {
+      toast(vt(lang, 'common.copyFailed'), 'error')
+      return
+    }
     setQqCopied(true)
     if (copiedTimerRef.current !== null) {
       window.clearTimeout(copiedTimerRef.current)
@@ -169,6 +210,7 @@ export function FeedbackFab() {
         role="menu"
         aria-label={title}
         aria-hidden={!open}
+        inert={!open}
       >
         <button
           type="button"
@@ -208,7 +250,7 @@ export function FeedbackFab() {
           role="menuitem"
           className="feedback-fab-item"
           tabIndex={open ? 0 : -1}
-          onClick={closeMenu}
+          onClick={() => closeMenu(false)}
         >
           <span className="feedback-fab-item-icon is-discord" aria-hidden="true">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
@@ -236,7 +278,7 @@ export function FeedbackFab() {
           role="menuitem"
           className="feedback-fab-item is-primary"
           tabIndex={open ? 0 : -1}
-          onClick={closeMenu}
+          onClick={() => closeMenu(false)}
         >
           <span className="feedback-fab-item-icon is-site" aria-hidden="true">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -259,9 +301,10 @@ export function FeedbackFab() {
       </div>
 
       <button
+        ref={triggerRef}
         type="button"
         className="feedback-fab"
-        aria-label={label}
+        aria-label={title}
         title={title}
         aria-haspopup="menu"
         aria-expanded={open}

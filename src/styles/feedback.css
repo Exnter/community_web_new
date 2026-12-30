@@ -19,6 +19,9 @@
     opacity 180ms var(--ease-apple-globalnav),
     visibility 0ms linear 0ms;
 }
+.feedback-fab-root.is-open {
+  z-index: 156;
+}
 
 .feedback-fab {
   display: inline-flex;
@@ -49,7 +52,7 @@
     transform var(--dur-fast) var(--ease-apple),
     background-color var(--dur-fast) var(--ease-apple-globalnav),
     color var(--dur-fast) var(--ease-apple-globalnav),
-    box-shadow var(--dur-fast) var(--ease-apple);
+    box-shadow var(--dur-nav) var(--ease-apple);
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -58,16 +61,16 @@
   flex: none;
 }
 
+/* Hover lift disabled & shadow deepening restrained to match beatmap list card feedback */
 @media (hover: hover) and (pointer: fine) {
   .feedback-fab:hover,
   .feedback-fab-root.is-open .feedback-fab {
     background: var(--surface);
     color: var(--ink-900);
-    transform: translate3d(0, -2px, 0);
     box-shadow:
-      0 14px 28px -6px rgba(15, 23, 42, 0.16),
-      0 3px 8px -1px rgba(15, 23, 42, 0.08),
-      inset 0 0 0 1px rgba(43, 108, 176, 0.22);
+      0 11px 25px -6px rgba(15, 23, 42, 0.135),
+      0 2px 6px -1px rgba(15, 23, 42, 0.066),
+      inset 0 0 0 1px rgba(43, 108, 176, 0.18);
   }
 }
 
@@ -75,9 +78,9 @@
   background: var(--surface);
   color: var(--ink-900);
   box-shadow:
-    0 14px 28px -6px rgba(15, 23, 42, 0.16),
-    0 3px 8px -1px rgba(15, 23, 42, 0.08),
-    inset 0 0 0 1px rgba(43, 108, 176, 0.24);
+    0 11px 25px -6px rgba(15, 23, 42, 0.135),
+    0 2px 6px -1px rgba(15, 23, 42, 0.066),
+    inset 0 0 0 1px rgba(43, 108, 176, 0.2);
 }
 
 .feedback-fab:active {
@@ -256,15 +259,23 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :root[data-theme="dark"] .feedback-fab:hover,
-  :root[data-theme="dark"] .feedback-fab-root.is-open .feedback-fab {
+  :root[data-theme="dark"] .feedback-fab:hover {
     background: var(--surface);
     color: var(--ink-900);
     box-shadow:
-      0 16px 32px -6px rgba(0, 0, 0, 0.58),
-      0 3px 8px -1px rgba(0, 0, 0, 0.34),
-      inset 0 0 0 1px rgba(124, 179, 244, 0.28);
+      0 13px 28px -6px rgba(0, 0, 0, 0.525),
+      0 2px 6px -1px rgba(0, 0, 0, 0.30),
+      inset 0 0 0 1px rgba(124, 179, 244, 0.22);
   }
+}
+
+:root[data-theme="dark"] .feedback-fab-root.is-open .feedback-fab {
+  background: var(--surface);
+  color: var(--ink-900);
+  box-shadow:
+    0 13px 28px -6px rgba(0, 0, 0, 0.525),
+    0 2px 6px -1px rgba(0, 0, 0, 0.30),
+    inset 0 0 0 1px rgba(124, 179, 244, 0.22);
 }
 
 :root[data-theme="dark"] .feedback-fab-menu {
@@ -302,19 +313,19 @@
   }
 }
 
-/* 1420px - 1499px (e.g. 1440px desktop): full pill sits cleanly in the right outer gutter (0px list overlap) */
-@media (min-width: 1420px) and (max-width: 1499px) {
+/* 1460px - 1499px: full pill sits cleanly in the right outer gutter across all 4 locales (incl. ja) */
+@media (min-width: 1460px) and (max-width: 1499px) {
   .feedback-fab-root {
     inset-inline-start: auto;
     inset-inline-end: 16px;
   }
 }
 
-/* 1252px - 1419px (e.g. 1280px & 1366px laptops): compact 44px circular button stays 100% outside the list body */
-@media (min-width: 1252px) and (max-width: 1419px) {
+/* 1252px - 1459px (e.g. 1280px, 1366px & 1440px): compact 44px circular button stays 100% outside list body */
+@media (min-width: 1252px) and (max-width: 1459px) {
   .feedback-fab-root {
     inset-inline-start: auto;
-    inset-inline-end: max(14px, calc(50% - 626px));
+    inset-inline-end: max(16px, calc(50% - 626px));
   }
   .feedback-fab {
     inline-size: 44px;
@@ -342,16 +353,22 @@
   }
 }
 
-/* Desktop vertical clearance when Back-to-Top or FloatingPageRail is present */
+/* Desktop vertical clearance when Back-to-Top or FloatingPageRail is present
+   (uses explicit `:root[data-*]` state set by React plus `:has()` backup so
+   Safari/WebKit & older browsers never bury Back-to-Top under FeedbackFab) */
 @media (min-width: 861px) {
-  :root:has(.back-to-top-btn.is-visible) .feedback-fab-root,
+  :root[data-btt-visible="1"] .feedback-fab-root,
+  :root[data-page-rail-top="1"] .feedback-fab-root,
+  :root:has(.clarity-list-top.is-visible) .feedback-fab-root,
   :root:has(.floating-page-rail .floating-rail-top-btn.is-visible) .feedback-fab-root {
     inset-block-end: 82px;
   }
+  :root[data-page-rail-pager="1"] .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-pill) .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-editor) .feedback-fab-root {
     inset-block-end: 118px;
   }
+  :root[data-page-rail-pager="1"][data-page-rail-top="1"] .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-pill):has(.floating-rail-top-btn.is-visible) .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-editor):has(.floating-rail-top-btn.is-visible) .feedback-fab-root {
     inset-block-end: 172px;
@@ -371,16 +388,20 @@
     font-size: 12px;
     gap: 5px;
   }
-  :root:has(.back-to-top-btn.is-visible) .feedback-fab-root {
+  :root[data-btt-visible="1"] .feedback-fab-root,
+  :root:has(.clarity-list-top.is-visible) .feedback-fab-root {
     inset-block-end: calc(64px + var(--mobile-bottom-clearance));
   }
+  :root[data-page-rail-top="1"] .feedback-fab-root,
   :root:has(.floating-page-rail .floating-rail-top-btn.is-visible) .feedback-fab-root {
     inset-block-end: calc(60px + var(--mobile-bottom-clearance));
   }
+  :root[data-page-rail-pager="1"] .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-pill) .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-editor) .feedback-fab-root {
     inset-block-end: calc(96px + var(--mobile-bottom-clearance));
   }
+  :root[data-page-rail-pager="1"][data-page-rail-top="1"] .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-pill):has(.floating-rail-top-btn.is-visible) .feedback-fab-root,
   :root:has(.floating-page-rail .floating-page-editor):has(.floating-rail-top-btn.is-visible) .feedback-fab-root {
     inset-block-end: calc(144px + var(--mobile-bottom-clearance));
@@ -388,6 +409,7 @@
 
   html.hide-mobile-nav .feedback-fab-root,
   html.is-kb-open .feedback-fab-root,
+  :root[data-dialog-open="1"] .feedback-fab-root,
   html:has(dialog[open]) .feedback-fab-root {
     opacity: 0;
     visibility: hidden;

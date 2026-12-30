@@ -22,10 +22,10 @@ const IGNORED_TAGS = new Set([
 ])
 
 const IGNORED_SUBTREE_SELECTOR =
-  'svg, [data-fb-overlay-root], [data-dev-panel], .sky-atmosphere, .ambient-geo-backdrop, .overlay-scrollbar, .toast-region'
+  'svg, [data-fb-overlay-root], .sky-atmosphere, .ambient-geo-backdrop, .overlay-scrollbar, .toast-region'
 
 const NON_WALKABLE_SUBTREE_SELECTOR =
-  '[data-fb-overlay-root], [data-dev-panel], .sky-atmosphere, .ambient-geo-backdrop, .overlay-scrollbar, .toast-region'
+  '[data-fb-overlay-root], .sky-atmosphere, .ambient-geo-backdrop, .overlay-scrollbar, .toast-region'
 
 const LANDMARK_TAGS = new Set([
   'header',

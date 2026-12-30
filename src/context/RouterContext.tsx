@@ -18,7 +18,7 @@ import {
   useNavigate,
   useNavigationType,
 } from 'react-router-dom'
-import { sanitizeHref } from '../utils/security'
+import { normalizeDecodedPathname, sanitizeHref } from '../utils/security'
 
 export type RouterLocation = {
   pathname: string
@@ -131,10 +131,24 @@ const loadStoredStack = (): NavHistoryEntry[] => {
   }
 }
 
+const SENSITIVE_HISTORY_PREFIXES = [
+  '/accounts/password_reset',
+  '/accounts/activate',
+  '/accounts/confirm_email',
+]
+
+const isSensitiveTokenPath = (pathname: string): boolean => {
+  const lower = normalizeDecodedPathname(pathname)
+  return SENSITIVE_HISTORY_PREFIXES.some(
+    (p) => lower === p || lower.startsWith(`${p}/`),
+  )
+}
+
 const saveStoredStack = (entries: NavHistoryEntry[]) => {
   if (typeof window === 'undefined') return
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(entries))
+    const safeEntries = entries.filter((e) => !isSensitiveTokenPath(e.pathname))
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(safeEntries))
   } catch {
     // Ignore storage quota / privacy mode errors
   }
@@ -184,8 +198,11 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const navigationType = useNavigationType()
 
   const [stack, setStack] = useState<NavHistoryEntry[]>(() => {
+    const stored = loadStoredStack().filter((e) => !isSensitiveTokenPath(e.pathname))
+    if (isSensitiveTokenPath(loc.pathname)) {
+      return stored
+    }
     const current = makeEntry(loc.pathname, loc.search, loc.hash)
-    const stored = loadStoredStack()
     if (stored.length === 0) {
       const initial = [current]
       saveStoredStack(initial)
@@ -291,6 +308,10 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (isSensitiveTokenPath(loc.pathname)) {
+      pendingBackTargetRef.current = null
+      return
+    }
     const current = makeEntry(loc.pathname, loc.search, loc.hash)
     const prev = stackRef.current
 

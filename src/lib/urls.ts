@@ -14,6 +14,7 @@ export const URLS = {
   forget: '/accounts/forget',
   changeEmail: '/accounts/change_email',
   configProfile: '/accounts/config/profile',
+  configSecurity: '/accounts/config/security',
   friend: '/accounts/friend',
   limit: '/accounts/limit',
   invite: '/accounts/invite',

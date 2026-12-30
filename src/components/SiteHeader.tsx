@@ -76,9 +76,14 @@ const swallowTouchGhostClick = (x: number, y: number) => {
   window.addEventListener('click', onGhostClick, true)
 }
 
-const readMarkedIds = (): Set<string> => {
+const notifyStorageKey = (uid?: number) =>
+  uid && uid > 1 ? `${NOTIFY_READ_STORAGE}:${uid}` : null
+
+const readMarkedIds = (uid?: number): Set<string> => {
+  const key = notifyStorageKey(uid)
+  if (!key) return new Set()
   try {
-    const raw = localStorage.getItem(NOTIFY_READ_STORAGE)
+    const raw = localStorage.getItem(key)
     if (!raw) return new Set()
     const parsed = JSON.parse(raw) as unknown
     return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set()
@@ -87,9 +92,11 @@ const readMarkedIds = (): Set<string> => {
   }
 }
 
-const saveMarkedIds = (ids: Set<string>) => {
+const saveMarkedIds = (uid: number | undefined, ids: Set<string>) => {
+  const key = notifyStorageKey(uid)
+  if (!key) return
   try {
-    localStorage.setItem(NOTIFY_READ_STORAGE, JSON.stringify(Array.from(ids).slice(-80)))
+    localStorage.setItem(key, JSON.stringify(Array.from(ids).slice(-80)))
   } catch {
     // ignore storage errors
   }
@@ -192,8 +199,16 @@ export function SiteHeader() {
   const [serverUnreadCount, setServerUnreadCount] = useState(0)
   const [notifications, setNotifications] = useState<NotifyEntry[]>([])
   const [readIds, setReadIds] = useState<Set<string>>(() =>
-    showNotifyMarkAll ? readMarkedIds() : new Set()
+    showNotifyMarkAll ? readMarkedIds(uid) : new Set()
   )
+  const readIdsRef = useRef(readIds)
+  readIdsRef.current = readIds
+
+  useEffect(() => {
+    const next = showNotifyMarkAll && isLoggedIn ? readMarkedIds(uid) : new Set<string>()
+    readIdsRef.current = next
+    setReadIds(next)
+  }, [uid, isLoggedIn, showNotifyMarkAll])
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchTarget, setSearchTarget] = useState<QuickSearchTarget>('wiki')
   const [searchQuery, setSearchQuery] = useState('')
@@ -414,7 +429,7 @@ export function SiteHeader() {
         })
         setNotifications(entries)
         const unreadFromList = entries.filter(
-          (e) => e.serverUnread && (!showNotifyMarkAll || !readIds.has(e.id))
+          (e) => e.serverUnread && (!showNotifyMarkAll || !readIdsRef.current.has(e.id))
         ).length
         setServerUnreadCount(unreadFromList)
       })
@@ -427,7 +442,7 @@ export function SiteHeader() {
     return () => {
       cancelled = true
     }
-  }, [notifyOpen, isLoggedIn, uid, lang, readIds, showNotifyMarkAll])
+  }, [notifyOpen, isLoggedIn, uid, lang, showNotifyMarkAll])
 
   const effectiveInboxThreads = inboxThreads
   const effectiveNotifications = notifications
@@ -443,13 +458,14 @@ export function SiteHeader() {
 
   const markRead = (id: string) => {
     if (!showNotifyMarkAll) return
+    // 服务端非破坏性已读（跨端同步），本地 readIds 作即时反馈。
     const serverId = notifications.find((n) => n.id === id)?.serverId
     if (serverId) void markUserMsgRead({ id: serverId }).catch(() => {})
     setReadIds((prev) => {
       if (prev.has(id)) return prev
       const next = new Set(prev)
       next.add(id)
-      saveMarkedIds(next)
+      saveMarkedIds(uid, next)
       return next
     })
   }
@@ -460,7 +476,7 @@ export function SiteHeader() {
     setReadIds((prev) => {
       const next = new Set(prev)
       effectiveNotifications.forEach((n) => next.add(n.id))
-      saveMarkedIds(next)
+      saveMarkedIds(uid, next)
       return next
     })
     setServerUnreadCount(0)
@@ -1168,6 +1184,9 @@ export function SiteHeader() {
                         </Link>
                         <Link href="/accounts/config/profile" role="menuitem" onClick={() => setAccountOpen(false)}>
                           {ct(lang, 'menu.editProfile')}
+                        </Link>
+                        <Link href="/accounts/config/security" role="menuitem" onClick={() => setAccountOpen(false)}>
+                          {ct(lang, 'menu.accountSettings')}
                         </Link>
                         <Link href={`/page/userpage/edit/${uid}`} role="menuitem" onClick={() => setAccountOpen(false)}>
                           {vt(lang, 'nav.editUserpage')}

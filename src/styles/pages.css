@@ -1150,6 +1150,7 @@
   gap: 7px;
   block-size: 32px;
   padding: 0 12px;
+  border: 0;
   border-radius: var(--r-pill);
   background: var(--glass-pill);
   backdrop-filter: blur(14px);
@@ -1158,6 +1159,17 @@
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-700);
+}
+.player-edit-glass-tag.is-locked {
+  color: var(--warn-ink);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-apple-globalnav),
+    box-shadow var(--dur-fast) var(--ease-apple);
+}
+.player-edit-glass-tag.is-locked:hover {
+  background: var(--surface);
+  box-shadow: var(--shadow-hover), 0 0 0 1px var(--dialog-ring);
 }
 
 .player-edit-dot {
@@ -1333,6 +1345,38 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px 22px;
 }
+.player-edit-rename-note {
+  margin-block-start: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-500);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.player-edit-rename-note.is-active {
+  color: var(--ink-700);
+  font-weight: 500;
+}
+.player-edit-rename-note.is-card {
+  color: var(--success-ink);
+  font-weight: 500;
+}
+.player-edit-rename-note.is-shortfall {
+  color: var(--danger-ink);
+  font-weight: 500;
+}
+.player-edit-inline-link {
+  color: var(--brand-600);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.player-edit-inline-link:hover {
+  color: var(--brand-hover);
+}
 .player-edit-footer {
   margin-block-start: 4px;
   padding-block-start: 20px;
@@ -1350,15 +1394,302 @@
 .player-edit-status-msg {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.5;
 }
 .player-edit-status-msg.is-error {
   color: var(--danger-ink);
 }
 .player-edit-status-msg.is-success {
   color: var(--success-ink);
+}
+
+/* ==========================================================================
+   Standalone Account Settings Page (/accounts/config/security)
+   Spacious two-zone editorial layout: calm guidance rail + single-col forms
+   ========================================================================== */
+.account-settings-shell {
+  inline-size: 100%;
+  max-inline-size: 860px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.account-settings-sheet {
+  padding: 28px 32px 30px;
+  border-radius: 26px;
+  display: flex;
+  flex-direction: column;
+}
+
+.account-settings-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 20px;
+  flex-wrap: wrap;
+  padding-block-end: 24px;
+}
+
+.account-settings-identity-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-inline-size: 0;
+  flex: 1 1 260px;
+}
+
+.account-settings-avatar {
+  inline-size: 48px;
+  block-size: 48px;
+  flex: none;
+}
+
+.account-settings-identity-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.account-settings-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.account-settings-name {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--ink-900);
+}
+
+.account-settings-email-sub {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-500);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.account-settings-email-sub .mono {
+  color: var(--ink-700);
+  font-weight: 500;
+}
+
+.account-settings-identity .btn-white {
+  box-shadow: var(--shadow-pill), inset 0 0 0 1px var(--hairline);
+}
+
+.account-settings-identity .btn-white:hover:not(:disabled) {
+  box-shadow: var(--shadow-hover), inset 0 0 0 1px var(--hairline-mid);
+}
+
+.account-settings-row {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.92fr) minmax(0, 1.08fr);
+  gap: 24px 44px;
+  align-items: start;
+  padding-block: 4px 28px;
+}
+
+.account-settings-row:last-child {
+  padding-block-end: 2px;
+}
+
+.account-settings-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.account-settings-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-settings-ico {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--ink-700);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.account-settings-heading h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink-900);
+}
+
+.account-settings-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-500);
+}
+
+.account-settings-steps {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.account-settings-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+
+.account-settings-step-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-500);
+  flex: none;
+}
+
+.account-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-inline-size: 0;
+  padding-block-start: 2px;
+}
+
+.account-settings-form .clarity-field-control[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--danger-ink);
+}
+
+.account-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Custom Banner Quick-Buy Dialog & /upload/banner Gate */
+.player-banner-buy-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-500);
+}
+.player-banner-buy-summary {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border-block: 1px solid var(--hairline);
+}
+.player-banner-buy-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 10px;
+  font-size: 13.5px;
+}
+.player-banner-buy-row + .player-banner-buy-row {
+  border-block-start: 1px solid var(--hairline);
+}
+.player-banner-buy-row dt {
+  color: var(--ink-500);
+}
+.player-banner-buy-row dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--ink-900);
+}
+.player-banner-buy-row dd.is-shortfall {
+  color: var(--danger-ink);
+}
+.dlg-foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dlg-foot-split {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.upload-banner-gate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--surface-soft);
+}
+.upload-banner-gate-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+  flex: 1 1 260px;
+}
+.upload-banner-gate-copy strong {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink-900);
+}
+.upload-banner-gate-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-700);
+}
+.upload-banner-gate-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-block-start: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-700);
+}
+.upload-banner-gate-meta .is-shortfall {
+  color: var(--danger-ink);
+}
+.upload-banner-gate-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* --- Chart Detail: Hero Specs & Community Reception Panel --- */
@@ -4474,8 +4805,21 @@ a.event-rank-micro-rank:focus-visible {
   .ach-grid,
   .wiki-editor-grid,
   .form-grid-2,
-  .player-edit-grid {
+  .player-edit-grid,
+  .account-settings-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .account-settings-sheet {
+    padding: 20px 18px 22px;
+    border-radius: 22px;
+  }
+  .account-settings-identity {
+    align-items: flex-start;
+    padding-block-end: 20px;
+  }
+  .account-settings-row {
+    gap: 16px;
+    padding-block: 2px 24px;
   }
   .adv-filter-sep {
     display: none;

@@ -83,11 +83,19 @@ export const FEATURES = {
    *     Set `VITE_ENABLE_DARK_MODE=1` or change default to `true` here.
    */
   darkMode: readEnvFlag('VITE_ENABLE_DARK_MODE'),
+
+  /**
+   * [ENABLED — upstream `GET /player/dan` now live]
+   * Player profile Dan Certification module (`src/components/DanModes.tsx` & `DanProfile.tsx`).
+   *
+   * - Connected to live `GET /player/dan?touid=<uid>` and `/player/info` `showDanCertification`.
+   */
+  danCertification: true,
 } as const
 
 export type FeatureFlagKey = keyof typeof FEATURES
 
-/** Feature flag hook reader. */
+/** Feature flag reader for React components. */
 export function useFeatureFlag(key: FeatureFlagKey): boolean {
   return FEATURES[key]
 }

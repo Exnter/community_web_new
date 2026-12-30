@@ -197,7 +197,10 @@ export const sanitizeHref = (
     try {
       const probe = new URL(trimmed, 'https://malody.invalid')
       if (probe.origin !== 'https://malody.invalid') return null
-      return { href: `${probe.pathname}${probe.search}${probe.hash}`, isExternal: false }
+      if (probe.pathname.startsWith('//') || probe.pathname.includes('\\')) return null
+      const normalized = `${probe.pathname}${probe.search}${probe.hash}`
+      if (!normalized.startsWith('/') || normalized.startsWith('//')) return null
+      return { href: normalized, isExternal: false }
     } catch {
       return null
     }
@@ -213,6 +216,43 @@ export const sanitizeHref = (
   }
 
   return null
+}
+
+/**
+ * Safely percent-decode and lowercase a URL pathname (collapsing repeated slashes)
+ * so security & token-scrubbing checks match React Router's decoded, case-insensitive routing.
+ */
+export const normalizeDecodedPathname = (pathname: string): string => {
+  if (!pathname) return '/'
+  const decoded = pathname.replace(/(?:%[0-9a-f]{2})+/gi, (seq) => {
+    try {
+      return decodeURIComponent(seq)
+    } catch {
+      return seq
+    }
+  })
+  return decoded.replace(/\/+/g, '/').toLowerCase()
+}
+
+const DISALLOWED_AUTH_NEXT_PREFIXES = [
+  '/accounts/logout',
+  '/accounts/password_reset',
+  '/accounts/activate',
+  '/accounts/confirm_email',
+]
+
+export const resolveSafeAuthNext = (rawNext: string | null, fallback = '/'): string => {
+  const safe = sanitizeHref(rawNext, { allowExternal: false, allowHash: false })?.href
+  if (!safe) return fallback
+  try {
+    const path = normalizeDecodedPathname(new URL(safe, 'https://malody.invalid').pathname)
+    if (DISALLOWED_AUTH_NEXT_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) {
+      return fallback
+    }
+  } catch {
+    return fallback
+  }
+  return safe
 }
 
 /** Allowlist of trusted video/music embed origins & path prefixes for Wiki iframes. */

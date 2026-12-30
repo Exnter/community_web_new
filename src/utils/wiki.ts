@@ -208,14 +208,14 @@ export const sanitizeUrl = (raw: string, options: UrlSchemeOptions = {}): string
   if (!value) return '#'
   const decoded = decodeHtmlEntities(value).replace(URL_IGNORABLE, '')
   if (!decoded) return '#'
-  if (decoded.startsWith('//') || decoded.startsWith('/\\')) return '#'
+  if (decoded.startsWith('//') || decoded.startsWith('/\\') || decoded.startsWith('\\')) return '#'
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(decoded)?.[1]?.toLowerCase()
   if (scheme) {
     const allowed = scheme === 'http' || scheme === 'https'
       || (options.allowMailto === true && scheme === 'mailto')
     if (!allowed) return '#'
   }
-  return escapeHtml(decoded)
+  return escapeHtml(decoded).replace(/\[/g, '%5B').replace(/\]/g, '%5D')
 }
 
 export const sanitizeCssUrl = (raw: string): string =>
@@ -296,68 +296,154 @@ export const sanitizeLegacyHtml = (html: string): string => {
 
 const clamp = (value: number, max = 700, min = 0) => Math.min(Math.max(value, min), max)
 
+const pickSentinel = (input: string): string => {
+  if (!input.includes('\uE000')) return '\uE000'
+  const used = new Set<number>()
+  const re = /\uE000:(\d+):/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(input)) !== null) used.add(Number(m[1]))
+  let n = 0
+  while (used.has(n)) n += 1
+  return `\uE000:${n}:`
+}
+
+const withMaskedHtmlAndProtocols = (
+  input: string,
+  transform: (masked: string) => string,
+): string => {
+  const saved: string[] = []
+  const open = pickSentinel(input)
+  const close = '\uE001'
+  const masked = input.replace(/<[^>]+>|https?:\/\//gi, (token) => {
+    const id = saved.push(token) - 1
+    return `${open}${id}${close}`
+  })
+  const formatted = transform(masked)
+  if (!saved.length) return formatted
+  const restoreRe = new RegExp(`${open}(\\d+)${close}`, 'g')
+  return formatted.replace(restoreRe, (_m, idx: string) => saved[Number(idx)] ?? '')
+}
 
 export const renderChat = (raw: string): string => {
   let line = escapeHtml(String(raw ?? '').slice(0, 20_000))
-  line = line.replace(/\[img:([^\s\]]+)\]/gi, (_m, url: string) =>
+  line = line.replace(/\[img:([^\s[\]]+)\]/gi, (_m, url: string) =>
     `<img src="${sanitizeUrl(url)}" style="width:300px"/>`)
-  line = line.replace(/\[((?:https?):\/\/[^\s\]]+)\s+([^\]]+)\]/gi, (_m, href: string, label: string) =>
+  line = line.replace(/\[((?:https?):\/\/[^\s[\]]+)\s+([^\s[\]][^\[\]]*)\]/gi, (_m, href: string, label: string) =>
     `<a href="${sanitizeUrl(href)}">${label}</a>`)
-  line = line.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-  line = line.replace(/http:\/\//g, '____http____').replace(/https:\/\//g, '____https____')
-  line = line.replace(/\/\/([^/\n]+)\/\//g, '<i>$1</i>')
-  line = line.replace(/____http____/g, 'http://').replace(/____https____/g, 'https://')
-  line = line.replace(/__([^_\n]+)__/g, '<u>$1</u>')
-  line = line.replace(/--([^-\n]+)--/g, '<s>$1</s>')
+  line = withMaskedHtmlAndProtocols(line, (masked) => {
+    let out = masked.replace(/\*\*([^*\n]+)\*\*/g, (_m, inner: string) => `<b>${inner}</b>`)
+    out = out.replace(/\/\/([^/\n]+)\/\//g, (_m, inner: string) => `<i>${inner}</i>`)
+    out = out.replace(/__([^_\n]+)__/g, (_m, inner: string) => `<u>${inner}</u>`)
+    out = out.replace(/--([^-\n]+)--/g, (_m, inner: string) => `<s>${inner}</s>`)
+    return out
+  })
   return `<p>${line}</p>`
 }
 
+const isHexCharCode = (code: number): boolean =>
+  (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)
+
+const isColorTagAt = (s: string, i: number): boolean => {
+  if (i + 9 > s.length || s.charCodeAt(i) !== 91 || s.charCodeAt(i + 1) !== 35 || s.charCodeAt(i + 8) !== 58) {
+    return false
+  }
+  for (let k = i + 2; k < i + 8; k += 1) {
+    if (!isHexCharCode(s.charCodeAt(k))) return false
+  }
+  return true
+}
+
+const MAX_COLOR_TAG_DEPTH = 16
+
 const replaceColorTags = (input: string): string => {
-  let out = input
-  let searchFrom = 0
-  const openRe = /\[#([a-f0-9]{6}):/gi
-  while (searchFrom < out.length) {
-    openRe.lastIndex = searchFrom
-    const m = openRe.exec(out)
-    if (!m) break
-    const start = m.index
-    const color = m[1]
-    const bodyStart = start + m[0].length
-    let depth = 1
-    let pos = bodyStart
-    while (pos < out.length && depth > 0) {
-      const ch = out[pos]
-      if (ch === '[') depth += 1
-      else if (ch === ']') depth -= 1
-      pos += 1
-    }
-    if (depth !== 0) {
-      searchFrom = bodyStart
+  if (!input.includes('[#')) return input
+  type ColorFrame = { isColor: boolean; openIdx: number; color: string }
+  const out: string[] = []
+  const stack: ColorFrame[] = []
+  let colorDepth = 0
+  let textStart = 0
+
+  const pushText = (end: number) => {
+    if (end > textStart) out.push(input.slice(textStart, end))
+  }
+
+  for (let i = 0; i < input.length; ) {
+    const code = input.charCodeAt(i)
+    if (code === 91) {
+      if (isColorTagAt(input, i)) {
+        pushText(i)
+        const openIdx = out.length
+        out.push(input.slice(i, i + 9))
+        const canNestColor = colorDepth < MAX_COLOR_TAG_DEPTH
+        if (canNestColor) colorDepth += 1
+        stack.push({ isColor: canNestColor, openIdx, color: input.slice(i + 2, i + 8) })
+        i += 9
+        textStart = i
+        continue
+      }
+      if (stack.length > 0) {
+        pushText(i)
+        const openIdx = out.length
+        out.push('[')
+        stack.push({ isColor: false, openIdx, color: '' })
+        i += 1
+        textStart = i
+        continue
+      }
+    } else if (code === 93 && stack.length > 0) {
+      pushText(i)
+      const frame = stack.pop()!
+      if (frame.isColor) {
+        colorDepth -= 1
+        out[frame.openIdx] = `<span style="color:#${frame.color};">`
+        out.push('</span>')
+      } else {
+        out.push(']')
+      }
+      i += 1
+      textStart = i
       continue
     }
-    const inner = replaceColorTags(out.slice(bodyStart, pos - 1))
-    const replacement = `<span style="color:#${color};">${inner}</span>`
-    out = out.slice(0, start) + replacement + out.slice(pos)
-    searchFrom = start + replacement.length
+    i += 1
   }
-  return out
+  pushText(input.length)
+  return out.join('')
 }
 
 const hasUnclosedInlineMark = (text: string): boolean => {
-  const openRe = /\[#[a-f0-9]{6}:/gi
-  let m: RegExpExecArray | null
-  while ((m = openRe.exec(text)) !== null) {
-    let depth = 1
-    let pos = m.index + m[0].length
-    while (pos < text.length && depth > 0) {
-      if (text[pos] === '[') depth += 1
-      else if (text[pos] === ']') depth -= 1
-      pos += 1
+  let bracketDepth = 0
+  for (let i = 0; i < text.length; ) {
+    const code = text.charCodeAt(i)
+    if (code === 91) {
+      if (isColorTagAt(text, i)) {
+        bracketDepth += 1
+        i += 9
+        continue
+      }
+      if (bracketDepth > 0) {
+        bracketDepth += 1
+      }
+    } else if (code === 93 && bracketDepth > 0) {
+      bracketDepth -= 1
     }
-    if (depth > 0) return true
+    i += 1
   }
-  const boldCount = text.match(/\*\*/g)?.length ?? 0
+  if (bracketDepth > 0) return true
+  let boldCount = 0
+  let idx = text.indexOf('**')
+  while (idx !== -1) {
+    boldCount += 1
+    idx = text.indexOf('**', idx + 2)
+  }
   return boldCount % 2 === 1
+}
+
+const trimHeadingText = (line: string): string => {
+  let start = 0
+  let end = line.length
+  while (start < end && (line[start] === '=' || /\s/.test(line[start]))) start += 1
+  while (end > start && (line[end - 1] === '=' || /\s/.test(line[end - 1]))) end -= 1
+  return line.slice(start, end)
 }
 
 const isBlockLineStart = (line: string): boolean =>
@@ -371,165 +457,148 @@ const isBlockLineStart = (line: string): boolean =>
   line === '#hidden' ||
   line === '#end'
 
-const linkifyBareUrls = (html: string): string =>
-  html
+const linkifyBareUrls = (html: string): string => {
+  let anchorDepth = 0
+  return html
     .split(/(<[^>]+>)/g)
     .map((part, idx) => {
-      if (idx % 2 === 1 || !part.includes('://')) return part
+      if (idx % 2 === 1) {
+        if (/^<a(?:\s|>)/i.test(part)) anchorDepth += 1
+        else if (/^<\/a\s*>/i.test(part) && anchorDepth > 0) anchorDepth -= 1
+        return part
+      }
+      if (anchorDepth > 0 || !part.includes('://')) return part
       return part.replace(/(https?:\/\/[^\s<>"'\]]+)/gi, (full) => {
-        const clean = full.replace(/[.,;:!?)]+$/, '')
-        const trail = full.slice(clean.length)
+        let end = full.length
+        while (end > 0) {
+          const ch = full[end - 1]
+          if (ch === '.' || ch === ',' || ch === ';' || ch === ':' || ch === '!' || ch === '?' || ch === ')') {
+            end -= 1
+          } else {
+            break
+          }
+        }
+        const clean = full.slice(0, end)
+        const trail = full.slice(end)
         const href = sanitizeUrl(clean)
         if (href === '#') return full
         return `<a href="${href}" target="_blank" rel="noopener noreferrer">${clean}</a>${trail}`
       })
     })
     .join('')
+}
 
 const parseInnerMark = (rawLine: string, { newLine = false, autoFloat = true } = {}) => {
   let line = escapeHtml(rawLine)
 
-  const imageRegex = /\[img:([^@\s\]]+)(@(left|right|center|\d{1,4}))?(@(left|right|center|\d{1,4}))?\]/i
-  let imageMatch = line.match(imageRegex)
-  while (imageMatch) {
-    const url = sanitizeUrl(imageMatch[1])
-    let align = ''
-    let size = ''
-    for (const token of [imageMatch[3], imageMatch[5]]) {
-      if (!token) continue
-      if (/^\d+$/.test(token)) size = token
-      else align = token.toLowerCase()
-    }
-    const width = clamp(size ? Number(size) : 240)
-    let replacement = ''
-    if (autoFloat) {
-      if (align === 'center') {
-        replacement = `<div style="text-align:center"><img class="nobd" src="${url}" style="width:${width}px"/></div>`
-      } else if (align) {
-        replacement = `<img src="${url}" class="${align}" style="width:${width}px"/>`
-      } else {
-        replacement = `<img src="${url}" style="width:${width}px"/>`
+  line = line.replace(
+    /\[img:([^@\s[\]]+)(@(left|right|center|\d{1,4}))?(@(left|right|center|\d{1,4}))?\]/gi,
+    (_m, rawUrl: string, _a1: string, tok1: string, _a2: string, tok2: string) => {
+      const url = sanitizeUrl(rawUrl)
+      let align = ''
+      let size = ''
+      for (const token of [tok1, tok2]) {
+        if (!token) continue
+        if (/^\d+$/.test(token)) size = token
+        else align = token.toLowerCase()
       }
-    } else {
-      replacement = `<img src="${url}" style="width:${width}px"/>`
-    }
-    line = line.replace(imageRegex, replacement)
-    imageMatch = line.match(imageRegex)
-  }
-
-  const videoRegex = /\[video:([^@\s\]]+)(@(left|right|center))?(@(\d{1,4}))?(@(\d{1,4}))?\]/i
-  let videoMatch = line.match(videoRegex)
-  while (videoMatch) {
-    const url = sanitizeUrl(videoMatch[1])
-    let align = videoMatch[3] ?? ''
-    let width = videoMatch[5]
-    let height = videoMatch[7]
-    if (align && /^\d+$/.test(align)) {
-      height = width
-      width = align
-      align = ''
-    }
-    const w = clamp(width ? Number(width) : 400)
-    const h = clamp(height ? Number(height) : 320)
-    const body = `<iframe src="${url}" width="${w}" height="${h}" loading="lazy" allowfullscreen frameborder="0"></iframe>`
-    if (autoFloat) {
-      if (align === 'center') {
-        line = line.replace(videoRegex, `<div style="text-align:center">${body}</div>`)
-      } else if (align) {
-        line = line.replace(videoRegex, `<div class="${align}">${body}</div>`)
-      } else {
-        line = line.replace(videoRegex, body)
+      const width = clamp(size ? Number(size) : 240)
+      if (autoFloat) {
+        if (align === 'center') {
+          return `<div style="text-align:center"><img class="nobd" src="${url}" style="width:${width}px"/></div>`
+        }
+        if (align) {
+          return `<img src="${url}" class="${align}" style="width:${width}px"/>`
+        }
       }
-    } else {
-      line = line.replace(videoRegex, body)
-    }
-    videoMatch = line.match(videoRegex)
-  }
+      return `<img src="${url}" style="width:${width}px"/>`
+    },
+  )
 
-  const exLinkRegex = /\[(xiami|soundcloud|youtube|bili):([^\]]+)\]/i
-  let exLinkMatch = line.match(exLinkRegex)
-  while (exLinkMatch) {
-    const type = exLinkMatch[1].toLowerCase()
-    const code = safePathSegment(exLinkMatch[2])
-    let replacement = ''
+  line = line.replace(
+    /\[video:([^@\s[\]]+)(@(left|right|center))?(@(\d{1,4}))?(@(\d{1,4}))?\]/gi,
+    (_m, rawUrl: string, _a1: string, rawAlign: string, _a2: string, rawW: string, _a3: string, rawH: string) => {
+      const url = sanitizeUrl(rawUrl)
+      let align = rawAlign ?? ''
+      let width = rawW
+      let height = rawH
+      if (align && /^\d+$/.test(align)) {
+        height = width
+        width = align
+        align = ''
+      }
+      const w = clamp(width ? Number(width) : 400)
+      const h = clamp(height ? Number(height) : 320)
+      const body = `<iframe src="${url}" width="${w}" height="${h}" loading="lazy" allowfullscreen frameborder="0"></iframe>`
+      if (autoFloat) {
+        if (align === 'center') return `<div style="text-align:center">${body}</div>`
+        if (align) return `<div class="${align}">${body}</div>`
+      }
+      return body
+    },
+  )
+
+  line = line.replace(/\[(xiami|soundcloud|youtube|bili):([^\[\]]+)\]/gi, (_m, rawType: string, rawCode: string) => {
+    const type = rawType.toLowerCase()
+    const code = safePathSegment(rawCode)
     if (type === 'youtube' && code) {
-      replacement = `<iframe width="560" height="315" src="https://www.youtube.com/embed/${code}" frameborder="0" allowfullscreen loading="lazy"></iframe>`
-    } else if (type === 'bili' && code) {
-      replacement = `<iframe src="https://player.bilibili.com/player.html?bvid=${code}&page=1&high_quality=1" width="720" height="405" scrolling="no" frameborder="no" allowfullscreen="true"></iframe>`
+      return `<iframe width="560" height="315" src="https://www.youtube.com/embed/${code}" frameborder="0" allowfullscreen loading="lazy"></iframe>`
     }
-    line = line.replace(exLinkRegex, replacement)
-    exLinkMatch = line.match(exLinkRegex)
-  }
+    if (type === 'bili' && code) {
+      return `<iframe src="https://player.bilibili.com/player.html?bvid=${code}&page=1&high_quality=1" width="720" height="405" scrolling="no" frameborder="no" allowfullscreen="true"></iframe>`
+    }
+    return ''
+  })
 
-  const linkRegex = /\[((?:https?):\/\/[^\s\]]+)\s+([^\]]+)\]/i
-  let linkMatch = line.match(linkRegex)
-  while (linkMatch) {
-    const href = sanitizeUrl(linkMatch[1])
-    const label = linkMatch[2] || href
-    const replacement = `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
-    line = line.replace(linkRegex, replacement)
-    linkMatch = line.match(linkRegex)
-  }
+  line = line.replace(/\[((?:https?):\/\/[^\s[\]]+)\s+([^\s[\]][^\[\]]*)\]/gi, (_m, rawUrl: string, rawLabel: string) => {
+    const href = sanitizeUrl(rawUrl)
+    const label = rawLabel || href
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`
+  })
 
-  const bareBracketLinkRegex = /\[((?:https?):\/\/[^\s\]]+)\]/i
-  let bareBracketMatch = line.match(bareBracketLinkRegex)
-  while (bareBracketMatch) {
-    const href = sanitizeUrl(bareBracketMatch[1])
-    const replacement = `<a href="${href}" target="_blank" rel="noopener noreferrer">${href}</a>`
-    line = line.replace(bareBracketLinkRegex, replacement)
-    bareBracketMatch = line.match(bareBracketLinkRegex)
-  }
+  line = line.replace(/\[((?:https?):\/\/[^\s[\]]+)\]/gi, (_m, rawUrl: string) => {
+    const href = sanitizeUrl(rawUrl)
+    return `<a href="${href}" target="_blank" rel="noopener noreferrer">${href}</a>`
+  })
 
   line = replaceColorTags(line)
 
-  const innerIdRegex = /\[#(\d+)\s+([^\]]+)\]/i
-  let innerIdMatch = line.match(innerIdRegex)
-  while (innerIdMatch) {
-    const target = innerIdMatch[1]
-    const label = innerIdMatch[2] || target
-    line = line.replace(innerIdRegex, `<a href="/wiki/${target}">${label}</a>`)
-    innerIdMatch = line.match(innerIdRegex)
-  }
+  line = line.replace(/\[#(\d+)\s+([^\s[\]][^\[\]]*)\]/gi, (_m, target: string, rawLabel: string) => {
+    const label = rawLabel || target
+    return `<a href="/wiki/${target}">${label}</a>`
+  })
 
-  const innerBareIdRegex = /\[#(\d+)\]/i
-  let innerBareIdMatch = line.match(innerBareIdRegex)
-  while (innerBareIdMatch) {
-    const target = innerBareIdMatch[1]
-    line = line.replace(innerBareIdRegex, `<a href="/wiki/${target}">#${target}</a>`)
-    innerBareIdMatch = line.match(innerBareIdRegex)
-  }
+  line = line.replace(/\[#(\d+)\]/gi, (_m, target: string) => `<a href="/wiki/${target}">#${target}</a>`)
 
-  const innerLinkRegex = /\[#([^\s\]]+)\]/i
-  let innerLinkMatch = line.match(innerLinkRegex)
-  while (innerLinkMatch) {
-    const keyword = innerLinkMatch[1]
+  line = line.replace(/\[#([^\s[\]]+)\]/gi, (_m, keyword: string) => {
     const link = `/search?type=wiki&keyword=${encodeURIComponent(keyword)}`
-    line = line.replace(innerLinkRegex, `<a href="${link}">${keyword}</a>`)
-    innerLinkMatch = line.match(innerLinkRegex)
-  }
+    return `<a href="${link}">${keyword}</a>`
+  })
 
-  const emojiRegex = /\[:(\d{2})\]/i
-  let emojiMatch = line.match(emojiRegex)
-  while (emojiMatch) {
-    const num = Number(emojiMatch[1])
-    if (Number.isFinite(num) && num < 100) {
-      line = line.replace(emojiRegex, `<em class="g_emo i${num}"></em>`)
-    }
-    emojiMatch = line.match(emojiRegex)
-  }
+  line = line.replace(/\[:(\d{2})\]/gi, (m, rawNum: string) => {
+    const num = Number(rawNum)
+    return Number.isFinite(num) && num < 100 ? `<em class="g_emo i${num}"></em>` : m
+  })
 
-  const boldRegex = /\*\*\s*([\s\S]+?)\s*\*\*/g
-  line = line.replace(boldRegex, '<b>$1</b>')
-
-  line = line.replace(/http:\/\//g, '____http____').replace(/https:\/\//g, '____https____')
-  const italicRegex = /\/\/\s*([\s\S]+?)\s*\/\//g
-  line = line.replace(italicRegex, '<i>$1</i>')
-  line = line.replace(/____http____/g, 'http://').replace(/____https____/g, 'https://')
-
-  const underlineRegex = /__\s*([\s\S]+?)\s*__/g
-  const strikeRegex = /--\s*([\s\S]+?)\s*--/g
-  line = line.replace(underlineRegex, '<u>$1</u>')
-  line = line.replace(strikeRegex, '<s>$1</s>')
+  line = withMaskedHtmlAndProtocols(line, (masked) => {
+    let out = masked.replace(/\*\*((?:(?!\*\*)[\s\S])+?)\*\*/g, (m, inner: string) => {
+      const trimmed = inner.trim()
+      return trimmed ? `<b>${trimmed}</b>` : m
+    })
+    out = out.replace(/\/\/((?:(?!\/\/)[\s\S])+?)\/\//g, (m, inner: string) => {
+      const trimmed = inner.trim()
+      return trimmed ? `<i>${trimmed}</i>` : m
+    })
+    out = out.replace(/__((?:(?!__)[\s\S])+?)__/g, (m, inner: string) => {
+      const trimmed = inner.trim()
+      return trimmed ? `<u>${trimmed}</u>` : m
+    })
+    out = out.replace(/--((?:(?!--)[\s\S])+?)--/g, (m, inner: string) => {
+      const trimmed = inner.trim()
+      return trimmed ? `<s>${trimmed}</s>` : m
+    })
+    return out
+  })
 
   line = linkifyBareUrls(line)
   if (line.includes('\n')) {
@@ -779,7 +848,7 @@ export const renderWiki = (content: string, options: WikiRenderOptions): WikiRen
       if (line.startsWith('=') && state.mode === BlockMode.None) {
         const prefix = line.match(/^(=*)/)?.[1] ?? ''
         const level = Math.min(prefix.length, 4)
-        const text = line.replace(/^[=\s]*|[=\s]*$/g, '')
+        const text = trimHeadingText(line)
         output.push(`<h${level}>${escapeHtml(text)}</h${level}>`)
         continue
       }
