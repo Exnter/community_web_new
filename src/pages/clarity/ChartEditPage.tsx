@@ -103,8 +103,8 @@ export function ChartEditPage() {
       }),
     [isLoggedIn, sessionUid, groups, info, pageMeta],
   )
-  const { hasPubRole, canEditType, canEditHide, canEditCreator, metaLocked, canDelete, canMerge } = perms
-  const hasAnyEditableField = !metaLocked || canEditType || canEditCreator
+  const { canEdit, hasPubRole, canEditType, canEditHide, canEditCreator, metaLocked, canDelete, canMerge } = perms
+  const hasAnyEditableField = canEdit && (!metaLocked || canEditType || canEditCreator)
 
   useEffect(() => {
     setPageMeta(undefined)

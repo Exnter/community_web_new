@@ -1,6 +1,3 @@
-import { danSummary } from '../../components/danDisplay'
-import { DanModes } from '../../components/DanModes'
-import { useDanSets } from '../../components/useDanSets'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   fetchPlayerAchievements,
@@ -47,6 +44,10 @@ import ClarityDialog from '../../components/ClarityDialog'
 import ModeIcon from '../../components/ModeIcon'
 import BeatmapCardBg, { pickBeatmapBgUrl } from '../../components/BeatmapCardBg'
 import ExpandableRegion, { ExpandChevron } from '../../components/ExpandableRegion'
+import { DanModes } from '../../components/DanModes'
+import { danSummary } from '../../components/danDisplay'
+import { useDanSets } from '../../components/useDanSets'
+import { useFeatureFlag } from '../../config/features'
 import LoadMoreButton from '../../components/LoadMoreButton'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import { BeatmapSkeletonGrid } from '../../components/Skeletons'
@@ -172,12 +173,12 @@ const formatAge = (birth?: number | string): number | undefined => {
   const d = toDateValue(birth)
   if (!d) return undefined
   const now = new Date()
-  let age = now.getFullYear() - d.getFullYear()
-  const monthDiff = now.getMonth() - d.getMonth()
-  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < d.getDate())) {
+  let age = now.getUTCFullYear() - d.getUTCFullYear()
+  const monthDiff = now.getUTCMonth() - d.getUTCMonth()
+  if (monthDiff < 0 || (monthDiff === 0 && now.getUTCDate() < d.getUTCDate())) {
     age -= 1
   }
-  return age >= 0 ? age : undefined
+  return age >= 0 && age < 150 ? age : undefined
 }
 
 const TREND_COLS = 68
@@ -250,10 +251,23 @@ export function PlayerPage() {
   )
 
   const [info, setInfo] = useState<RespPlayerInfoData | undefined>()
-  const { sets: danSets, state: danState, retry, skipped, raw } = useDanSets(playerId && info?.uid === playerId &&
-    (info.showDanCertification === 1 || info.showDanCertification === null) ? playerId : undefined)
   const [infoLoading, setInfoLoading] = useState(false)
   const [infoError, setInfoError] = useState('')
+  const danFeatureEnabled = useFeatureFlag('danCertification')
+  const danRequestUid =
+    danFeatureEnabled &&
+    playerId &&
+    info?.uid === playerId &&
+    (info.showDanCertification === 1 || info.showDanCertification === null)
+      ? playerId
+      : undefined
+  const {
+    sets: danSets,
+    state: danState,
+    retry: retryDan,
+    skipped: danSkipped,
+    raw: danRaw,
+  } = useDanSets(danRequestUid)
   const [bannerBroken, setBannerBroken] = useState(false)
   const [bannerLightboxOpen, setBannerLightboxOpen] = useState(false)
 
@@ -1185,27 +1199,6 @@ export function PlayerPage() {
         )}
       </section>
 
-      {danState !== 'off' && danState !== 'ready' && (
-        <section role="status" className="surface-sheet dan-panel">
-          {t('dan.title')} · {t('dan.' + danState + '53')}
-          {danState === 'error' && <button onClick={retry}>{t('dan.retry53')}</button>}
-        </section>
-      )}
-      {skipped.length > 0 && <p role="status">{t('dan.partial53')} ({skipped.length})</p>}
-      {import.meta.env.DEV && !!raw && <details className="surface-sheet dan-panel dan-debug">
-        <summary>V60 · API /player/dan · {danSets.length} sets · skipped CID: {skipped.join(', ') || '—'}</summary>
-        <pre>{JSON.stringify(danSummary(danSets),null,2)}</pre>
-        <a download="dan-summary.json" href={'data:application/json;charset=utf-8,' +
-          encodeURIComponent(JSON.stringify(danSummary(danSets),null,2))}>↓ dan-summary.json</a>
-        <details><summary>Raw JSON · /player/dan</summary><pre>{JSON.stringify(raw,null,2)}</pre></details>
-      </details>}
-      {danSets.length > 0 && (
-        <section className="section-block">
-          <DanModes key={playerId} sets={danSets} mode={activeRank?.mode ?? selectedMode ?? danSets[0].mode}
-            rating={info?.showDanRating === 1 || info?.showDanRating === null} />
-        </section>
-      )}
-
       {/* ===================================================================
           3. FULL-WIDTH PERSONAL BIO / WIKI (TOP OF DETAIL AREA)
          =================================================================== */}
@@ -1241,10 +1234,88 @@ export function PlayerPage() {
 
       {/* ===================================================================
           4. SINGLE-COLUMN CLARITY EDITORIAL STREAM
-             Recent Scores -> Compact Recent Activity -> Badges -> Achievements -> Charts
+             Dan Certification -> Recent Scores -> Compact Recent Activity -> Badges -> Achievements -> Charts
          =================================================================== */}
       {!infoError && (
         <div className="player-detail-stream">
+            {/* 0. Dan Certification (4K v3 / 6K / 4K v4 / Catch / Ring) */}
+            {danFeatureEnabled && danState === 'loading' && (
+              <section className="section-block dan-section" aria-busy="true">
+                <div className="section-bar">
+                  <h2>{t('dan.title')}</h2>
+                </div>
+                <div className="surface-sheet dan-sheet">
+                  <div className="dan-skeleton-head">
+                    <div className="dan-skeleton-lead">
+                      <div className="skel-block" style={{ inlineSize: 148, blockSize: 64, borderRadius: 10 }} />
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div className="skel-block" style={{ inlineSize: 108, blockSize: 24, borderRadius: 6 }} />
+                        <div className="skel-block" style={{ inlineSize: 196, blockSize: 13, borderRadius: 5 }} />
+                      </div>
+                    </div>
+                    <div className="skel-block" style={{ inlineSize: 164, blockSize: 14, borderRadius: 6 }} />
+                  </div>
+                  <div className="dan-skeleton-rows">
+                    <div className="skel-block" style={{ inlineSize: '100%', blockSize: 38, borderRadius: 10 }} />
+                    <div className="skel-block" style={{ inlineSize: '100%', blockSize: 38, borderRadius: 10 }} />
+                  </div>
+                </div>
+              </section>
+            )}
+            {danFeatureEnabled && danState === 'error' && (
+              <section className="section-block dan-section">
+                <div className="section-bar">
+                  <h2>{t('dan.title')}</h2>
+                </div>
+                <div className="surface-sheet dan-sheet" role="status">
+                  <div className="dan-empty-state">
+                    <p className="dan-empty-copy">{t('dan.error53')}</p>
+                    <button type="button" className="btn-white btn-sm" onClick={retryDan}>
+                      {t('dan.retry53')}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+            {danFeatureEnabled && danSets.length > 0 && (
+              <DanModes
+                key={playerId}
+                sets={danSets}
+                mode={activeRank?.mode ?? selectedMode ?? danSets[0].mode}
+                rating={
+                  info?.showDanRating !== 0 &&
+                  (info?.showDanRating === 1 || info?.showDanRating === null)
+                }
+              />
+            )}
+            {danFeatureEnabled && danSkipped.length > 0 && (
+              <p className="dan-skipped-note num" role="status">
+                {t('dan.partial53')} ({danSkipped.length})
+              </p>
+            )}
+            {danFeatureEnabled && import.meta.env.DEV && Boolean(danRaw) && (
+              <details className="dan-debug-box">
+                <summary>
+                  API /player/dan · {danSets.length} sets · skipped CID:{' '}
+                  {danSkipped.join(', ') || '—'}
+                </summary>
+                <pre>{JSON.stringify(danSummary(danSets), null, 2)}</pre>
+                <a
+                  className="dan-debug-download"
+                  download="dan-summary.json"
+                  href={`data:application/json;charset=utf-8,${encodeURIComponent(
+                    JSON.stringify(danSummary(danSets), null, 2),
+                  )}`}
+                >
+                  ↓ dan-summary.json
+                </a>
+                <details className="dan-debug-nested">
+                  <summary>Raw JSON · /player/dan</summary>
+                  <pre>{JSON.stringify(danRaw, null, 2)}</pre>
+                </details>
+              </details>
+            )}
+
             {/* A. Recent High Scores (Single Hairline-Divided Surface) */}
             <section className="section-block">
               <div className="section-bar">

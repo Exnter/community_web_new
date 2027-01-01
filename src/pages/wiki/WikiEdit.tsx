@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PageShell } from '../../components/PageShell'
 import { Link, useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
@@ -8,7 +9,7 @@ import { useI18n } from '../../i18n'
 import { useLoad } from '../../lib/useLoad'
 import { fetchWiki, saveWiki, getSession } from '../../network/api'
 import { wikiToHtml } from '../../utils/wikiRender'
-import { sanitizeHtml } from '../../utils/security'
+import { sanitizeHref, sanitizeHtml } from '../../utils/security'
 import {
   classifyWikiSaveError,
   wikiContentKey,
@@ -16,8 +17,6 @@ import {
   type WikiSaveFailureReason,
 } from '../../utils/wiki'
 import { vt } from '../../utils/v3Text'
-
-const query = (k: string): string => new URLSearchParams(window.location.search).get(k) ?? ''
 
 type WikiTarget = { pid?: number; sid?: number; cid?: number; touid?: number; prefix?: string }
 
@@ -45,14 +44,9 @@ const SAVE_ERROR_KEYS: Record<WikiSaveFailureReason, string> = {
   'unknown': 'Failed to save, please try again later.',
 }
 
-const isSafeInternalPath = (raw: string): boolean => {
-  if (!raw || !raw.startsWith('/')) return false
-  if (raw.startsWith('//') || raw.startsWith('/\\')) return false
-  return !/[\u0000-\u001f\u007f]/.test(raw)
-}
-
 const backUrl = (raw: string, from: string): string => {
-  if (isSafeInternalPath(from)) return from
+  const safeFrom = sanitizeHref(from, { allowExternal: false, allowHash: false })?.href
+  if (safeFrom) return safeFrom
   const m = raw.match(/^(wiki|song|chart|skin|user)_(\d+)$/)
   if (!m) return '/wiki/2147'
   const n = m[2]
@@ -83,10 +77,11 @@ export default function WikiEdit() {
   const { isLoggedIn } = useAuth()
   const { navigate } = useRouter()
   const { toast } = useToast()
+  const [searchParams] = useSearchParams()
 
-  const key = query('key')
-  const from = query('from')
-  const langCode = wikiLangFromLocale(query('lang')) ?? 'en'
+  const key = searchParams.get('key') ?? ''
+  const from = searchParams.get('from') ?? ''
+  const langCode = wikiLangFromLocale(searchParams.get('lang') ?? '') ?? 'en'
   const langKey = wikiContentKey(key, langCode)
   const target: WikiTarget = langKey ? { prefix: langKey } : parseWikiKey(key)
 

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PageShell } from '../../components/PageShell'
 import { useRouter } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
@@ -23,7 +24,6 @@ import {
   promotePrecheckKey,
 } from './promoteMessages'
 
-const query = (k: string): string => new URLSearchParams(window.location.search).get(k) ?? ''
 const isTrue = (v: unknown): boolean =>
   v === true || v === 1 || String(v).toLowerCase() === 'true'
 
@@ -53,8 +53,9 @@ export default function WikiMeta() {
   const { navigate } = useRouter()
   const { confirm } = useDialog()
   const { toast } = useToast()
+  const [searchParams] = useSearchParams()
 
-  const key = query('key')
+  const key = searchParams.get('key') ?? ''
   const metaType = key.startsWith('chart') ? 'chart' : 'song'
   const idMatch = key.match(/^([a-z]+)_(\d+)$/i) ?? key.match(/^(\d+)$/)
   const id = idMatch ? Number(idMatch[idMatch.length - 1]) : 0

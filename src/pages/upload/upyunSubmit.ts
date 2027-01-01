@@ -80,6 +80,8 @@ const uploadToOSS = async (
   if (finish.code !== 0) throw new Error('upload finish failed')
 }
 
+const activeUploadForms = new WeakSet<HTMLFormElement>()
+
 export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void> => {
   const { form, file, signParams, defaultHost, onProgress, successUrl } = options
   if (!file) {
@@ -87,6 +89,7 @@ export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void
     return
   }
   if (!form) return
+  if (activeUploadForms.has(form)) return
   if (signParams.type === 0 || signParams.type === 1 || signParams.type === 2) {
     const maxBytes = signParams.type === 1 ? MAX_BANNER_BYTES : MAX_AVATAR_COVER_BYTES
     const check = validateUploadImage(file, maxBytes)
@@ -100,6 +103,8 @@ export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void
       return
     }
   }
+  activeUploadForms.add(form)
+  onProgress?.(0)
   try {
     const data = payloadOf((await fetchUploadSign(signParams)) as Rec)
     const key = String(data.key ?? data?.meta?.key ?? '')
@@ -128,6 +133,7 @@ export const submitUpyunForm = async (options: UpyunSubmitOptions): Promise<void
   } catch {
     showNotify(vt(getCurrentLocale(), 'common.uploadFailed'), 'err')
   } finally {
+    activeUploadForms.delete(form)
     onProgress?.(null)
   }
 }

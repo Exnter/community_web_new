@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import {
+  BizError,
   grantPlayerLabels,
   grantPlayerRings,
   revokePlayerLabels,
@@ -105,7 +106,15 @@ export function EmiriaPage() {
       toast(msg, 'success')
     } catch (err) {
       console.error(err)
-      if (err instanceof Error && err.message.includes('404')) {
+      if (err instanceof BizError) {
+        if (err.code === -404) {
+          setServerDenied(true)
+        } else if (err.code === -2) {
+          setError(ct(lang, 'emiria.errUid'))
+        } else {
+          setError(ct(lang, 'emiria.errParam'))
+        }
+      } else if (err instanceof Error && err.message.includes('404')) {
         setServerDenied(true)
       } else {
         setError(ct(lang, 'emiria.errNetwork'))

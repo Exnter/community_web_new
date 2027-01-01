@@ -12,6 +12,13 @@ const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+const readViewportScrollY = () =>
+  Math.max(
+    window.scrollY || 0,
+    document.documentElement?.scrollTop || 0,
+    document.body?.scrollTop || 0,
+  )
+
 /**
  * Floating back-to-top button placed in the outer bottom-right gutter beside
  * infinite-scroll list pages (ChartListPage, PlayerRankPage, SkinListPage).
@@ -27,7 +34,7 @@ export function BackToTopButton({ showAfter = 420 }: BackToTopButtonProps) {
     const hideBefore = Math.max(0, showAfter - 60)
 
     const sync = () => {
-      const y = window.scrollY
+      const y = readViewportScrollY()
       const next = visibleRef.current ? y >= hideBefore : y >= showAfter
       if (next !== visibleRef.current) {
         if (!next && document.activeElement === btnRef.current) {
@@ -39,13 +46,43 @@ export function BackToTopButton({ showAfter = 420 }: BackToTopButtonProps) {
     }
 
     sync()
+    const rafId = window.requestAnimationFrame(sync)
     window.addEventListener('scroll', sync, { passive: true })
     window.addEventListener('scrollend', sync, { passive: true })
+    window.addEventListener('resize', sync, { passive: true })
+    window.addEventListener('orientationchange', sync, { passive: true })
+    window.addEventListener('pageshow', sync, { passive: true })
+    document.addEventListener('scroll', sync, { passive: true })
     return () => {
+      window.cancelAnimationFrame(rafId)
       window.removeEventListener('scroll', sync)
       window.removeEventListener('scrollend', sync)
+      window.removeEventListener('resize', sync)
+      window.removeEventListener('orientationchange', sync)
+      window.removeEventListener('pageshow', sync)
+      document.removeEventListener('scroll', sync)
     }
   }, [showAfter])
+
+  // Mirror visibility onto `:root[data-btt-visible]` so sibling floating controls
+  // (e.g. FeedbackFab) always yield vertical space even on browsers with buggy
+  // or unsupported `:root:has(.descendant.is-visible)` invalidation (WebKit/Safari, older engines).
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.documentElement?.dataset) return
+    if (visible) {
+      document.documentElement.dataset.bttVisible = '1'
+    } else {
+      delete document.documentElement.dataset.bttVisible
+    }
+  }, [visible])
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined' && document.documentElement?.dataset) {
+        delete document.documentElement.dataset.bttVisible
+      }
+    }
+  }, [])
 
   const label = ct(lang, 'common.backToTop')
 
@@ -62,7 +99,7 @@ export function BackToTopButton({ showAfter = 420 }: BackToTopButtonProps) {
     <button
       ref={btnRef}
       type="button"
-      className={`back-to-top-btn${visible ? ' is-visible' : ''}`}
+      className={`clarity-list-top${visible ? ' is-visible' : ''}`}
       aria-label={label}
       title={label}
       aria-hidden={!visible || undefined}

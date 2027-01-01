@@ -18,9 +18,11 @@ export const fetchEventRank = (eventId: number | string, page = 1) =>
 
 export const fetchMyItems = () => get<WebResp>('/store/items')
 
-export const useStoreItem = (id: number | string) => post<WebResp>('/store/use', { id })
+export const useStoreItem = (id: number | string) =>
+  postForm<WebResp>('/store/use', { body: { id }, allowBizError: true })
 
-export const buyStoreItem = (id: number | string) => post<WebResp>('/store/buy', { id })
+export const buyStoreItem = (id: number | string) =>
+  postForm<WebResp>('/store/buy', { body: { id }, allowBizError: true })
 
 export const submitSkin = (payload: Params) => post<WebResp>('/store/skin/submit', payload)
 

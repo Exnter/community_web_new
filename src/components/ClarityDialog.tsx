@@ -28,6 +28,13 @@ let openDialogCount = 0
 const dialogCountListeners = new Set<(count: number) => void>()
 
 const notifyOpenDialogCount = () => {
+  if (typeof document !== 'undefined' && document.documentElement?.dataset) {
+    if (openDialogCount > 0) {
+      document.documentElement.dataset.dialogOpen = '1'
+    } else {
+      delete document.documentElement.dataset.dialogOpen
+    }
+  }
   dialogCountListeners.forEach((fn) => fn(openDialogCount))
 }
 

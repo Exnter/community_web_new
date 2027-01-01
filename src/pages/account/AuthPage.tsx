@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { PageShell } from '../../components/PageShell'
 import { Link } from '../../context/RouterContext'
 import BackLink from '../../components/BackLink'
-import { useSession } from '../../components/SessionProvider'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useI18n } from '../../i18n'
 import { URLS } from '../../lib/urls'
@@ -13,50 +13,143 @@ import {
   requestPasswordReset,
   resetPassword,
 } from '../../network/pageAccount'
+import { ct } from '../../utils/clarityText'
 import { md5 } from '../../utils/md5'
-import { sanitizeHref } from '../../utils/security'
+import {
+  AUTH_EMAIL_RE,
+  isExpiredOrInvalidResetResponse,
+  parsePasswordResetParams,
+  type ParsedPasswordResetParams,
+} from '../../utils/passwordReset'
+import { normalizeDecodedPathname, resolveSafeAuthNext } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
 
 type Mode = 'login' | 'reg' | 'forget' | 'reset_psw' | 'change_email'
 type Rec = Record<string, string>
+type FieldKey = 'name' | 'email' | 'psw' | 'repsw'
 
 const NAME_RE = /^[a-zA-Z0-9[\]()\-_@]{3,30}$/
-const EMAIL_RE = /^[a-z0-9-_.]+@[a-z0-9-_]+(\.[a-z]{1,3}){1,3}$/i
 
-const failed = (res: Record<string, unknown> | null | undefined): boolean =>
-  res?.code !== undefined && Number(res.code) !== 0
+const resolveSafeNext = (rawNext: string | null): string =>
+  resolveSafeAuthNext(rawNext, URLS.index)
+
+const isSuccessResponse = (res: unknown): res is Record<string, unknown> =>
+  typeof res === 'object' &&
+  res !== null &&
+  'code' in res &&
+  Number((res as Record<string, unknown>).code) === 0
+
+function EyeIcon({ visible }: { visible: boolean }) {
+  return visible ? (
+    <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M3.2 3.2l13.6 13.6M8.5 8.5a2.4 2.4 0 0 0 3 3M6.1 6.3C4.4 7.3 3.1 8.8 2.4 10c1.4 2.6 4.2 4.8 7.6 4.8 1.4 0 2.7-.4 3.8-1M9.2 5.2c.3 0 .5-.1.8-.1 3.4 0 6.2 2.2 7.6 4.9-.5 1-1.3 2-2.3 2.8"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ) : (
+    <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M2.4 10C3.8 7.3 6.6 5.1 10 5.1s6.2 2.2 7.6 4.9c-1.4 2.7-4.2 4.9-7.6 4.9S3.8 12.7 2.4 10Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="10" cy="10" r="2.4" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  )
+}
 
 export default function AuthPage() {
   const { lang, t } = useI18n()
   const { toast } = useToast()
   const loc = useLocation()
   const navigate = useNavigate()
-  const { signIn } = useSession()
+  const { isLoggedIn, applySession, clearSessionSilent, openAuth } = useAuth()
   const { pathname, search } = loc
 
+  const normPath = normalizeDecodedPathname(pathname)
   let mode: Mode = 'login'
-  if (pathname.startsWith('/accounts/register')) mode = 'reg'
-  else if (pathname.startsWith('/accounts/forget')) mode = 'forget'
-  else if (pathname.startsWith('/accounts/password_reset')) mode = 'reset_psw'
-  else if (pathname.startsWith('/accounts/change_email')) mode = 'change_email'
+  if (normPath.startsWith('/accounts/register')) mode = 'reg'
+  else if (normPath.startsWith('/accounts/forget')) mode = 'forget'
+  else if (normPath.startsWith('/accounts/password_reset')) mode = 'reset_psw'
+  else if (normPath.startsWith('/accounts/change_email')) mode = 'change_email'
 
-  const resetMatch = pathname.match(/\/accounts\/password_reset\/([^/]+)/)
-  const resetRaw = resetMatch ? resetMatch[1] : ''
-  const dash = resetRaw.indexOf('-')
-  const resetUid = dash >= 0 ? resetRaw.slice(0, dash) : resetRaw
-  const resetToken = dash >= 0 ? resetRaw.slice(dash + 1) : ''
+  // Capture reset credentials before scrubbing secret token from the browser URL bar
+  const [capturedReset, setCapturedReset] = useState<ParsedPasswordResetParams>(() =>
+    parsePasswordResetParams(pathname, search),
+  )
 
   const [form, setForm] = useState<Rec>({})
   const [errorMsg, setErrorMsg] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const [invalidField, setInvalidField] = useState<FieldKey | null>(null)
+  const [resetExpired, setResetExpired] = useState(false)
+  const [resetDone, setResetDone] = useState(false)
+  const [showPsw, setShowPsw] = useState(false)
+  const [showRepsw, setShowRepsw] = useState(false)
   const [busy, setBusy] = useState(false)
+
   const redirectTimer = useRef<number | undefined>(undefined)
+  const reqSeqRef = useRef(0)
+  const mountedRef = useRef(true)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const pswRef = useRef<HTMLInputElement>(null)
+  const repswRef = useRef<HTMLInputElement>(null)
+
+  const clearRedirect = () => {
+    if (redirectTimer.current !== undefined) {
+      window.clearTimeout(redirectTimer.current)
+      redirectTimer.current = undefined
+    }
+  }
 
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      reqSeqRef.current += 1
+      clearRedirect()
+    }
+  }, [])
+
+  // Parse and scrub secret password-reset token from URL bar / browser history
+  useEffect(() => {
+    if (mode !== 'reset_psw') {
+      setCapturedReset({ uid: '', token: '', valid: false })
+      return
+    }
+    const parsed = parsePasswordResetParams(pathname, search)
+    if (parsed.valid) {
+      setCapturedReset(parsed)
+      if (pathname !== '/accounts/password_reset' || search) {
+        navigate('/accounts/password_reset', { replace: true })
+      }
+    } else if (pathname !== '/accounts/password_reset' || search) {
+      setCapturedReset(parsed)
+      navigate('/accounts/password_reset', { replace: true })
+    } else if (!capturedReset.valid) {
+      setCapturedReset(parsed)
+    }
+  }, [mode, pathname, search, navigate]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    reqSeqRef.current += 1
+    clearRedirect()
+    setBusy(false)
     setErrorMsg('')
     setSuccessMsg('')
+    setInvalidField(null)
+    setResetExpired(false)
+    setResetDone(false)
+    setShowPsw(false)
+    setShowRepsw(false)
     setForm({})
-  }, [mode])
+  }, [mode, capturedReset.uid, capturedReset.token])
 
   useEffect(() => {
     const titleKey =
@@ -72,16 +165,19 @@ export default function AuthPage() {
     document.title = `${vt(lang, titleKey)} · Malody V`
   }, [lang, mode])
 
-  useEffect(() => {
-    return () => {
-      if (redirectTimer.current !== undefined) window.clearTimeout(redirectTimer.current)
-    }
-  }, [])
+  const focusField = (field: FieldKey) => {
+    if (field === 'name') nameRef.current?.focus()
+    else if (field === 'email') emailRef.current?.focus()
+    else if (field === 'psw') pswRef.current?.focus()
+    else repswRef.current?.focus()
+  }
 
   const onField = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target
     setForm((prev) => ({ ...prev, [name]: value }))
     if (errorMsg) setErrorMsg('')
+    if (resetExpired) setResetExpired(false)
+    if (invalidField === name) setInvalidField(null)
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -89,81 +185,125 @@ export default function AuthPage() {
     if (busy) return
     setErrorMsg('')
     setSuccessMsg('')
+    setInvalidField(null)
+    setResetExpired(false)
 
     const name = (form.name ?? '').trim()
     const email = (form.email ?? '').trim()
-    const psw = (form.psw ?? '').trim()
-    const repsw = (form.repsw ?? '').trim()
+    const psw = form.psw ?? ''
+    const repsw = form.repsw ?? ''
+
+    if (mode === 'change_email' && !isLoggedIn) {
+      openAuth('signin')
+      return
+    }
 
     if (mode === 'login') {
-      if (!EMAIL_RE.test(email) || psw.length < 8) {
+      if (!email) {
         setErrorMsg(t('Invalid Email or Password'))
+        setInvalidField('email')
+        focusField('email')
+        return
+      }
+      if (psw.length === 0) {
+        setErrorMsg(t('Invalid Email or Password'))
+        setInvalidField('psw')
+        focusField('psw')
         return
       }
     } else if (mode === 'reg') {
       if (!NAME_RE.test(name)) {
         setErrorMsg(t('reg_1'))
+        setInvalidField('name')
+        focusField('name')
         return
       }
-      if (!EMAIL_RE.test(email)) {
+      if (!AUTH_EMAIL_RE.test(email)) {
         setErrorMsg(t('Invalid email'))
+        setInvalidField('email')
+        focusField('email')
         return
       }
       if (psw.length < 8) {
         setErrorMsg(t('reg_3'))
+        setInvalidField('psw')
+        focusField('psw')
         return
       }
       if (repsw !== psw) {
         setErrorMsg(t('Password missmatching'))
+        setInvalidField('repsw')
+        focusField('repsw')
         return
       }
     } else if (mode === 'forget' || mode === 'change_email') {
-      if (!EMAIL_RE.test(email)) {
+      if (!AUTH_EMAIL_RE.test(email)) {
         setErrorMsg(t('Invalid email'))
+        setInvalidField('email')
+        focusField('email')
         return
       }
     } else if (mode === 'reset_psw') {
+      if (!capturedReset.valid) {
+        setErrorMsg(vt(lang, 'auth.page.resetInvalidDesc'))
+        setResetExpired(true)
+        return
+      }
       if (psw.length < 8) {
         setErrorMsg(t('reg_3'))
+        setInvalidField('psw')
+        focusField('psw')
         return
       }
       if (repsw !== psw) {
         setErrorMsg(t('Password missmatching'))
+        setInvalidField('repsw')
+        focusField('repsw')
         return
       }
     }
 
+    const seq = ++reqSeqRef.current
+    const submitMode = mode
     setBusy(true)
     try {
-      let res: Record<string, unknown>
-      if (mode === 'login') {
-        res = (await login({ name: email, psw: md5(psw) })) as unknown as Record<string, unknown>
-      } else if (mode === 'reg') {
-        res = (await register({
+      let res: unknown
+      if (submitMode === 'login') {
+        res = await login({ name: email, psw: md5(psw) })
+      } else if (submitMode === 'reg') {
+        res = await register({
           name,
           email,
           psw: md5(psw),
-        })) as unknown as Record<string, unknown>
-      } else if (mode === 'forget') {
-        res = (await requestPasswordReset(email)) as unknown as Record<string, unknown>
-      } else if (mode === 'change_email') {
-        res = (await requestEmailChange(email)) as unknown as Record<string, unknown>
+        })
+      } else if (submitMode === 'forget') {
+        res = await requestPasswordReset(email)
+      } else if (submitMode === 'change_email') {
+        res = await requestEmailChange(email)
       } else {
-        res = (await resetPassword({
-          uid: resetUid,
-          token: resetToken,
+        res = await resetPassword({
+          uid: capturedReset.uid,
+          token: capturedReset.token,
           psw: md5(psw),
-        })) as unknown as Record<string, unknown>
+        })
       }
 
-      const code = Number(res?.code)
-      const tokenVal = String(res?.token ?? res?.key ?? '')
-      if (failed(res) || (mode === 'login' && !tokenVal)) {
-        let msg = String(res?.message ?? '')
-        if (!msg) {
-          if (mode === 'login') msg = t('Invalid Email or Password')
-          else if (mode === 'forget' && code === -1) msg = t('Email address does not exist!')
-          else if (mode === 'reg') {
+      if (!mountedRef.current || seq !== reqSeqRef.current) return
+
+      const rec = typeof res === 'object' && res !== null ? (res as Record<string, unknown>) : null
+      const code = rec && rec.code !== undefined ? Number(rec.code) : -999
+      const tokenVal = rec ? String(rec.token ?? rec.key ?? '') : ''
+      if (!isSuccessResponse(res) || (submitMode === 'login' && !tokenVal)) {
+        const rawMsg = rec ? String(rec.message ?? '').trim() : ''
+        let msg = rawMsg
+        if (submitMode === 'reset_psw' && isExpiredOrInvalidResetResponse(code, rawMsg)) {
+          msg = vt(lang, 'auth.page.resetExpired')
+          setResetExpired(true)
+        } else if (submitMode === 'forget' && code === -1) {
+          msg = t('Email address does not exist!')
+        } else if (!msg) {
+          if (submitMode === 'login') msg = t('Invalid Email or Password')
+          else if (submitMode === 'reg') {
             const regMap: Record<number, string> = {
               [-1]: t('reg_1'),
               [-2]: t('reg_5'),
@@ -182,8 +322,7 @@ export default function AuthPage() {
       }
 
       const q = new URLSearchParams(search)
-      const nextTarget =
-        sanitizeHref(q.get('next'), { allowExternal: false, allowHash: false })?.href ?? URLS.index
+      const nextTarget = resolveSafeNext(q.get('next'))
       const resolvedUid = Number(res.uid ?? 0)
       const resolvedGroups = Array.isArray(res.group)
         ? (res.group as unknown[]).map(Number).filter((g) => Number.isSafeInteger(g) && g > 0)
@@ -191,27 +330,29 @@ export default function AuthPage() {
           ? [Number(res.group)]
           : []
 
-      if (mode === 'login') {
+      if (submitMode === 'login') {
         if (!Number.isSafeInteger(resolvedUid) || resolvedUid <= 1) {
           const msg = t('Invalid Email or Password')
           setErrorMsg(msg)
           toast(msg, 'error')
           return
         }
-        signIn({
+        const resolvedName = String(res.username ?? email)
+        applySession({
           uid: resolvedUid,
           key: tokenVal,
           storeKey: (res.tokenStore ?? res.storeKey) as string | undefined,
-          username: String(res.username ?? email),
+          username: resolvedName,
           groups: resolvedGroups,
         })
+        toast(`${t('auth.tab.signIn')} · ${resolvedName}`, 'success')
         navigate(nextTarget)
         return
       }
 
-      if (mode === 'reg') {
+      if (submitMode === 'reg') {
         if (tokenVal && Number.isSafeInteger(resolvedUid) && resolvedUid > 1) {
-          signIn({
+          applySession({
             uid: resolvedUid,
             key: tokenVal,
             storeKey: (res.tokenStore ?? res.storeKey) as string | undefined,
@@ -226,30 +367,40 @@ export default function AuthPage() {
         return
       }
 
-      if (mode === 'forget') {
+      if (submitMode === 'forget') {
         const okMsg = t('Please check your email to continue')
         setSuccessMsg(okMsg)
         toast(okMsg, 'success')
         return
       }
 
-      if (mode === 'change_email') {
+      if (submitMode === 'change_email') {
         const okMsg = t('Please check your new email for activation information')
         setSuccessMsg(okMsg)
         toast(okMsg, 'success')
         return
       }
 
+      // submitMode === 'reset_psw': clear any stale session and replace history entry
+      clearSessionSilent()
+      setForm({})
+      setResetDone(true)
       const okMsg = t('Please login with your new password')
       setSuccessMsg(okMsg)
       toast(okMsg, 'success')
-      redirectTimer.current = window.setTimeout(() => navigate(URLS.login), 2200)
+      redirectTimer.current = window.setTimeout(
+        () => navigate(URLS.login, { replace: true }),
+        2600,
+      )
     } catch {
-      const msg = mode === 'login' ? t('Invalid Email or Password') : t('Operation failed')
+      if (!mountedRef.current || seq !== reqSeqRef.current) return
+      const msg = submitMode === 'login' ? t('Invalid Email or Password') : t('Operation failed')
       setErrorMsg(msg)
       toast(msg, 'error')
     } finally {
-      setBusy(false)
+      if (mountedRef.current && seq === reqSeqRef.current) {
+        setBusy(false)
+      }
     }
   }
 
@@ -282,6 +433,8 @@ export default function AuthPage() {
   }
 
   const copy = headMap[mode]
+  const invalidResetLink = mode === 'reset_psw' && !capturedReset.valid
+  const changeEmailNeedsLogin = mode === 'change_email' && !isLoggedIn
 
   return (
     <PageShell>
@@ -292,112 +445,246 @@ export default function AuthPage() {
             <p>{copy.sub}</p>
           </div>
 
-          {errorMsg && <div className="clarity-notice is-error">{errorMsg}</div>}
-          {successMsg && <div className="clarity-notice is-success">{successMsg}</div>}
-
-          <form className="v3-auth-form" onSubmit={handleSubmit}>
-            {mode === 'reg' && (
-              <div className="v3-field">
-                <label htmlFor="auth-name">{vt(lang, 'auth.page.nickname')}</label>
-                <input
-                  id="auth-name"
-                  className="v3-input"
-                  type="text"
-                  name="name"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  value={form.name ?? ''}
-                  onChange={onField}
-                />
+          {changeEmailNeedsLogin ? (
+            <div className="v3-auth-state-actions">
+              <div className="clarity-notice is-error" role="alert">
+                {ct(lang, 'accountSettings.login')}
               </div>
-            )}
-
-            {(mode === 'login' || mode === 'reg' || mode === 'forget' || mode === 'change_email') && (
-              <div className="v3-field">
-                <label htmlFor="auth-email">
-                  {mode === 'change_email' ? vt(lang, 'auth.page.newEmail') : vt(lang, 'auth.page.email')}
-                </label>
-                <input
-                  id="auth-email"
-                  className="v3-input"
-                  type="email"
-                  inputMode="email"
-                  name="email"
-                  autoComplete="email"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  value={form.email ?? ''}
-                  onChange={onField}
-                />
+              <button
+                type="button"
+                className="btn-ink"
+                style={{ inlineSize: '100%' }}
+                onClick={() => openAuth('signin')}
+              >
+                {t('topbar.signIn')}
+              </button>
+            </div>
+          ) : invalidResetLink ? (
+            <div className="v3-auth-state-actions">
+              <div className="clarity-notice is-error v3-auth-notice-stack" role="alert">
+                <strong className="v3-auth-notice-title">
+                  {vt(lang, 'auth.page.resetInvalidTitle')}
+                </strong>
+                <span>{vt(lang, 'auth.page.resetInvalidDesc')}</span>
               </div>
-            )}
-
-            {(mode === 'login' || mode === 'reg' || mode === 'reset_psw') && (
-              <div className="v3-field">
-                <label htmlFor="auth-psw">{vt(lang, 'auth.page.password')}</label>
-                <input
-                  id="auth-psw"
-                  className="v3-input"
-                  type="password"
-                  name="psw"
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  value={form.psw ?? ''}
-                  onChange={onField}
-                />
+              <Link
+                href="/accounts/forget"
+                className="btn-ink"
+                style={{ inlineSize: '100%', justifyContent: 'center' }}
+              >
+                {vt(lang, 'auth.page.resendReset')}
+              </Link>
+            </div>
+          ) : resetDone ? (
+            <div className="v3-auth-state-actions">
+              <div className="clarity-notice is-success" role="status">
+                {successMsg}
               </div>
-            )}
+              <button
+                type="button"
+                className="btn-ink"
+                style={{ inlineSize: '100%' }}
+                onClick={() => {
+                  clearRedirect()
+                  navigate(URLS.login, { replace: true })
+                }}
+              >
+                {vt(lang, 'auth.page.goLoginNow')}
+              </button>
+            </div>
+          ) : (
+            <>
+              {errorMsg && (
+                <div
+                  id="auth-page-error"
+                  className="clarity-notice is-error v3-auth-notice-stack"
+                  role="alert"
+                >
+                  <span>{errorMsg}</span>
+                  {resetExpired && (
+                    <Link href="/accounts/forget" className="v3-auth-notice-link">
+                      {vt(lang, 'auth.page.resendReset')} →
+                    </Link>
+                  )}
+                </div>
+              )}
+              {successMsg && (
+                <div className="clarity-notice is-success" role="status">
+                  {successMsg}
+                </div>
+              )}
 
-            {(mode === 'reg' || mode === 'reset_psw') && (
-              <div className="v3-field">
-                <label htmlFor="auth-repsw">{vt(lang, 'auth.page.confirmPassword')}</label>
-                <input
-                  id="auth-repsw"
-                  className="v3-input"
-                  type="password"
-                  name="repsw"
-                  autoComplete="new-password"
-                  value={form.repsw ?? ''}
-                  onChange={onField}
-                />
-              </div>
-            )}
+              <form className="v3-auth-form" noValidate onSubmit={handleSubmit}>
+                {mode === 'reg' && (
+                  <div className="v3-field">
+                    <label htmlFor="auth-name">{vt(lang, 'auth.page.nickname')}</label>
+                    <input
+                      ref={nameRef}
+                      id="auth-name"
+                      className="v3-input"
+                      type="text"
+                      name="name"
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      required
+                      aria-invalid={invalidField === 'name' ? 'true' : 'false'}
+                      aria-describedby={invalidField === 'name' && errorMsg ? 'auth-page-error' : undefined}
+                      value={form.name ?? ''}
+                      onChange={onField}
+                    />
+                  </div>
+                )}
 
-            {mode === 'reg' && (
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-500)', lineHeight: 1.55 }}>
-                {vt(lang, 'auth.page.regHint')}
-              </p>
-            )}
+                {(mode === 'login' || mode === 'reg' || mode === 'forget' || mode === 'change_email') && (
+                  <div className="v3-field">
+                    <label htmlFor="auth-email">
+                      {mode === 'login'
+                        ? vt(lang, 'auth.page.loginAccount')
+                        : mode === 'change_email'
+                          ? vt(lang, 'auth.page.newEmail')
+                          : vt(lang, 'auth.page.email')}
+                    </label>
+                    <input
+                      ref={emailRef}
+                      id="auth-email"
+                      className="v3-input"
+                      type={mode === 'login' ? 'text' : 'email'}
+                      inputMode={mode === 'login' ? 'text' : 'email'}
+                      name="email"
+                      autoComplete={mode === 'login' ? 'username' : 'email'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      enterKeyHint={mode === 'forget' || mode === 'change_email' ? 'done' : 'next'}
+                      required
+                      aria-invalid={invalidField === 'email' ? 'true' : 'false'}
+                      aria-describedby={invalidField === 'email' && errorMsg ? 'auth-page-error' : undefined}
+                      value={form.email ?? ''}
+                      onChange={onField}
+                    />
+                  </div>
+                )}
 
-            <button
-              type="submit"
-              className="btn-ink"
-              style={{ inlineSize: '100%', marginBlockStart: 4 }}
-              disabled={busy}
-            >
-              {busy ? vt(lang, 'auth.page.submitting') : copy.btn}
-            </button>
-          </form>
+                {(mode === 'login' || mode === 'reg' || mode === 'reset_psw') && (
+                  <div className="v3-field">
+                    <div className="auth-label-row">
+                      <label htmlFor="auth-psw">
+                        {mode === 'reset_psw'
+                          ? vt(lang, 'auth.page.newPassword')
+                          : vt(lang, 'auth.page.password')}
+                      </label>
+                      {mode === 'login' && (
+                        <Link href="/accounts/forget" className="auth-forgot-link">
+                          {vt(lang, 'auth.page.forgotLink')}
+                        </Link>
+                      )}
+                    </div>
+                    <div className="auth-psw-wrap">
+                      <input
+                        ref={pswRef}
+                        id="auth-psw"
+                        className="v3-input"
+                        type={showPsw ? 'text' : 'password'}
+                        name="psw"
+                        autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                        minLength={mode === 'login' ? undefined : 8}
+                        enterKeyHint={mode === 'login' ? 'done' : 'next'}
+                        required
+                        aria-invalid={invalidField === 'psw' ? 'true' : 'false'}
+                        aria-describedby={invalidField === 'psw' && errorMsg ? 'auth-page-error' : undefined}
+                        value={form.psw ?? ''}
+                        onChange={onField}
+                      />
+                      <button
+                        type="button"
+                        className="auth-psw-toggle"
+                        aria-pressed={showPsw}
+                        aria-label={showPsw ? t('auth.password.hide') : t('auth.password.show')}
+                        onClick={() => setShowPsw((v) => !v)}
+                      >
+                        <EyeIcon visible={showPsw} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(mode === 'reg' || mode === 'reset_psw') && (
+                  <div className="v3-field">
+                    <label htmlFor="auth-repsw">{vt(lang, 'auth.page.confirmPassword')}</label>
+                    <div className="auth-psw-wrap">
+                      <input
+                        ref={repswRef}
+                        id="auth-repsw"
+                        className="v3-input"
+                        type={showRepsw ? 'text' : 'password'}
+                        name="repsw"
+                        autoComplete="new-password"
+                        minLength={8}
+                        enterKeyHint="done"
+                        required
+                        aria-invalid={invalidField === 'repsw' ? 'true' : 'false'}
+                        aria-describedby={invalidField === 'repsw' && errorMsg ? 'auth-page-error' : undefined}
+                        value={form.repsw ?? ''}
+                        onChange={onField}
+                      />
+                      <button
+                        type="button"
+                        className="auth-psw-toggle"
+                        aria-pressed={showRepsw}
+                        aria-label={showRepsw ? t('auth.password.hide') : t('auth.password.show')}
+                        onClick={() => setShowRepsw((v) => !v)}
+                      >
+                        <EyeIcon visible={showRepsw} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {mode === 'reg' && (
+                  <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-500)', lineHeight: 1.55 }}>
+                    {vt(lang, 'auth.page.regHint')}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="btn-ink"
+                  style={{ inlineSize: '100%', marginBlockStart: 4 }}
+                  disabled={busy}
+                >
+                  {busy && <span className="loading-spinner" aria-hidden="true" />}
+                  {busy ? vt(lang, 'auth.page.submitting') : copy.btn}
+                </button>
+              </form>
+            </>
+          )}
 
           <div className="v3-auth-links">
             {mode === 'login' && (
-              <>
-                <Link href="/accounts/forget">{vt(lang, 'auth.page.forgotLink')}</Link>
-                <Link href="/accounts/register">{vt(lang, 'auth.page.switchToReg')}</Link>
-              </>
+              <Link href="/accounts/register">{vt(lang, 'auth.page.switchToReg')}</Link>
             )}
             {mode === 'reg' && (
               <Link href="/accounts/login">{vt(lang, 'auth.page.switchToLogin')}</Link>
             )}
-            {(mode === 'forget' || mode === 'reset_psw') && (
-              <Link href="/accounts/login">{vt(lang, 'auth.page.switchToLogin')}</Link>
+            {mode === 'forget' && (
+              <Link href="/accounts/login">{vt(lang, 'auth.page.backLogin')}</Link>
+            )}
+            {mode === 'reset_psw' && !invalidResetLink && (
+              <>
+                <Link href="/accounts/forget">{vt(lang, 'auth.page.resendReset')}</Link>
+                <Link href="/accounts/login">{vt(lang, 'auth.page.backLogin')}</Link>
+              </>
+            )}
+            {mode === 'reset_psw' && invalidResetLink && (
+              <Link href="/accounts/login">{vt(lang, 'auth.page.backLogin')}</Link>
             )}
             {mode === 'change_email' && (
               <BackLink
-                fallback="/accounts/config/profile"
-                fallbackLabel={vt(lang, 'notify.page.backProfile')}
+                fallback="/accounts/config/security"
+                fallbackLabel={ct(lang, 'accountSettings.title')}
                 showParent={false}
                 className=""
               />

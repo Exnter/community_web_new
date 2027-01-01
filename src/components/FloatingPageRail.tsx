@@ -20,6 +20,13 @@ const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+const readViewportScrollY = () =>
+  Math.max(
+    window.scrollY || 0,
+    document.documentElement?.scrollTop || 0,
+    document.body?.scrollTop || 0,
+  )
+
 /**
  * Outer bottom-right floating navigation rail for auto-loading paginated boards
  * (e.g. ScorePage): stacks a Back-to-Top circular button above a click-to-jump
@@ -38,6 +45,7 @@ export function FloatingPageRail({
   const [draft, setDraft] = useState('')
   const showTopRef = useRef(false)
   const topBtnRef = useRef<HTMLButtonElement | null>(null)
+  const pillRef = useRef<HTMLButtonElement | null>(null)
   const editorRef = useRef<HTMLFormElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -46,7 +54,7 @@ export function FloatingPageRail({
     const hideBefore = Math.max(0, showTopAfter - 60)
 
     const sync = () => {
-      const y = window.scrollY
+      const y = readViewportScrollY()
       const next = showTopRef.current ? y >= hideBefore : y >= showTopAfter
       if (next !== showTopRef.current) {
         if (!next && document.activeElement === topBtnRef.current) {
@@ -58,11 +66,21 @@ export function FloatingPageRail({
     }
 
     sync()
+    const rafId = window.requestAnimationFrame(sync)
     window.addEventListener('scroll', sync, { passive: true })
     window.addEventListener('scrollend', sync, { passive: true })
+    window.addEventListener('resize', sync, { passive: true })
+    window.addEventListener('orientationchange', sync, { passive: true })
+    window.addEventListener('pageshow', sync, { passive: true })
+    document.addEventListener('scroll', sync, { passive: true })
     return () => {
+      window.cancelAnimationFrame(rafId)
       window.removeEventListener('scroll', sync)
       window.removeEventListener('scrollend', sync)
+      window.removeEventListener('resize', sync)
+      window.removeEventListener('orientationchange', sync)
+      window.removeEventListener('pageshow', sync)
+      document.removeEventListener('scroll', sync)
     }
   }, [showTopAfter])
 
@@ -77,6 +95,7 @@ export function FloatingPageRail({
       if (ev.key === 'Escape') {
         ev.preventDefault()
         setEditing(false)
+        window.requestAnimationFrame(() => pillRef.current?.focus())
       }
     }
     document.addEventListener('pointerdown', handleOutside)
@@ -99,8 +118,10 @@ export function FloatingPageRail({
 
   const handleSubmit = (ev: FormEvent) => {
     ev.preventDefault()
+    if (loading) return
     const trimmed = draft.trim()
     setEditing(false)
+    window.requestAnimationFrame(() => pillRef.current?.focus())
     if (!trimmed) return
     const parsed = Number.parseInt(trimmed, 10)
     if (!Number.isFinite(parsed)) return
@@ -112,6 +133,7 @@ export function FloatingPageRail({
     if (ev.key === 'Escape') {
       ev.preventDefault()
       setEditing(false)
+      window.requestAnimationFrame(() => pillRef.current?.focus())
     }
   }
 
@@ -130,7 +152,34 @@ export function FloatingPageRail({
   const jumpHint = ct(lang, 'score.pageJump.hint')
   const showPager = totalPages > 1
 
-  if (!showPager && !showTop) return null
+  // Mirror rail state onto `:root` data attributes for universal browser clearance
+  // without depending solely on `:root:has(...)` dynamic invalidation.
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.documentElement?.dataset) return
+    if (showTop) {
+      document.documentElement.dataset.pageRailTop = '1'
+    } else {
+      delete document.documentElement.dataset.pageRailTop
+    }
+  }, [showTop])
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.documentElement?.dataset) return
+    if (showPager) {
+      document.documentElement.dataset.pageRailPager = '1'
+    } else {
+      delete document.documentElement.dataset.pageRailPager
+    }
+  }, [showPager])
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined' && document.documentElement?.dataset) {
+        delete document.documentElement.dataset.pageRailTop
+        delete document.documentElement.dataset.pageRailPager
+      }
+    }
+  }, [])
 
   return (
     <aside
@@ -215,6 +264,7 @@ export function FloatingPageRail({
           </form>
         ) : (
           <button
+            ref={pillRef}
             type="button"
             className="floating-page-pill"
             title={jumpHint}

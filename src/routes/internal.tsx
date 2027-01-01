@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Navigate, useLocation, useParams } from 'react-router-dom'
-import { useSession } from '../components/SessionProvider'
+import { useAuth } from '../context/AuthContext'
 import { parsePositiveIntId } from '../utils/security'
 import EventDetail from '../pages/score/EventDetail'
 import EventList from '../pages/score/EventList'
@@ -20,8 +20,11 @@ export function EventRoute() {
 }
 
 export function Logout() {
-  const { signOut } = useSession()
+  const { signOut } = useAuth()
+  const didRunRef = useRef(false)
   useEffect(() => {
+    if (didRunRef.current) return
+    didRunRef.current = true
     signOut()
   }, [signOut])
   return <Navigate to="/index" replace />

@@ -21,6 +21,7 @@ const ClaritySongEditPage = lazy(() => import('./pages/clarity/SongEditPage'))
 const ClarityPlayerRankPage = lazy(() => import('./pages/clarity/PlayerRankPage'))
 const ClarityPlayerPage = lazy(() => import('./pages/clarity/PlayerPage'))
 const ClarityPlayerEditPage = lazy(() => import('./pages/clarity/PlayerEditPage'))
+const ClarityAccountSettingsPage = lazy(() => import('./pages/clarity/AccountSettingsPage'))
 const ClarityEventListPage = lazy(() => import('./pages/clarity/EventListPage'))
 const ClarityEventDetailPage = lazy(() => import('./pages/clarity/EventDetailPage'))
 const ClarityEventEditPage = lazy(() => import('./pages/clarity/EventEditPage'))
@@ -144,6 +145,7 @@ export default function App() {
       <Route path="/player/:uid" element={<ClarityRoute Component={ClarityPlayerPage} />} />
       <Route path="/player" element={<ClarityRoute Component={ClarityPlayerPage} />} />
       <Route path="/accounts/config/profile" element={<ClarityRoute Component={ClarityPlayerEditPage} />} />
+      <Route path="/accounts/config/security" element={<ClarityRoute Component={ClarityAccountSettingsPage} />} />
       <Route path="/player/edit" element={<ClarityRoute Component={ClarityPlayerEditPage} />} />
 
       {/* Events & Score */}
@@ -200,7 +202,9 @@ export default function App() {
       <Route path="/accounts/change_email" element={<V3Route Component={V3AuthPage} />} />
       <Route path="/accounts/password_reset/:reset" element={<V3Route Component={V3AuthPage} />} />
       <Route path="/accounts/password_reset/*" element={<V3Route Component={V3AuthPage} />} />
+      <Route path="/accounts/activate" element={<V3Route Component={V3Activate} />} />
       <Route path="/accounts/activate/:key" element={<V3Route Component={V3Activate} />} />
+      <Route path="/accounts/confirm_email" element={<V3Route Component={V3Activate} />} />
       <Route path="/accounts/confirm_email/:key" element={<V3Route Component={V3Activate} />} />
       <Route path="/accounts/logout" element={<Logout />} />
       <Route path="/accounts/friend" element={<V3Route Component={V3FriendList} />} />

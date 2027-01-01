@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PageShell } from '../../components/PageShell'
 import BackLink from '../../components/BackLink'
 import { useAuth } from '../../context/AuthContext'
@@ -26,7 +27,8 @@ export default function UploadInternal() {
   const [progress, setProgress] = useState<number | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const queryName = new URLSearchParams(window.location.search).get('name') ?? ''
+  const [searchParams] = useSearchParams()
+  const queryName = searchParams.get('name') ?? ''
 
   useEffect(() => {
     document.title = `${vt(lang, 'upload.title.internal')} · Malody V`

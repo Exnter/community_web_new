@@ -139,7 +139,7 @@ export const isTimedEntitlementActive = (
     return Number.isFinite(ts) ? ts > nowMs : true
   }
   const parsed = Date.parse(trimmed.replace(' ', 'T'))
-  return Number.isFinite(parsed) ? parsed > nowMs : true
+  return Number.isFinite(parsed) ? parsed > nowMs : false
 }
 
 export const resolveStoreItemStatus = (
@@ -150,7 +150,8 @@ export const resolveStoreItemStatus = (
   const sid = num(it.id, 0)
   const type = num(it.type, 0)
   const isPassive = isPassiveChartSlotItem(row)
-  const expireStr = String(row.endtime_str ?? row.buy?.endtime_str ?? '').trim()
+  const topExpire = String(row.endtime_str ?? '').trim()
+  const expireStr = topExpire || String(row.buy?.endtime_str ?? '').trim()
   const leftCount = Math.max(0, num(row.buy?.count ?? row.count, 0))
 
   if (isPassive) {
@@ -186,5 +187,132 @@ export const resolveStoreItemStatus = (
     canActivelyUse: isOwned && !isIndirectItem,
     expireStr,
     leftCount,
+  }
+}
+
+export const findStoreItemById = (
+  rows: readonly StoreItemLike[],
+  targetId: number,
+): StoreItemLike | undefined =>
+  rows.find((row) => num((row.item ?? row).id, 0) === targetId)
+
+export type BannerEntitlementInfo = {
+  /** True once `/api/store/items` returned the Custom Banner item row. */
+  known: boolean
+  /** True when the timed Custom Banner entitlement is currently active (unexpired). */
+  hasEntitlement: boolean
+  /** Live Gold price of the Custom Banner item from `/api/store/items`, if known. */
+  price?: number
+  /** Active expiry date string from backend (empty if unowned/expired). */
+  expireStr: string
+  itemRow?: StoreItemLike
+}
+
+/**
+ * Resolve whether the current player owns an active Custom Banner entitlement (item ID 1)
+ * along with its live store price so profile/upload surfaces can guide or quick-buy.
+ */
+export const resolveBannerEntitlement = (
+  rows: readonly StoreItemLike[],
+  nowMs = Date.now(),
+): BannerEntitlementInfo => {
+  const row = findStoreItemById(rows, CUSTOM_BANNER_ITEM_ID)
+  if (!row) {
+    return { known: false, hasEntitlement: false, expireStr: '' }
+  }
+  const it = row.item ?? row
+  const status = resolveStoreItemStatus(row, nowMs)
+  const price = readPositiveInt(it.price ?? row.price)
+  return {
+    known: true,
+    hasEntitlement: status.isOwned,
+    price,
+    expireStr: status.isOwned ? status.expireStr : '',
+    itemRow: row,
+  }
+}
+
+export type RenameCostInfo = {
+  /** True once `/api/store/items` returned the Change Name item row (item ID 3). */
+  known: boolean
+  /** Live Gold cost to rename when no rename card is owned. */
+  price?: number
+  /** Number of owned rename cards (`id=3`), which are consumed before deducting Gold. */
+  cardCount: number
+  /** True when at least one rename card will cover this rename (0 Gold deducted). */
+  willUseCard: boolean
+  /** Actual Gold that will be spent if renaming now (`0` when using a card, `price` otherwise). */
+  goldCost?: number
+  /** Current player Gold balance, when known from `/api/player/info`. */
+  currentGold?: number
+  /** Projected remaining Gold after renaming (only when `currentGold` and `goldCost` are known). */
+  goldAfter?: number
+  /** Missing Gold when `currentGold < goldCost` (0 when sufficient). */
+  goldShortfall?: number
+  /** Whether player can cover the rename cost via card or Gold (undefined if unknown). */
+  canAfford?: boolean
+  itemRow?: StoreItemLike
+}
+
+/**
+ * Resolve actual rename expenditure from `/api/store/items` (item ID 3) and player's Gold balance.
+ * Backend (`MaApi-go PlayerSaveInfo`) consumes an owned Change Name card if present, otherwise
+ * deducts the Change Name Gold price directly (returning code -1 when both are insufficient).
+ */
+export const resolveRenameCostInfo = (
+  rows: readonly StoreItemLike[],
+  currentGold?: number | null,
+): RenameCostInfo => {
+  const gold =
+    typeof currentGold === 'number' && Number.isFinite(currentGold) && currentGold >= 0
+      ? Math.floor(currentGold)
+      : undefined
+  const row = findStoreItemById(rows, CHANGE_NAME_ITEM_ID)
+  if (!row) {
+    return {
+      known: false,
+      cardCount: 0,
+      willUseCard: false,
+      currentGold: gold,
+    }
+  }
+  const it = row.item ?? row
+  const status = resolveStoreItemStatus(row)
+  const price = readPositiveInt(it.price ?? row.price)
+  const cardCount = status.leftCount
+  const willUseCard = cardCount > 0
+
+  if (willUseCard) {
+    return {
+      known: true,
+      price,
+      cardCount,
+      willUseCard: true,
+      goldCost: 0,
+      currentGold: gold,
+      goldAfter: gold,
+      goldShortfall: 0,
+      canAfford: true,
+      itemRow: row,
+    }
+  }
+
+  const goldCost = price
+  const hasComparison = gold !== undefined && goldCost !== undefined
+  const goldShortfall = hasComparison ? Math.max(0, goldCost - gold) : undefined
+  const goldAfter = hasComparison ? Math.max(0, gold - goldCost) : undefined
+  const canAfford = hasComparison ? gold >= goldCost : undefined
+
+  return {
+    known: true,
+    price,
+    cardCount: 0,
+    willUseCard: false,
+    goldCost,
+    currentGold: gold,
+    goldAfter,
+    goldShortfall,
+    canAfford,
+    itemRow: row,
   }
 }

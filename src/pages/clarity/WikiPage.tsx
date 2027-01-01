@@ -31,7 +31,7 @@ import {
 } from '../../utils/wiki'
 import { avatarFallbackUrl } from '../../utils/formatters'
 import { parsePositiveIntId, sanitizeHref, sanitizeHtml } from '../../utils/security'
-import { isEditor, isOrgMember } from '../../utils/auth'
+import { isAdmin, isEditor, isOrgMember } from '../../utils/auth'
 import { ct } from '../../utils/clarityText'
 import { vt } from '../../utils/v3Text'
 import { useFeatureFlag } from '../../config/features'
@@ -163,7 +163,7 @@ const parseWikiParams = (pathname: string, search: string): WikiParams => {
 export function WikiPage() {
   const { lang, t } = useI18n()
   const { location, navigate } = useRouter()
-  const { isLoggedIn, groups, openAuth } = useAuth()
+  const { isLoggedIn, uid: sessionUid, groups, openAuth } = useAuth()
   const { confirm, prompt } = useDialog()
   const { toast } = useToast()
 
@@ -213,10 +213,13 @@ export function WikiPage() {
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
   const [locked, setLocked] = useState(false)
-  const canEditCurrentWiki = useMemo(
-    () => isLoggedIn && (!locked || canManageWiki || isEditor(groups)),
-    [isLoggedIn, locked, canManageWiki, groups]
-  )
+  const canEditCurrentWiki = useMemo(() => {
+    if (!isLoggedIn) return false
+    if (context === 'user' && params.touid) {
+      return sessionUid === params.touid || isAdmin(groups)
+    }
+    return !locked || canManageWiki || isEditor(groups)
+  }, [isLoggedIn, context, params.touid, sessionUid, locked, canManageWiki, groups])
   const [baseHtml, setBaseHtml] = useState('')
   const [feishuUrl, setFeishuUrl] = useState<string | null>(null)
   const [templates, setTemplates] = useState<WikiTemplate[]>([])

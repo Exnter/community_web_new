@@ -96,6 +96,12 @@ const ALIAS_TO_MOD: Record<string, ModKey> = {
 
 const NONE_TOKENS = new Set(['none', 'no mod', 'nomod', '无', '無', '无 mod', '無 mod', 'mod なし', '-', '—'])
 
+export function isNoneModToken(mod?: string | null): boolean {
+  if (!mod) return true
+  const normalized = mod.trim().slice(0, 64).toLowerCase()
+  return !normalized || NONE_TOKENS.has(normalized)
+}
+
 export function resolveModKey(mod?: number | string | null): ModKey | undefined {
   if (mod === undefined || mod === null) return undefined
   if (typeof mod === 'number') {
@@ -523,10 +529,11 @@ export function ModIcons({
   className,
 }: ModIconsProps) {
   const { lang, t } = useI18n()
-  const keys = dan && Array.isArray(value)
-    ? [...new Set(value.flatMap(v => typeof v === 'string' ? resolveModKey(v) ?? [] : []))]
-    : decodeModKeys(value)
-  const labelFor = (key: ModKey) => dan && key === 'luck' ? 'Random' : modLabelFor(key, t)
+  const keys =
+    dan && Array.isArray(value)
+      ? [...new Set(value.flatMap((v) => (typeof v === 'string' ? resolveModKey(v) ?? [] : [])))]
+      : decodeModKeys(value)
+  const labelFor = (key: ModKey) => (dan && key === 'luck' ? 'Random' : modLabelFor(key, t))
   const enablePopover = variant !== 'tooltip'
   const [hoverTip, setHoverTip] = useState<HoverPopoverState | null>(null)
   const rootRef = useRef<HTMLSpanElement>(null)
@@ -559,8 +566,10 @@ export function ModIcons({
 
   useLayoutEffect(() => {
     if (!hoverTip || !tipRef.current || typeof window === 'undefined') return
-    // A body portal alone is behind a native modal. Promote the hint into its top layer.
-    if (modal && tipRef.current.showPopover && !tipRef.current.matches(':popover-open')) tipRef.current.showPopover?.()
+    // A body portal alone sits behind a native top-layer <dialog>. Promote into its top layer.
+    if (modal && tipRef.current.showPopover && !tipRef.current.matches(':popover-open')) {
+      tipRef.current.showPopover?.()
+    }
     const tipWidth = tipRef.current.offsetWidth
     if (!tipWidth) return
     const viewportW = document.documentElement.clientWidth || window.innerWidth
@@ -672,13 +681,17 @@ export function ModIcons({
               className="mod-icon-item"
               aria-label={`${label} (${ct(lang, 'mod.tooltip.scoreRate')} ${rateText})`}
               data-mod={key}
-              onKeyDown={dan ? e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  openTip(key, e.currentTarget)
-                }
-              } : undefined}
+              onKeyDown={
+                dan
+                  ? (e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        openTip(key, e.currentTarget)
+                      }
+                    }
+                  : undefined
+              }
               data-stop-row-click={enablePopover ? 'true' : undefined}
               tabIndex={enablePopover ? 0 : undefined}
               onPointerDown={
