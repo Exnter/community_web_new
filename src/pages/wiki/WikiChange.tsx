@@ -14,6 +14,7 @@ import { avatarUidUrl } from '../../utils/formatters'
 import { num } from '../../utils/data'
 import { listOf } from '../../utils/response'
 import { vt } from '../../utils/v3Text'
+import { localizePlayerActivity } from '../../utils/serverText'
 import AvatarImage from '../../components/AvatarImage'
 import { changeKeyOf, nameOf, uidOf, type ChangeItem } from './wikiChangeModel'
 
@@ -154,15 +155,18 @@ export default function WikiChange() {
                 const editorUid = num(uidOf(it), 0)
                 const editorName = nameOf(it) || 'Editor'
                 const rawMsg = String(it.msg || '').trim()
-                const displayMsg =
+                const strippedMsg =
                   editorName && rawMsg.startsWith(`${editorName} `)
                     ? rawMsg.slice(editorName.length).trimStart()
                     : rawMsg
+                const displayMsg = localizePlayerActivity(lang, strippedMsg)
                 return (
                   <div className="v3-row-card" key={changeKeyOf(it, i)}>
                     <AvatarImage
                       src={avatarUidUrl(editorUid)}
                       seed={editorUid || editorName}
+                      ringUid={editorUid}
+                      showRing
                       alt={editorName}
                       width={34}
                       height={34}

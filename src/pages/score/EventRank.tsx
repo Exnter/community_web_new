@@ -180,6 +180,8 @@ export default function EventRank() {
                             <AvatarImage
                               src={avatarUrl(s(item.avatar), uid, 64)}
                               seed={uid || name}
+                              ringUid={uid}
+                              showRing
                               alt={name}
                               width={32}
                               height={32}

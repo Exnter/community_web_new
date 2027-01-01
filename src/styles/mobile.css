@@ -451,11 +451,14 @@ dialog.clarity-dialog.skin-lightbox-dialog {
     max-inline-size: 148px;
     padding: 4px 12px 4px 4px;
   }
-  .user-pill > span {
+  .user-pill > span:not(.avatar-ring-wrap) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     min-inline-size: 0;
+  }
+  .detail-crumb-uid {
+    margin-inline-end: 0;
   }
 
   /* Floating Apple-style Frosted Bottom Tab Pill */
@@ -1242,8 +1245,16 @@ dialog.clarity-dialog.skin-lightbox-dialog {
     max-inline-size: 40px;
     justify-content: center;
   }
-  .user-pill > span {
+  .user-pill > span:not(.avatar-ring-wrap) {
     display: none;
+  }
+  .user-pill .avatar-ring-wrap.has-ring {
+    margin-inline-end: 0;
+  }
+  .v3-friend-remove-btn {
+    inline-size: 38px;
+    block-size: 38px;
+    min-block-size: 38px;
   }
   .header-auth-btn {
     padding: 0 12px;
@@ -2468,10 +2479,10 @@ dialog.clarity-dialog.skin-lightbox-dialog {
      Row 3:         [Mods ...] (implicit auto row only when non-empty) */
   .rank-board-chart .rank-row {
     display: grid;
-    grid-template-columns: 28px auto auto minmax(0, 1fr) auto;
+    grid-template-columns: 32px auto auto minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
     align-items: center;
-    column-gap: 6px;
+    column-gap: 8px;
     row-gap: 4px;
     padding: 10px 12px;
     min-block-size: 62px;
@@ -3177,7 +3188,7 @@ dialog.clarity-dialog.skin-lightbox-dialog {
   }
   .player-identity {
     align-items: flex-start;
-    gap: 12px;
+    gap: 16px;
     flex: 1 1 100%;
   }
   .player-avatar-wrap .avatar-xl {
@@ -3505,7 +3516,8 @@ dialog.clarity-dialog.skin-lightbox-dialog {
   .daily-composer-dock {
     padding: 12px 14px;
   }
-  .daily-composer-avatar {
+  .daily-composer-avatar,
+  .daily-composer-avatar-wrap {
     display: none;
   }
   .daily-composer-row {
@@ -3742,7 +3754,9 @@ dialog.clarity-dialog.skin-lightbox-dialog {
     padding: 12px 14px;
   }
   a.v3-row-card:not(.v3-notify-card) > .avatar-img,
-  .v3-row-card.v3-inbox-card > .avatar-img {
+  .v3-row-card.v3-inbox-card > .avatar-img,
+  a.v3-row-card:not(.v3-notify-card) > .avatar-ring-wrap,
+  .v3-row-card.v3-inbox-card > .avatar-ring-wrap {
     grid-column: 1;
     grid-row: 1 / 3;
     align-self: start;

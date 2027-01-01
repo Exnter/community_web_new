@@ -1007,7 +1007,7 @@
    ========================================================================== */
 .player-edit-shell {
   inline-size: 100%;
-  max-inline-size: 860px;
+  max-inline-size: var(--portal-max);
   margin-inline: auto;
   display: flex;
   flex-direction: column;
@@ -1414,7 +1414,7 @@
    ========================================================================== */
 .account-settings-shell {
   inline-size: 100%;
-  max-inline-size: 860px;
+  max-inline-size: var(--portal-max);
   margin-inline: auto;
   display: flex;
   flex-direction: column;
@@ -2416,6 +2416,32 @@ a.first5-card:hover {
   align-items: center;
   flex: none;
 }
+.player-avatar-ring {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 136%;
+  block-size: 136%;
+  max-inline-size: none;
+  max-block-size: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+  object-fit: contain;
+}
+.friend-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.friend-action-btn.is-mutual {
+  color: var(--brand-600);
+}
+.detail-crumb-uid {
+  font-size: 12px;
+  color: var(--ink-400);
+  margin-inline-end: 8px;
+}
 .player-avatar-wrap.has-banner {
   margin-block-start: -46px;
   z-index: 2;
@@ -2755,6 +2781,12 @@ a.first5-card:hover {
   display: flex;
   flex-direction: column;
   gap: 38px;
+  min-inline-size: 0;
+}
+.player-module-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-inline-size: 0;
 }
 .player-detail-stream .bm-meta {

@@ -722,6 +722,8 @@ export default function ScorePage() {
                           <AvatarImage
                             src={avatarSrc}
                             seed={uid || name}
+                            ringUid={uid}
+                            showRing
                             alt={name}
                             className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
                             width={isTop3 ? 52 : 28}

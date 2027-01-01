@@ -1093,6 +1093,8 @@ export default function AllDaily() {
                                         : undefined
                                     }
                                     seed={item.seed}
+                                    ringUid={item.uid}
+                                    showRing
                                     alt={item.username}
                                     className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
                                     width={isTop3 ? 52 : 28}
@@ -1266,6 +1268,8 @@ export default function AllDaily() {
                           <AvatarImage
                             src={msg.uid ? avatarUidUrl(msg.uid) : undefined}
                             seed={msg.seed}
+                            ringUid={msg.uid}
+                            showRing
                             alt={msg.author}
                             className="avatar-img avatar-sm"
                             width={32}
@@ -1333,6 +1337,9 @@ export default function AllDaily() {
                         <AvatarImage
                           src={avatarUidUrl(sessionUid)}
                           seed={sessionUid}
+                          ringUid={sessionUid}
+                          showRing
+                          ringWrapClassName="daily-composer-avatar-wrap"
                           alt={userName ?? ''}
                           className="avatar-img avatar-md daily-composer-avatar"
                           width={38}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type ReactNode } from 'react'
 import {
   fetchPlayerAchievements,
   fetchPlayerActivity,
@@ -7,7 +7,9 @@ import {
   fetchPlayerInfo,
   fetchPlayerLabels,
   fetchPlayerRecentScores,
+  getSession,
   isAbortError,
+  togglePlayerFriend,
   type RespPlayerAchieveItem,
   type RespPlayerActivityItem,
   type RespPlayerAllRankItem,
@@ -19,6 +21,8 @@ import {
 import { useI18n } from '../../i18n'
 import { Link, useRouter } from '../../context/RouterContext'
 import { useAuth } from '../../context/AuthContext'
+import { useDialog } from '../../context/DialogContext'
+import { useToast } from '../../context/ToastContext'
 import {
   achieveCoverUrl,
   avatarUrl,
@@ -27,13 +31,18 @@ import {
   modeLabel,
   playerBannerUrl,
   playerLabelUrl,
+  playerRingUrl,
 } from '../../utils/formatters'
 import { formatChartModeLabel } from '../../utils/chartMode'
 import { chartStatsForMode, groupBadgeTone, isRedName, regionMap, resolvePlayerNameColor } from '../../utils/profile'
-import { seedPlayerNameColor } from '../../hooks/usePlayerBanners'
+import { seedPlayerNameColor, seedPlayerRing } from '../../hooks/usePlayerBanners'
 import { parsePositiveIntId, sanitizeHref } from '../../utils/security'
 import { ct } from '../../utils/clarityText'
-import { localizeAchievement, localizePlayerActivity } from '../../utils/serverText'
+import {
+  localizeAchievement,
+  localizePlayerActivity,
+  localizeRelativeTime,
+} from '../../utils/serverText'
 import { vt } from '../../utils/v3Text'
 import { formatGradePill, normalizeJudgeLevel, resolveMGrade } from '../../utils/scoreGrade'
 import { handleInteractiveRowClick } from '../../utils/rowClick'
@@ -48,6 +57,8 @@ import { DanModes } from '../../components/DanModes'
 import { danSummary } from '../../components/danDisplay'
 import { useDanSets } from '../../components/useDanSets'
 import { useFeatureFlag } from '../../config/features'
+import { applyServerDanVisibility, type ProfileModuleId } from '../../utils/profileLayout'
+import { useProfileLayout } from '../../hooks/useProfileLayout'
 import LoadMoreButton from '../../components/LoadMoreButton'
 import { ModIcons, decodeModKeys } from '../../components/ModIcons'
 import { BeatmapSkeletonGrid } from '../../components/Skeletons'
@@ -239,7 +250,9 @@ const buildAutoTrendColumns = (values: number[]): number[] | null => {
 export function PlayerPage() {
   const { lang, t } = useI18n()
   const { location, navigate } = useRouter()
-  const { isLoggedIn, uid: sessionUid } = useAuth()
+  const { isLoggedIn, uid: sessionUid, openAuth } = useAuth()
+  const { confirm } = useDialog()
+  const { toast } = useToast()
 
   const playerId = useMemo(
     () => parsePlayerId(location.pathname, location.search),
@@ -254,8 +267,23 @@ export function PlayerPage() {
   const [infoLoading, setInfoLoading] = useState(false)
   const [infoError, setInfoError] = useState('')
   const danFeatureEnabled = useFeatureFlag('danCertification')
+  const profileModuleLayoutEnabled = useFeatureFlag('profileModuleLayout')
+  const profileLayout = useProfileLayout(playerId, profileModuleLayoutEnabled)
+  const resolvedProfileModules = useMemo(
+    () =>
+      applyServerDanVisibility(
+        profileLayout.modules,
+        info && info.uid === playerId ? info.showDanCertification : undefined,
+      ),
+    [info, playerId, profileLayout.modules],
+  )
+  const danModuleVisible = useMemo(
+    () => resolvedProfileModules.some((m) => m.id === 'dan' && m.visible),
+    [resolvedProfileModules],
+  )
   const danRequestUid =
     danFeatureEnabled &&
+    danModuleVisible &&
     playerId &&
     info?.uid === playerId &&
     (info.showDanCertification === 1 || info.showDanCertification === null)
@@ -269,7 +297,20 @@ export function PlayerPage() {
     raw: danRaw,
   } = useDanSets(danRequestUid)
   const [bannerBroken, setBannerBroken] = useState(false)
+  const [ringBroken, setRingBroken] = useState(false)
   const [bannerLightboxOpen, setBannerLightboxOpen] = useState(false)
+  const [friendType, setFriendType] = useState<number>(0)
+  const [friendBusy, setFriendBusy] = useState(false)
+  const friendBusyRef = useRef(false)
+  const playerIdRef = useRef<number | undefined>(playerId)
+  playerIdRef.current = playerId
+  const accountEpochRef = useRef(0)
+
+  useEffect(() => {
+    accountEpochRef.current += 1
+    friendBusyRef.current = false
+    setFriendBusy(false)
+  }, [isLoggedIn, sessionUid])
 
   const [ranks, setRanks] = useState<RespPlayerAllRankItem[]>([])
   const [rankLoading, setRankLoading] = useState(false)
@@ -330,6 +371,7 @@ export function PlayerPage() {
 
   const [achievements, setAchievements] = useState<NormalizedAchieve[]>([])
   const [achieveLoading, setAchieveLoading] = useState(false)
+  const [achieveError, setAchieveError] = useState(false)
   const [collectionFilter, setCollectionFilter] = useState<CollectionFilter>('all')
   const [achieveExpanded, setAchieveExpanded] = useState(() => openedViaAchieveRoute)
   const [selectedAchieve, setSelectedAchieve] = useState<NormalizedAchieve | null>(null)
@@ -362,8 +404,22 @@ export function PlayerPage() {
   useEffect(() => {
     setLabelOffset(0)
     setLabelExpanded(false)
+    setInfo(undefined)
+    setLabels([])
+    setAchievements([])
+    setAchieveError(false)
+    setRecentScores([])
+    setActivities([])
+    setCharts([])
+    setRanks([])
+    setSelectedAchieve(null)
+    setSelectedLabel(null)
     setBannerBroken(false)
+    setRingBroken(false)
     setBannerLightboxOpen(false)
+    setFriendType(0)
+    friendBusyRef.current = false
+    setFriendBusy(false)
     setCollectionFilter('all')
     setSelectedMode(undefined)
     setRecentExpanded(false)
@@ -382,13 +438,12 @@ export function PlayerPage() {
 
     if (!playerId || Number.isNaN(playerId)) {
       setInfoError(t('player.error.missingId'))
-      setInfo(undefined)
-      setActivities([])
-      setCharts([])
-      setRanks([])
-      setRecentScores([])
-      setLabels([])
-      setAchievements([])
+      setInfoLoading(false)
+      setRankLoading(false)
+      setRecentLoading(false)
+      setActivityLoading(false)
+      setChartLoading(false)
+      setAchieveLoading(false)
       return
     }
 
@@ -412,15 +467,68 @@ export function PlayerPage() {
         if (resp.code !== 0) {
           setInfoError(t('player.error.info'))
           setInfo(undefined)
+          setAchieveLoading(false)
           return
         }
         const raw = resp.data ?? (resp as unknown as RespPlayerInfoData)
         setInfo({ ...raw, uid: raw.uid ?? playerId })
+        seedPlayerRing(raw.uid ?? playerId, raw.ring)
+        const rawFriend = Number(raw.friend_type ?? raw.friendType ?? raw.friend ?? 0)
+        setFriendType(Number.isFinite(rawFriend) && rawFriend >= 0 ? rawFriend : 0)
+
+        // Adopt inline `labels` from `/player/info` directly; only call legacy `/player/label` when omitted
+        if (Array.isArray(raw.labels)) {
+          setLabels(raw.labels)
+        } else {
+          fetchPlayerLabels({ uid: playerId }, { priority: 'normal', signal })
+            .then((labelResp) => {
+              if (!cancelled && labelResp.code === 0 && Array.isArray(labelResp.data)) {
+                setLabels(labelResp.data)
+              }
+            })
+            .catch(() => {
+              // Ignore optional label fetch failure
+            })
+        }
+
+        // Adopt inline `achievementCount`: skip `/account/achieve/list` entirely when count is 0
+        const inlineAchCount =
+          typeof raw.achievementCount === 'number' &&
+          Number.isFinite(raw.achievementCount) &&
+          raw.achievementCount >= 0
+            ? raw.achievementCount
+            : undefined
+        if (inlineAchCount === 0) {
+          setAchievements([])
+          setAchieveLoading(false)
+        } else {
+          fetchPlayerAchievements({ uid: playerId }, { priority: 'normal', signal })
+            .then((achResp) => {
+              if (cancelled) return
+              if (achResp.code !== 0) {
+                setAchieveError(true)
+                setAchievements([])
+                return
+              }
+              const rawList = achResp.data?.list ?? achResp.data?.achievements ?? []
+              setAchieveError(false)
+              setAchievements(normalizeAchievements(rawList))
+            })
+            .catch((err) => {
+              if (cancelled || isAbortError(err)) return
+              setAchieveError(true)
+              setAchievements([])
+            })
+            .finally(() => {
+              if (!cancelled) setAchieveLoading(false)
+            })
+        }
       })
       .catch((err) => {
         if (cancelled || isAbortError(err)) return
         console.error(err)
         setInfoError(t('player.error.info'))
+        setAchieveLoading(false)
       })
       .finally(() => {
         if (!cancelled) setInfoLoading(false)
@@ -452,14 +560,6 @@ export function PlayerPage() {
         if (!cancelled) setRankLoading(false)
       })
 
-    fetchPlayerLabels({ uid: playerId }, { priority: 'normal', signal })
-      .then((resp) => {
-        if (!cancelled) setLabels(resp.code === 0 ? (resp.data ?? []) : [])
-      })
-      .catch(() => {
-        if (!cancelled) setLabels([])
-      })
-
     fetchPlayerRecentScores({ uid: playerId }, { priority: 'normal', signal })
       .then((resp) => {
         if (!cancelled) {
@@ -471,21 +571,6 @@ export function PlayerPage() {
       })
       .finally(() => {
         if (!cancelled) setRecentLoading(false)
-      })
-
-    fetchPlayerAchievements({ uid: playerId }, { priority: 'normal', signal })
-      .then((resp) => {
-        if (cancelled) return
-        const rawList = resp.code === 0
-          ? (resp.data?.list ?? resp.data?.achievements ?? [])
-          : []
-        setAchievements(normalizeAchievements(rawList))
-      })
-      .catch(() => {
-        if (!cancelled) setAchievements([])
-      })
-      .finally(() => {
-        if (!cancelled) setAchieveLoading(false)
       })
 
     fetchPlayerActivity({ uid: playerId }, { priority: 'normal', signal })
@@ -538,7 +623,7 @@ export function PlayerPage() {
       cancelled = true
       controller.abort()
     }
-  }, [openedViaAchieveRoute, playerId, t])
+  }, [isLoggedIn, openedViaAchieveRoute, playerId, sessionUid, t])
 
   const handleLoadMoreCharts = useCallback(async () => {
     if (!playerId || chartsLoadingMoreRef.current || !chartsHasMore || chartsNext === undefined) {
@@ -718,7 +803,7 @@ export function PlayerPage() {
   const redName = isRedName((info ?? {}) as unknown as Record<string, unknown>)
 
   useEffect(() => {
-    if (!info || !playerId) return
+    if (!info || !playerId || info.uid !== playerId) return
     seedPlayerNameColor(playerId, resolvePlayerNameColor(info as unknown as Record<string, unknown>))
   }, [info, playerId])
   const groupBadges = useMemo(() => getGroupBadges(info), [info])
@@ -727,11 +812,90 @@ export function PlayerPage() {
     [info?.banner, info?.bannerUrl, info?.banner_url]
   )
   const hasBanner = Boolean(bannerSrc && !bannerBroken)
+  const ringSrc = useMemo(() => playerRingUrl(info?.ring), [info?.ring])
+  const hasRing = Boolean(ringSrc && !ringBroken)
+
+  const handleToggleFriend = useCallback(async () => {
+    if (!playerId || playerId <= 1 || friendBusyRef.current) return
+    if (!isLoggedIn) {
+      openAuth('signin')
+      return
+    }
+    if (sessionUid && sessionUid === playerId) return
+    const targetUid = playerId
+    const expectedSessionUid = getSession()?.uid
+    const epoch = accountEpochRef.current
+
+    if (friendType > 0) {
+      friendBusyRef.current = true
+      let ok = false
+      try {
+        ok = await confirm({
+          title: ct(lang, 'player.friend.removeConfirmTitle'),
+          message: ct(lang, 'player.friend.removeConfirmBody').replace('{{name}}', displayName),
+          confirmLabel: ct(lang, 'player.friend.removeAction'),
+          cancelLabel: ct(lang, 'common.cancel'),
+          danger: true,
+        })
+      } finally {
+        if (!ok && epoch === accountEpochRef.current && playerIdRef.current === targetUid) {
+          friendBusyRef.current = false
+        }
+      }
+      if (!ok || epoch !== accountEpochRef.current || playerIdRef.current !== targetUid) {
+        if (epoch === accountEpochRef.current && playerIdRef.current === targetUid) {
+          friendBusyRef.current = false
+        }
+        return
+      }
+    } else {
+      friendBusyRef.current = true
+    }
+
+    const currentSession = getSession()
+    if (!currentSession || currentSession.uid <= 1 || currentSession.uid !== expectedSessionUid) {
+      friendBusyRef.current = false
+      toast(t('Operation failed'), 'error')
+      return
+    }
+
+    setFriendBusy(true)
+    try {
+      const resp = await togglePlayerFriend(targetUid)
+      if (epoch !== accountEpochRef.current || playerIdRef.current !== targetUid) return
+      const code = resp && typeof resp === 'object' ? resp.code : -1
+      if (code !== 0 && code !== 1 && code !== 2) {
+        toast(t('Operation failed'), 'error')
+        return
+      }
+      setFriendType(code)
+      toast(
+        ct(lang, code > 0 ? 'player.friend.added' : 'player.friend.removed'),
+        'success',
+      )
+    } catch {
+      if (epoch === accountEpochRef.current && playerIdRef.current === targetUid) {
+        toast(t('Operation failed'), 'error')
+      }
+    } finally {
+      if (epoch === accountEpochRef.current && playerIdRef.current === targetUid) {
+        friendBusyRef.current = false
+        setFriendBusy(false)
+      }
+    }
+  }, [confirm, displayName, friendType, isLoggedIn, lang, openAuth, playerId, sessionUid, t, toast])
 
   usePageAmbient({
     imageUrl: hasBanner ? bannerSrc : undefined,
     mode: selectedMode,
   })
+
+  const inlineAchieveCount =
+    info?.uid === playerId && typeof info?.achievementCount === 'number' && Number.isFinite(info.achievementCount)
+      ? info.achievementCount
+      : 0
+  const displayAchieveTotal =
+    !achieveLoading && !achieveError ? achievements.length : achievements.length || inlineAchieveCount
 
   const milestoneAchieves = useMemo(
     () => achievements.filter((a) => a.type !== 100),
@@ -871,24 +1035,77 @@ export function PlayerPage() {
           <BackLink fallback="/page/all/player" fallbackLabel={t('nav.players')} />
           <div className="detail-crumb-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {playerId && (
-              <span className="mono" style={{ fontSize: 12, color: 'var(--ink-400)' }}>
+              <span className="mono detail-crumb-uid">
                 UID {playerId}
               </span>
             )}
             {canEditProfile && playerId && (
               <>
-                <Link href={`/page/userpage/edit/${playerId}`} className="btn-white btn-sm">
-                  {vt(lang, 'player.action.editBio')}
+                <Link href="/accounts/friend" className="btn-white btn-sm">
+                  {ct(lang, 'player.friend.myList')}
                 </Link>
                 <Link href="/accounts/config/profile" className="btn-white btn-sm">
                   {t('player.edit.open')}
                 </Link>
               </>
             )}
-            {isLoggedIn && sessionUid && playerId && sessionUid !== playerId && (
-              <Link href={`/talk/user/${playerId}/${sessionUid}`} className="btn-white btn-sm">
-                {ct(lang, 'player.action.message')}
-              </Link>
+            {playerId && playerId > 1 && (!isLoggedIn || (sessionUid && sessionUid !== playerId)) && (
+              <>
+                <button
+                  type="button"
+                  className={`friend-action-btn btn-white btn-sm${friendType === 2 ? ' is-mutual' : ''}`}
+                  disabled={friendBusy}
+                  title={
+                    friendType > 0
+                      ? ct(lang, 'player.friend.removeAction')
+                      : ct(lang, 'player.friend.add')
+                  }
+                  onClick={() => void handleToggleFriend()}
+                >
+                  {friendType === 2 ? (
+                    <svg viewBox="0 0 16 16" width="13.5" height="13.5" fill="none" aria-hidden="true">
+                      <path
+                        d="M3.2 6h9.6M10.4 3.6 12.8 6l-2.4 2.4M12.8 10H3.2M5.6 7.6 3.2 10l2.4 2.4"
+                        stroke="currentColor"
+                        strokeWidth="1.45"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ) : friendType === 1 ? (
+                    <svg viewBox="0 0 16 16" width="13.5" height="13.5" fill="none" aria-hidden="true">
+                      <path
+                        d="m3.5 8.4 3 3 6-6.2"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 16 16" width="13.5" height="13.5" fill="none" aria-hidden="true">
+                      <path
+                        d="M8 3.2v9.6M3.2 8h9.6"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  )}
+                  <span>
+                    {friendType === 2
+                      ? ct(lang, 'player.friend.mutual')
+                      : friendType === 1
+                        ? ct(lang, 'player.friend.following')
+                        : ct(lang, 'player.friend.add')}
+                  </span>
+                </button>
+                {isLoggedIn && sessionUid && sessionUid !== playerId && (
+                  <Link href={`/talk/user/${playerId}/${sessionUid}`} className="btn-white btn-sm">
+                    {ct(lang, 'player.action.message')}
+                  </Link>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -930,6 +1147,16 @@ export function PlayerPage() {
                       width={76}
                       height={76}
                     />
+                    {hasRing && ringSrc && (
+                      <img
+                        src={ringSrc}
+                        alt=""
+                        aria-hidden="true"
+                        className="player-avatar-ring"
+                        referrerPolicy="no-referrer"
+                        onError={() => setRingBroken(true)}
+                      />
+                    )}
                   </div>
                   <div style={{ minInlineSize: 0 }}>
                     {infoLoading ? (
@@ -950,14 +1177,14 @@ export function PlayerPage() {
                             <>
                               <span className="player-subline-sep" aria-hidden="true">·</span>
                               <span className="player-subline-item num">
-                                {t('player.profile.joinedLabel')} {joinedDate.toLocaleDateString()}
+                                {t('player.profile.joinedLabel')} {joinedDate.toLocaleDateString(lang)}
                               </span>
                             </>
                           )}
                           <span className="player-subline-sep" aria-hidden="true">·</span>
                           <span className="player-subline-item num">
                             {lastPlayDate
-                              ? `${t('player.profile.lastPlayLabel')} ${lastPlayDate.toLocaleDateString()}`
+                              ? `${t('player.profile.lastPlayLabel')} ${lastPlayDate.toLocaleDateString(lang)}`
                               : `${t('player.profile.lastPlayLabel')} ${t('player.profile.lastPlay.never')}`}
                           </span>
                         </div>
@@ -975,7 +1202,7 @@ export function PlayerPage() {
                     </div>
                     <div className="player-headline-item">
                       <span>{ct(lang, 'player.hero.achievements')}</span>
-                      <strong className="num">{achievements.length}</strong>
+                      <strong className="num">{displayAchieveTotal}</strong>
                     </div>
                   </div>
                 )}
@@ -1000,14 +1227,14 @@ export function PlayerPage() {
                             <div className="player-master-meta-item">
                               <dt>{t('player.profile.joinedLabel')}</dt>
                               <dd className="num">
-                                {joinedDate ? joinedDate.toLocaleDateString() : t('player.profile.unknown')}
+                                {joinedDate ? joinedDate.toLocaleDateString(lang) : t('player.profile.unknown')}
                               </dd>
                             </div>
                             <div className="player-master-meta-item">
                               <dt>{t('player.profile.lastPlayLabel')}</dt>
                               <dd className="num">
                                 {lastPlayDate
-                                  ? lastPlayDate.toLocaleDateString()
+                                  ? lastPlayDate.toLocaleDateString(lang)
                                   : t('player.profile.lastPlay.never')}
                               </dd>
                             </div>
@@ -1200,124 +1427,139 @@ export function PlayerPage() {
       </section>
 
       {/* ===================================================================
-          3. FULL-WIDTH PERSONAL BIO / WIKI (TOP OF DETAIL AREA)
+          3. REORDERABLE CLARITY EDITORIAL STREAM
+             Modules obey user's saved profileLayout order & visibility
+             (default: Bio -> Dan -> Recent Scores -> Activity -> Badges -> Achievements -> Charts)
          =================================================================== */}
-      {!infoError && playerId && showBioSection && (
-        <section className="section-block">
-          <div className="section-bar">
-            <h2>{ct(lang, 'player.nav.bio')}</h2>
-            {bioState.hasContent && !isMobileViewport && (
-              <button
-                type="button"
-                className="btn-ghost expand-toggle-btn"
-                aria-expanded={bioExpanded}
-                onClick={() => setBioExpanded((prev) => !prev)}
-              >
-                {bioExpanded
-                  ? ct(lang, 'player.bio.collapse')
-                  : ct(lang, 'player.bio.expand')}
-                <ExpandChevron expanded={bioExpanded} />
-              </button>
-            )}
-          </div>
-          <WikiViewer
-            touid={playerId}
-            passLang
-            emptyText={t('player.wiki.empty')}
-            maxHeight={bioExpanded || isMobileViewport ? undefined : 360}
-            hideIfEmpty={!canEditProfile}
-            className="player-bio-body"
-            onStatusChange={handleBioStatus}
-          />
-        </section>
-      )}
-
-      {/* ===================================================================
-          4. SINGLE-COLUMN CLARITY EDITORIAL STREAM
-             Dan Certification -> Recent Scores -> Compact Recent Activity -> Badges -> Achievements -> Charts
-         =================================================================== */}
-      {!infoError && (
-        <div className="player-detail-stream">
-            {/* 0. Dan Certification (4K v3 / 6K / 4K v4 / Catch / Ring) */}
-            {danFeatureEnabled && danState === 'loading' && (
-              <section className="section-block dan-section" aria-busy="true">
+      {!infoError && (() => {
+        const renderModuleSection = (moduleId: ProfileModuleId): ReactNode => {
+          if (moduleId === 'bio') {
+            if (!playerId || !showBioSection) return null
+            return (
+              <section className="section-block" data-profile-module="bio">
                 <div className="section-bar">
-                  <h2>{t('dan.title')}</h2>
+                  <h2>{ct(lang, 'player.nav.bio')}</h2>
+                  {bioState.hasContent && !isMobileViewport && (
+                    <button
+                      type="button"
+                      className="btn-ghost expand-toggle-btn"
+                      aria-expanded={bioExpanded}
+                      onClick={() => setBioExpanded((prev) => !prev)}
+                    >
+                      {bioExpanded
+                        ? ct(lang, 'player.bio.collapse')
+                        : ct(lang, 'player.bio.expand')}
+                      <ExpandChevron expanded={bioExpanded} />
+                    </button>
+                  )}
                 </div>
-                <div className="surface-sheet dan-sheet">
-                  <div className="dan-skeleton-head">
-                    <div className="dan-skeleton-lead">
-                      <div className="skel-block" style={{ inlineSize: 148, blockSize: 64, borderRadius: 10 }} />
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        <div className="skel-block" style={{ inlineSize: 108, blockSize: 24, borderRadius: 6 }} />
-                        <div className="skel-block" style={{ inlineSize: 196, blockSize: 13, borderRadius: 5 }} />
+                <WikiViewer
+                  touid={playerId}
+                  passLang
+                  emptyText={t('player.wiki.empty')}
+                  maxHeight={bioExpanded || isMobileViewport ? undefined : 360}
+                  hideIfEmpty={!canEditProfile}
+                  className="player-bio-body"
+                  onStatusChange={handleBioStatus}
+                />
+              </section>
+            )
+          }
+
+          if (moduleId === 'dan') {
+            if (!danFeatureEnabled) return null
+            const hasDanContent =
+              danState === 'loading' ||
+              danState === 'error' ||
+              danSets.length > 0 ||
+              danSkipped.length > 0 ||
+              (import.meta.env.DEV && Boolean(danRaw))
+            if (!hasDanContent) return null
+            return (
+              <div className="player-module-group" data-profile-module="dan">
+                {danState === 'loading' && (
+                  <section className="section-block dan-section" aria-busy="true">
+                    <div className="section-bar">
+                      <h2>{t('dan.title')}</h2>
+                    </div>
+                    <div className="surface-sheet dan-sheet">
+                      <div className="dan-skeleton-head">
+                        <div className="dan-skeleton-lead">
+                          <div className="skel-block" style={{ inlineSize: 148, blockSize: 64, borderRadius: 10 }} />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <div className="skel-block" style={{ inlineSize: 108, blockSize: 24, borderRadius: 6 }} />
+                            <div className="skel-block" style={{ inlineSize: 196, blockSize: 13, borderRadius: 5 }} />
+                          </div>
+                        </div>
+                        <div className="skel-block" style={{ inlineSize: 164, blockSize: 14, borderRadius: 6 }} />
+                      </div>
+                      <div className="dan-skeleton-rows">
+                        <div className="skel-block" style={{ inlineSize: '100%', blockSize: 38, borderRadius: 10 }} />
+                        <div className="skel-block" style={{ inlineSize: '100%', blockSize: 38, borderRadius: 10 }} />
                       </div>
                     </div>
-                    <div className="skel-block" style={{ inlineSize: 164, blockSize: 14, borderRadius: 6 }} />
-                  </div>
-                  <div className="dan-skeleton-rows">
-                    <div className="skel-block" style={{ inlineSize: '100%', blockSize: 38, borderRadius: 10 }} />
-                    <div className="skel-block" style={{ inlineSize: '100%', blockSize: 38, borderRadius: 10 }} />
-                  </div>
-                </div>
-              </section>
-            )}
-            {danFeatureEnabled && danState === 'error' && (
-              <section className="section-block dan-section">
-                <div className="section-bar">
-                  <h2>{t('dan.title')}</h2>
-                </div>
-                <div className="surface-sheet dan-sheet" role="status">
-                  <div className="dan-empty-state">
-                    <p className="dan-empty-copy">{t('dan.error53')}</p>
-                    <button type="button" className="btn-white btn-sm" onClick={retryDan}>
-                      {t('dan.retry53')}
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
-            {danFeatureEnabled && danSets.length > 0 && (
-              <DanModes
-                key={playerId}
-                sets={danSets}
-                mode={activeRank?.mode ?? selectedMode ?? danSets[0].mode}
-                rating={
-                  info?.showDanRating !== 0 &&
-                  (info?.showDanRating === 1 || info?.showDanRating === null)
-                }
-              />
-            )}
-            {danFeatureEnabled && danSkipped.length > 0 && (
-              <p className="dan-skipped-note num" role="status">
-                {t('dan.partial53')} ({danSkipped.length})
-              </p>
-            )}
-            {danFeatureEnabled && import.meta.env.DEV && Boolean(danRaw) && (
-              <details className="dan-debug-box">
-                <summary>
-                  API /player/dan · {danSets.length} sets · skipped CID:{' '}
-                  {danSkipped.join(', ') || '—'}
-                </summary>
-                <pre>{JSON.stringify(danSummary(danSets), null, 2)}</pre>
-                <a
-                  className="dan-debug-download"
-                  download="dan-summary.json"
-                  href={`data:application/json;charset=utf-8,${encodeURIComponent(
-                    JSON.stringify(danSummary(danSets), null, 2),
-                  )}`}
-                >
-                  ↓ dan-summary.json
-                </a>
-                <details className="dan-debug-nested">
-                  <summary>Raw JSON · /player/dan</summary>
-                  <pre>{JSON.stringify(danRaw, null, 2)}</pre>
-                </details>
-              </details>
-            )}
+                  </section>
+                )}
+                {danState === 'error' && (
+                  <section className="section-block dan-section">
+                    <div className="section-bar">
+                      <h2>{t('dan.title')}</h2>
+                    </div>
+                    <div className="surface-sheet dan-sheet" role="status">
+                      <div className="dan-empty-state">
+                        <p className="dan-empty-copy">{t('dan.error53')}</p>
+                        <button type="button" className="btn-white btn-sm" onClick={retryDan}>
+                          {t('dan.retry53')}
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                )}
+                {danSets.length > 0 && (
+                  <DanModes
+                    key={playerId}
+                    sets={danSets}
+                    mode={activeRank?.mode ?? selectedMode ?? danSets[0].mode}
+                    rating={
+                      info?.showDanRating !== 0 &&
+                      (info?.showDanRating === 1 || info?.showDanRating === null)
+                    }
+                  />
+                )}
+                {danSkipped.length > 0 && (
+                  <p className="dan-skipped-note num" role="status">
+                    {t('dan.partial53')} ({danSkipped.length})
+                  </p>
+                )}
+                {import.meta.env.DEV && Boolean(danRaw) && (
+                  <details className="dan-debug-box">
+                    <summary>
+                      API /player/dan · {danSets.length} sets · skipped CID:{' '}
+                      {danSkipped.join(', ') || '—'}
+                    </summary>
+                    <pre>{JSON.stringify(danSummary(danSets), null, 2)}</pre>
+                    <a
+                      className="dan-debug-download"
+                      download="dan-summary.json"
+                      href={`data:application/json;charset=utf-8,${encodeURIComponent(
+                        JSON.stringify(danSummary(danSets), null, 2),
+                      )}`}
+                    >
+                      ↓ dan-summary.json
+                    </a>
+                    <details className="dan-debug-nested">
+                      <summary>Raw JSON · /player/dan</summary>
+                      <pre>{JSON.stringify(danRaw, null, 2)}</pre>
+                    </details>
+                  </details>
+                )}
+              </div>
+            )
+          }
 
-            {/* A. Recent High Scores (Single Hairline-Divided Surface) */}
-            <section className="section-block">
+          if (moduleId === 'recent') {
+            return (
+              <section className="section-block" data-profile-module="recent">
               <div className="section-bar">
                 <h2>
                   {ct(lang, 'player.recent.title')}
@@ -1363,7 +1605,8 @@ export function PlayerPage() {
                   const cover = coverUrl(song?.cover_url || song?.cover)
                   const dateObj = toDateValue(item.time)
                   const timeText =
-                    item.time_from_now || (dateObj ? dateObj.toLocaleDateString() : '')
+                    localizeRelativeTime(lang, item.time_from_now) ||
+                    (dateObj ? dateObj.toLocaleDateString(lang) : '')
                   const judgeLevel =
                     normalizeJudgeLevel(item.judge) ?? normalizeJudgeLevel(item.judge_str)
                   const mGrade = resolveMGrade({
@@ -1477,9 +1720,12 @@ export function PlayerPage() {
                 )
               })()}
             </section>
+            )
+          }
 
-            {/* B. Compact Recent Activity (Slim Single-Line Rows Below High Scores) */}
-            <section className="section-block">
+          if (moduleId === 'activity') {
+            return (
+            <section className="section-block" data-profile-module="activity">
               <div className="section-bar">
                 <h2>
                   {ct(lang, 'player.nav.activity')}
@@ -1519,9 +1765,10 @@ export function PlayerPage() {
                   const titleText =
                     localizePlayerActivity(lang, item.msg || item.text) ||
                     t('player.activity.unknown')
+                  const descText = localizePlayerActivity(lang, item.desc)
                   const timeDate = item.time ? new Date(item.time * 1000) : undefined
                   const timeText = timeDate
-                    ? `${timeDate.toLocaleDateString()} ${timeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                    ? `${timeDate.toLocaleDateString(lang)} ${timeDate.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}`
                     : ''
                   const safeLink = sanitizeHref(item.link, { allowExternal: true, allowHash: false })
                   return (
@@ -1546,8 +1793,8 @@ export function PlayerPage() {
                         ) : (
                           <span className="player-activity-title">{titleText}</span>
                         )}
-                        {item.desc && item.desc !== titleText && (
-                          <span className="player-activity-desc">{item.desc}</span>
+                        {descText && descText !== titleText && (
+                          <span className="player-activity-desc">{descText}</span>
                         )}
                       </div>
                       {timeText && <span className="player-activity-time num">{timeText}</span>}
@@ -1574,10 +1821,13 @@ export function PlayerPage() {
                 )
               })()}
             </section>
+            )
+          }
 
-            {/* C. Badges (2.8s Seamless Loop) */}
-            {labels.length > 0 && (
-              <section className="section-block">
+          if (moduleId === 'badges') {
+            if (labels.length === 0) return null
+            return (
+              <section className="section-block" data-profile-module="badges">
                 <div className="section-bar">
                   <h2>
                     {ct(lang, 'player.badges.title')}
@@ -1654,15 +1904,17 @@ export function PlayerPage() {
                   </div>
                 </div>
               </section>
-            )}
+            )
+          }
 
-            {/* C. Achievements & Collection (Quiet Inline Filters, No Extra Icon Shelf) */}
-            <section id="sec-collection" className="section-block">
+          if (moduleId === 'achievements') {
+            return (
+            <section id="sec-collection" className="section-block" data-profile-module="achievements">
               <div className="section-bar">
                 <h2>
                   {ct(lang, 'player.achieve.title')}
-                  {achievements.length > 0 && (
-                    <span className="section-count-num num">({achievements.length})</span>
+                  {displayAchieveTotal > 0 && (
+                    <span className="section-count-num num">({displayAchieveTotal})</span>
                   )}
                 </h2>
                 <div className="player-section-actions">
@@ -1689,7 +1941,7 @@ export function PlayerPage() {
                   >
                     {(
                       [
-                        ['all', `${ct(lang, 'player.achieve.all')} (${achievements.length})`],
+                        ['all', `${ct(lang, 'player.achieve.all')} (${displayAchieveTotal})`],
                         ['milestones', `${ct(lang, 'player.achieve.milestones')} (${milestoneAchieves.length})`],
                         ['events', `${ct(lang, 'player.achieve.events')} (${eventAchieves.length})`],
                         ['puzzle', ct(lang, 'player.achieve.puzzle')],
@@ -1729,6 +1981,8 @@ export function PlayerPage() {
                     </div>
                   ))}
                 </div>
+              ) : achieveError ? (
+                <div className="clarity-notice is-error">{t('player.error.info')}</div>
               ) : filteredAchieves.length === 0 ? (
                 <p className="player-empty-line">{ct(lang, 'player.achieve.empty')}</p>
               ) : (() => {
@@ -1763,7 +2017,7 @@ export function PlayerPage() {
                         <div className="player-ach-foot">
                           <span>{achieveTypeLabel(item.type)}</span>
                           {unlockedDate && (
-                            <span className="num">{unlockedDate.toLocaleDateString()}</span>
+                            <span className="num">{unlockedDate.toLocaleDateString(lang)}</span>
                           )}
                         </div>
                       </div>
@@ -1790,10 +2044,13 @@ export function PlayerPage() {
                 )
               })()}
             </section>
+            )
+          }
 
-            {/* D. Authored Beatmaps */}
-            {showChartsSection && (
-              <section className="section-block">
+          if (moduleId === 'charts') {
+            if (!showChartsSection) return null
+            return (
+              <section className="section-block" data-profile-module="charts">
                 <div className="section-bar">
                   <h2>
                     {ct(lang, 'player.nav.charts')}
@@ -1989,9 +2246,22 @@ export function PlayerPage() {
                   )
                 })()}
               </section>
-            )}
-        </div>
-      )}
+            )
+          }
+
+          return null
+        }
+
+        return (
+          <div className="player-detail-stream">
+            {resolvedProfileModules
+              .filter((mod) => mod.visible)
+              .map((mod) => (
+                <Fragment key={mod.id}>{renderModuleSection(mod.id)}</Fragment>
+              ))}
+          </div>
+        )
+      })()}
 
       {/* Profile Banner Lightbox */}
       <ClarityDialog
@@ -2062,7 +2332,7 @@ export function PlayerPage() {
                 )}
                 {toDateValue(renderedAchieve.time) && (
                   <span className="num" style={{ fontSize: 12.5, color: 'var(--ink-400)', marginInlineStart: 'auto' }}>
-                    {ct(lang, 'player.achieve.unlockedAt')} {toDateValue(renderedAchieve.time)?.toLocaleDateString()}
+                    {ct(lang, 'player.achieve.unlockedAt')} {toDateValue(renderedAchieve.time)?.toLocaleDateString(lang)}
                   </span>
                 )}
               </div>

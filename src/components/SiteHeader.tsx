@@ -980,6 +980,9 @@ export function SiteHeader() {
                                   <AvatarImage
                                     src={avatarUidUrl(item.peerId)}
                                     seed={item.peerId || item.peerName}
+                                    ringUid={item.peerId}
+                                    showRing
+                                    hydrateRing={inboxThreads.length > 0}
                                     alt={item.peerName}
                                     className="avatar-img"
                                     width={36}
@@ -1153,8 +1156,17 @@ export function SiteHeader() {
                       setAccountOpen((v) => !v)
                     }}
                   >
-                    <AvatarImage src={avatarUidUrl(uid)} seed={uid} alt={userName ?? ''} width={32} height={32} />
-                    <span>{userName}</span>
+                    <AvatarImage
+                      src={avatarUidUrl(uid)}
+                      seed={uid}
+                      ringUid={uid}
+                      showRing
+                      hydrateRing
+                      alt={userName ?? ''}
+                      width={32}
+                      height={32}
+                    />
+                    <span className="user-pill-name">{userName}</span>
                   </button>
 
                   {accountOpen && (
@@ -1163,6 +1175,9 @@ export function SiteHeader() {
                         <AvatarImage
                           src={avatarUidUrl(uid)}
                           seed={uid}
+                          ringUid={uid}
+                          showRing
+                          hydrateRing
                           alt={userName ?? ''}
                           className="avatar-img avatar-md"
                           width={38}
@@ -1187,9 +1202,6 @@ export function SiteHeader() {
                         </Link>
                         <Link href="/accounts/config/security" role="menuitem" onClick={() => setAccountOpen(false)}>
                           {ct(lang, 'menu.accountSettings')}
-                        </Link>
-                        <Link href={`/page/userpage/edit/${uid}`} role="menuitem" onClick={() => setAccountOpen(false)}>
-                          {vt(lang, 'nav.editUserpage')}
                         </Link>
                         <Link href="/accounts/friend" role="menuitem" onClick={() => setAccountOpen(false)}>
                           {ct(lang, 'menu.friends')}

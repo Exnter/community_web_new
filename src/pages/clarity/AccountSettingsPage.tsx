@@ -13,6 +13,7 @@ import { useToast } from '../../context/ToastContext'
 import { avatarUrl } from '../../utils/formatters'
 import { ct } from '../../utils/clarityText'
 import { AUTH_EMAIL_RE } from '../../utils/passwordReset'
+import { seedPlayerRing } from '../../hooks/usePlayerBanners'
 import AvatarImage from '../../components/AvatarImage'
 
 const isOkResponse = (res: unknown): boolean =>
@@ -114,6 +115,7 @@ export function AccountSettingsPage() {
         }
         const data = resp.data ?? (resp as unknown as RespPlayerInfoData)
         setInfo({ ...data, uid: data.uid ?? session.uid })
+        seedPlayerRing(data.uid ?? session.uid, data.ring)
         setPswEmail(typeof data.email === 'string' ? data.email : '')
       })
       .catch((err) => {
@@ -318,6 +320,10 @@ export function AccountSettingsPage() {
               <AvatarImage
                 src={avatarUrl(info?.avatar, resolvedUid)}
                 seed={resolvedUid}
+                ringUid={resolvedUid}
+                ring={info?.ring}
+                showRing
+                hydrateRing
                 alt={displayName}
                 className="avatar-img account-settings-avatar"
                 width={48}

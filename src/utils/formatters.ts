@@ -132,6 +132,13 @@ export const achieveCoverUrl = (cover?: string) => {
 export const playerLabelUrl = (item: number | string) =>
   `https://cni.mugzone.net/static/img/plabel/${encodeURIComponent(String(item))}`
 
+export const playerRingUrl = (ring?: number | string | null): string | undefined => {
+  if (ring === undefined || ring === null || typeof ring === 'boolean' || ring === '') return undefined
+  const n = Number(ring)
+  if (!Number.isSafeInteger(n) || n <= 0) return undefined
+  return `https://cni.mugzone.net/static/img/ring/${n}`
+}
+
 export const modeMap: Record<number, string> = {
   0: 'Key',
   3: 'Catch',

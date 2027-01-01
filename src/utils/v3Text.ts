@@ -181,6 +181,11 @@ const V3_DICT: Record<Bucket, Record<string, string>> = {
     'friends.followers': '粉丝',
     'friends.empty': '暂无相关好友',
     'friends.message': '发私信',
+    'friends.remove': '取消好友',
+    'friends.mutual': '互为好友',
+    'friends.search': '搜索好友昵称或 UID…',
+    'friends.login': '登录后查看与管理你的好友列表。',
+    'friends.noMatch': '没有符合条件的好友',
 
     // Limit / Jail (/accounts/limit)
     'limit.title': '封禁公示',
@@ -815,6 +820,11 @@ const V3_DICT: Record<Bucket, Record<string, string>> = {
     'friends.followers': '粉絲',
     'friends.empty': '暫無相關好友',
     'friends.message': '發私訊',
+    'friends.remove': '取消好友',
+    'friends.mutual': '互為好友',
+    'friends.search': '搜尋好友暱稱或 UID…',
+    'friends.login': '登入後檢視與管理你的好友列表。',
+    'friends.noMatch': '沒有符合條件的好友',
 
     // Limit / Jail (/accounts/limit)
     'limit.title': '封禁公示',
@@ -1440,6 +1450,11 @@ const V3_DICT: Record<Bucket, Record<string, string>> = {
     'friends.followers': 'Followers',
     'friends.empty': 'No players here yet',
     'friends.message': 'Message',
+    'friends.remove': 'Remove',
+    'friends.mutual': 'Mutual',
+    'friends.search': 'Filter by username or UID…',
+    'friends.login': 'Sign in to view and manage your friends list.',
+    'friends.noMatch': 'No matching friends found',
 
     'limit.title': 'Account Restrictions',
     'limit.sub': 'Active community restriction log',
@@ -2057,6 +2072,11 @@ const V3_DICT: Record<Bucket, Record<string, string>> = {
     'friends.followers': 'フォロワー',
     'friends.empty': 'ユーザーがいません',
     'friends.message': 'メッセージ',
+    'friends.remove': '解除',
+    'friends.mutual': '相互',
+    'friends.search': '名前または UID で絞り込み…',
+    'friends.login': 'ログインするとフレンド一覧を確認・管理できます。',
+    'friends.noMatch': '条件に一致するフレンドがいません',
 
     'limit.title': '制限アカウント一覧',
     'limit.sub': '現在制限が適用されているアカウント',

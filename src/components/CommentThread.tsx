@@ -343,6 +343,8 @@ export function CommentThread({
                     <AvatarImage
                       src={item.uid ? avatarUidUrl(item.uid) : undefined}
                       seed={item.uid || item.name}
+                      ringUid={item.uid}
+                      showRing
                       alt={item.name}
                       className="avatar-img avatar-sm daily-msg-avatar"
                       width={32}
@@ -415,6 +417,9 @@ export function CommentThread({
               <AvatarImage
                 src={avatarUidUrl(sessionUid)}
                 seed={sessionUid}
+                ringUid={sessionUid}
+                showRing
+                ringWrapClassName="daily-composer-avatar-wrap"
                 alt={userName ?? ''}
                 className="avatar-img avatar-md daily-composer-avatar"
                 width={38}

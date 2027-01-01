@@ -1386,6 +1386,8 @@ export function ChartPage() {
                     <AvatarImage
                       src={avatarUidUrl(slot.data.uid)}
                       seed={slot.data.uid}
+                      ringUid={slot.data.uid}
+                      showRing
                       alt={slot.data.username}
                       className="avatar-img avatar-lg"
                       width={48}
@@ -1898,6 +1900,8 @@ export function ChartPage() {
                               <AvatarImage
                                 src={avatarUidUrl(item.uid)}
                                 seed={item.uid}
+                                ringUid={item.uid}
+                                showRing
                                 alt={item.username}
                                 className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
                                 width={isTop3 ? 52 : 28}
@@ -2051,6 +2055,8 @@ export function ChartPage() {
                         <AvatarImage
                           src={item.uid ? avatarUidUrl(item.uid) : undefined}
                           seed={item.uid}
+                          ringUid={item.uid}
+                          showRing
                           alt={item.username ?? ''}
                           className="avatar-img avatar-sm"
                           width={28}

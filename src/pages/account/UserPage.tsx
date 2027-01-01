@@ -22,7 +22,8 @@ import { fetchAchieveList } from '../../network/pageAccount'
 import { fetchUserPageWiki } from '../../network/pageWeb'
 import { avatarUrl, coverUrl, playerBannerUrl, playerLabelUrl } from '../../utils/formatters'
 import { isRedName, regionMap } from '../../utils/profile'
-import { t as i18nT } from '../../i18n'
+import { t as i18nT, useI18n } from '../../i18n'
+import { localizePlayerActivity, localizeRelativeTime } from '../../utils/serverText'
 import { useWikiHtml } from '../../utils/wikiRender'
 import { bindHiddenToggles } from '../../utils/wiki'
 import { asString as s, num as n, asArray, formatTime, floatFormat } from '../../utils/data'
@@ -126,25 +127,45 @@ const achList = (res: unknown): Rec[] => {
 }
 
 export default function UserPage() {
+  const { lang } = useI18n()
   const { pathname } = useLocation()
   const { session, isLogin } = useSession()
   const m = pathname.match(/\/accounts\/user\/(\d+)/)
   const uid = m ? Number(m[1]) : (session?.uid ?? 0)
   const myUid = session?.uid ?? 0
   const isMe = isLogin && myUid === uid
-  const isOther = isLogin && myUid !== uid
+  const isOther = isLogin && uid > 1 && myUid !== uid
+  const friendBusyRef = useRef(false)
 
   const { data, loading, reload } = useLoad<UserData>(
     async () => {
-      const [infoRes, rankRes, actRes, chartRes, achRes, upRes, recentRes, labelRes] = await Promise.all([
-        fetchPlayerInfo({ uid }).catch(() => undefined),
+      const infoPromise = fetchPlayerInfo({ uid }).catch(() => undefined)
+      const [infoRes, rankRes, actRes, chartRes, upRes, recentRes, condRes] = await Promise.all([
+        infoPromise,
         fetchPlayerAllRank({ uid }).catch(() => undefined),
         fetchPlayerActivity({ uid }).catch(() => undefined),
         fetchPlayerCharts({ uid }).catch(() => undefined),
-        fetchAchieveList(uid).catch(() => undefined),
         fetchUserPageWiki(uid).catch(() => undefined),
         fetchPlayerRecentScores({ uid }).catch(() => undefined),
-        fetchPlayerLabels({ uid }).catch(() => undefined),
+        infoPromise.then(async (resolvedInfo) => {
+          const parsed: Rec = ((resolvedInfo as Rec | undefined)?.data ?? resolvedInfo ?? {}) as Rec
+          const inlineLabels = Array.isArray(parsed.labels)
+            ? (parsed.labels as RespPlayerLabelItem[])
+            : undefined
+          const inlineAchCount =
+            typeof parsed.achievementCount === 'number' && Number.isFinite(parsed.achievementCount)
+              ? parsed.achievementCount
+              : undefined
+          const [achRes, labelRes] = await Promise.all([
+            inlineAchCount === 0
+              ? Promise.resolve(undefined)
+              : fetchAchieveList(uid).catch(() => undefined),
+            inlineLabels !== undefined
+              ? Promise.resolve(undefined)
+              : fetchPlayerLabels({ uid }).catch(() => undefined),
+          ])
+          return { achRes, labelRes, inlineLabels }
+        }),
       ])
       const info: Rec = ((infoRes as Rec | undefined)?.data ?? infoRes ?? {}) as Rec
       const up: Rec = ((upRes as Rec | undefined)?.data ?? upRes ?? {}) as Rec
@@ -154,8 +175,8 @@ export default function UserPage() {
         acts: asArray<Rec>((actRes as Rec | undefined)?.data ?? actRes),
         recent: asArray<Rec>((recentRes as Rec | undefined)?.data ?? (recentRes as Rec | undefined)?.list ?? []),
         charts: asArray<Rec>((chartRes as Rec | undefined)?.data ?? chartRes),
-        achieves: achList(achRes),
-        labels: asArray<RespPlayerLabelItem>(labelRes),
+        achieves: achList(condRes.achRes),
+        labels: condRes.inlineLabels ?? asArray<RespPlayerLabelItem>(condRes.labelRes),
         content: s(up.content ?? up.wiki ?? info.content ?? info.wiki ?? info.userpage),
         friendType: n(info.friend_type ?? info.friendType ?? info.friend, 0),
         tab: n(info.tab, 0),
@@ -207,17 +228,21 @@ export default function UserPage() {
   }
 
   const toggleFriend = async () => {
+    if (!isOther || friendBusyRef.current) return
+    friendBusyRef.current = true
     try {
       const resp = await postForm<Record<string, unknown> | string>('/player/friend/toggle', {
         body: { touid: String(uid) },
       })
       const code = typeof resp === 'object' && resp !== null ? Number(resp.code) : NaN
-      if (!Number.isFinite(code) || code < 0 || code > 2) throw new Error('bad response')
+      if (code !== 0 && code !== 1 && code !== 2) throw new Error('bad response')
       setFriendType(code)
       showNotify(code > 0 ? 'Friend added' : 'Friend removed', 'succ')
     } catch {
       showNotify(i18nT('Operation failed'), 'err')
       reload()
+    } finally {
+      friendBusyRef.current = false
     }
   }
 
@@ -414,7 +439,7 @@ export default function UserPage() {
                     </p>
                     <p>
                       <span className="mod"><ModIcons value={item.mod ?? item.mod_str} /></span>
-                      <span className="time">{s(item.time_from_now) || formatTime(item.time)}</span>
+                      <span className="time">{localizeRelativeTime(lang, s(item.time_from_now)) || formatTime(item.time)}</span>
                     </p>
                   </div>
                 </div>
@@ -425,8 +450,10 @@ export default function UserPage() {
           <div className={`active ${tab === 0 ? 'curr' : ''}`}>
             {data.acts.map((item: Rec, i: number) => (
               <div className="item g_rblock" key={i}>
-                <a className="textfix" href={s(item.link)}>{s(item.msg ?? item.text ?? item.desc)}</a>
-                <span>{s(item.time_from_now ?? item.time_str ?? formatTime(item.time))}</span>
+                <a className="textfix" href={s(item.link)}>
+                  {localizePlayerActivity(lang, s(item.msg ?? item.text ?? item.desc))}
+                </a>
+                <span>{localizeRelativeTime(lang, s(item.time_from_now ?? item.time_str)) || formatTime(item.time)}</span>
               </div>
             ))}
           </div>

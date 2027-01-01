@@ -5,12 +5,14 @@ import { LoadingBlock } from '../../components/fragments'
 import { useLoad } from '../../lib/useLoad'
 import { URLS } from '../../lib/urls'
 import { fetchAchieveList } from '../../network/pageAccount'
-import { t as i18nT } from '../../i18n'
+import { t as i18nT, useI18n } from '../../i18n'
+import { localizeAchievementName } from '../../utils/serverText'
 import './AchievePage.css'
 import type { AnyRec as Rec } from '../../utils/data'
 
 
 export default function AchievePage() {
+  const { lang } = useI18n()
   const params = useParams<{ uid?: string }>()
   const uid = params.uid
     ?? new URLSearchParams(window.location.search).get('uid')
@@ -40,7 +42,7 @@ export default function AchievePage() {
           <div className="achi">
             {data.map((item: Rec, i: number) => {
               const a: Rec = (item.achieve ?? item) as Rec
-              const name = String(a.name ?? item.name ?? '')
+              const name = localizeAchievementName(lang, String(a.name ?? item.name ?? ''))
               const cover = String(a.cover ?? item.cover ?? '')
               return (
                 <div className="item g_round" key={i} data-id={String(item.id ?? a.id ?? '')}>

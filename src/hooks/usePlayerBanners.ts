@@ -5,11 +5,17 @@ import { resolvePlayerNameColor } from '../utils/profile'
 
 const STORAGE_BANNER_CACHE = 'malody_player_banners_v2'
 const STORAGE_NAME_COLOR_CACHE = 'malody_player_namecolors_v1'
+const STORAGE_RING_CACHE = 'malody_player_rings_v1'
 const CACHE_TTL_MS = 30 * 60_000
 const CACHE_MAX = 250
 
 type PersistedStringEntry = {
   val: string | null
+  exp: number
+}
+
+type PersistedNumberEntry = {
+  val: number
   exp: number
 }
 
@@ -21,7 +27,29 @@ type LegacyPersistedBannerEntry = {
 
 const bannerCache = new Map<number, string | null>()
 const nameColorCache = new Map<number, string | null>()
+const ringCache = new Map<number, number>()
+const ringSubscribers = new Map<number, Set<() => void>>()
 let storageHydrated = false
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/
+
+const normalizeRingId = (raw: unknown): number => {
+  if (typeof raw === 'boolean' || raw === null || raw === undefined || raw === '') return 0
+  const n = Number(raw)
+  return Number.isSafeInteger(n) && n > 0 ? n : 0
+}
+
+const notifyRingSubscribers = (uid: number) => {
+  const set = ringSubscribers.get(uid)
+  if (!set || set.size === 0) return
+  set.forEach((cb) => {
+    try {
+      cb()
+    } catch {
+      // Ignore subscriber errors
+    }
+  })
+}
 
 const hydrateCaches = () => {
   if (storageHydrated || typeof window === 'undefined') return
@@ -52,13 +80,86 @@ const hydrateCaches = () => {
         for (const [k, entry] of Object.entries(parsed as Record<string, PersistedStringEntry>)) {
           const uid = Number(k)
           if (Number.isSafeInteger(uid) && uid > 0 && entry && typeof entry.exp === 'number' && entry.exp > now) {
-            nameColorCache.set(uid, typeof entry.val === 'string' ? entry.val : null)
+            const safeColor =
+              typeof entry.val === 'string' && HEX_COLOR_RE.test(entry.val.trim())
+                ? entry.val.trim()
+                : null
+            nameColorCache.set(uid, safeColor)
           }
         }
       }
     }
   } catch {
     // Ignore storage errors
+  }
+  try {
+    const raw = sessionStorage.getItem(STORAGE_RING_CACHE)
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, entry] of Object.entries(parsed as Record<string, PersistedNumberEntry>)) {
+          const uid = Number(k)
+          if (Number.isSafeInteger(uid) && uid > 0 && entry && typeof entry.exp === 'number' && entry.exp > now) {
+            ringCache.set(uid, normalizeRingId(entry.val))
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const persistRingValue = (uid: number, value: number) => {
+  const prev = ringCache.get(uid)
+  ringCache.set(uid, value)
+  if (typeof window !== 'undefined') {
+    try {
+      const now = Date.now()
+      const raw = sessionStorage.getItem(STORAGE_RING_CACHE)
+      const parsed = raw ? (JSON.parse(raw) as unknown) : null
+      const map: Record<string, PersistedNumberEntry> =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as Record<string, PersistedNumberEntry>)
+          : {}
+      map[String(uid)] = { val: value, exp: now + CACHE_TTL_MS }
+      const entries = Object.entries(map).filter(([, v]) => v && typeof v.exp === 'number' && v.exp > now)
+      const trimmed = entries.length > CACHE_MAX ? entries.slice(-CACHE_MAX) : entries
+      sessionStorage.setItem(STORAGE_RING_CACHE, JSON.stringify(Object.fromEntries(trimmed)))
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  if (prev !== value) {
+    notifyRingSubscribers(uid)
+  }
+}
+
+export function seedPlayerRing(uid: number | undefined, ring: unknown): void {
+  if (!uid || !Number.isSafeInteger(uid) || uid <= 1) return
+  hydrateCaches()
+  persistRingValue(uid, normalizeRingId(ring))
+}
+
+export function getCachedPlayerRing(uid: number | undefined): number | undefined {
+  if (!uid || !Number.isSafeInteger(uid) || uid <= 1) return undefined
+  hydrateCaches()
+  return ringCache.get(uid)
+}
+
+export function subscribePlayerRing(uid: number, listener: () => void): () => void {
+  if (!uid || !Number.isSafeInteger(uid) || uid <= 1) return () => {}
+  let set = ringSubscribers.get(uid)
+  if (!set) {
+    set = new Set()
+    ringSubscribers.set(uid, set)
+  }
+  set.add(listener)
+  return () => {
+    const cur = ringSubscribers.get(uid)
+    if (!cur) return
+    cur.delete(listener)
+    if (cur.size === 0) ringSubscribers.delete(uid)
   }
 }
 
@@ -136,23 +237,31 @@ export function seedPlayerBanners(rows: unknown): void {
     ) {
       nameColorCache.set(uid, resolvePlayerNameColor(row))
     }
+    if ('ring' in row || (user && 'ring' in user)) {
+      const ringVal = normalizeRingId('ring' in row ? row.ring : user?.ring)
+      const prev = ringCache.get(uid)
+      ringCache.set(uid, ringVal)
+      if (prev !== ringVal) notifyRingSubscribers(uid)
+    }
   }
 }
 
 type PlayerMetaResult = {
   banner: string | null
   nameColor: string | null
+  ring: number
 }
 
 export function resolvePlayerMeta(uid: number, signal?: AbortSignal): Promise<PlayerMetaResult> {
   hydrateCaches()
-  if (!uid || !Number.isFinite(uid)) {
-    return Promise.resolve({ banner: null, nameColor: null })
+  if (!uid || !Number.isFinite(uid) || uid <= 1) {
+    return Promise.resolve({ banner: null, nameColor: null, ring: 0 })
   }
-  if (bannerCache.has(uid) && nameColorCache.has(uid)) {
+  if (bannerCache.has(uid) && nameColorCache.has(uid) && ringCache.has(uid)) {
     return Promise.resolve({
       banner: bannerCache.get(uid) ?? null,
       nameColor: nameColorCache.get(uid) ?? null,
+      ring: ringCache.get(uid) ?? 0,
     })
   }
 
@@ -162,19 +271,110 @@ export function resolvePlayerMeta(uid: number, signal?: AbortSignal): Promise<Pl
         return {
           banner: bannerCache.get(uid) ?? null,
           nameColor: nameColorCache.get(uid) ?? null,
+          ring: ringCache.get(uid) ?? 0,
         }
       }
       const raw = (resp.data ?? resp) as unknown as RespPlayerInfoData & Record<string, unknown>
       const url = playerBannerUrl(raw?.banner ?? raw?.banner_url ?? raw?.bannerUrl) ?? null
       const color = resolvePlayerNameColor(raw)
+      const ring = normalizeRingId(raw?.ring)
       persistCacheValue(STORAGE_BANNER_CACHE, bannerCache, uid, url)
       persistCacheValue(STORAGE_NAME_COLOR_CACHE, nameColorCache, uid, color)
-      return { banner: url, nameColor: color }
+      persistRingValue(uid, ring)
+      return { banner: url, nameColor: color, ring }
     })
     .catch(() => ({
       banner: bannerCache.get(uid) ?? null,
       nameColor: nameColorCache.get(uid) ?? null,
+      ring: ringCache.get(uid) ?? 0,
     }))
+}
+
+// Serialized, abortable background ring hydrator so visible avatar lists resolve rings
+// smoothly without ever competing with high/normal page requests.
+const RING_QUEUE_MAX_CONCURRENT = 1
+type RingQueueEntry = {
+  uid: number
+  refs: number
+  inFlight: boolean
+  controller: AbortController | null
+}
+const ringQueueMap = new Map<number, RingQueueEntry>()
+const ringQueueOrder: number[] = []
+let activeRingFetches = 0
+
+const drainRingQueue = () => {
+  while (activeRingFetches < RING_QUEUE_MAX_CONCURRENT && ringQueueOrder.length > 0) {
+    const uid = ringQueueOrder.shift()!
+    const entry = ringQueueMap.get(uid)
+    if (!entry || entry.refs <= 0) {
+      ringQueueMap.delete(uid)
+      continue
+    }
+    if (ringCache.has(uid)) {
+      ringQueueMap.delete(uid)
+      notifyRingSubscribers(uid)
+      continue
+    }
+    entry.inFlight = true
+    const controller = new AbortController()
+    entry.controller = controller
+    activeRingFetches += 1
+
+    resolvePlayerMeta(uid, controller.signal)
+      .catch(() => undefined)
+      .finally(() => {
+        activeRingFetches = Math.max(0, activeRingFetches - 1)
+        const cur = ringQueueMap.get(uid)
+        if (cur === entry) {
+          if (cur.refs > 0 && !ringCache.has(uid) && controller.signal.aborted) {
+            cur.inFlight = false
+            cur.controller = null
+            ringQueueOrder.push(uid)
+          } else {
+            ringQueueMap.delete(uid)
+          }
+        }
+        drainRingQueue()
+      })
+  }
+}
+
+export function requestPlayerRing(uid: number): () => void {
+  if (!uid || !Number.isSafeInteger(uid) || uid <= 1 || typeof window === 'undefined') {
+    return () => {}
+  }
+  hydrateCaches()
+  if (ringCache.has(uid)) return () => {}
+
+  let entry = ringQueueMap.get(uid)
+  if (entry) {
+    entry.refs += 1
+  } else {
+    entry = { uid, refs: 1, inFlight: false, controller: null }
+    ringQueueMap.set(uid, entry)
+    ringQueueOrder.push(uid)
+    drainRingQueue()
+  }
+
+  const targetEntry = entry
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const cur = ringQueueMap.get(uid)
+    if (!cur || cur !== targetEntry) return
+    cur.refs -= 1
+    if (cur.refs <= 0) {
+      if (!cur.inFlight) {
+        const idx = ringQueueOrder.indexOf(uid)
+        if (idx >= 0) ringQueueOrder.splice(idx, 1)
+        ringQueueMap.delete(uid)
+      } else {
+        cur.controller?.abort()
+      }
+    }
+  }
 }
 
 export function resolvePlayerBanner(uid: number, signal?: AbortSignal): Promise<string | null> {

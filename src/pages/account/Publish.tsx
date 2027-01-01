@@ -188,6 +188,8 @@ export default function Publish() {
                             <AvatarImage
                               src={avatarUidUrl(uidNum)}
                               seed={uidNum || name}
+                              ringUid={uidNum}
+                              showRing
                               alt={name}
                               width={34}
                               height={34}

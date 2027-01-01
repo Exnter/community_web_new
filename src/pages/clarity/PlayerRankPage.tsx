@@ -522,6 +522,8 @@ export function PlayerRankPage() {
                           <AvatarImage
                             src={avatarUidUrl(row.uid)}
                             seed={row.uid}
+                            ringUid={row.uid}
+                            showRing
                             alt={row.username}
                             className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
                             width={isTop3 ? 52 : 28}

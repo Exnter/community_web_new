@@ -73,10 +73,11 @@ const STORAGE_USERNAME = 'auth_username'
 const STORAGE_GROUPS = 'auth_groups'
 const STORAGE_RATE_TS = 'malody_api_rate_ts'
 
-// Remote API limit: 20 req / 10s. Keep client strictly <= 16 req / 10.5s across reloads/tabs.
+// Remote API limit: 20 req / 10s. Keep client strictly <= 16 req / 10.5s across reloads/tabs,
+// reserving half the window exclusively for foreground high/normal page navigation.
 const RATE_WINDOW_MS = 10_500
 const RATE_MAX_REQUESTS = 16
-const LOW_PRIORITY_MAX_IN_WINDOW = 11
+const LOW_PRIORITY_MAX_IN_WINDOW = 8
 const MAX_CONCURRENT_REQUESTS = 3
 const MIN_DISPATCH_GAP_MS = 85
 
@@ -121,6 +122,7 @@ type InFlightEntry = {
   promise: Promise<unknown>
   subscribers: number
   dispatched: boolean
+  controller: AbortController
 }
 
 const PRIORITY_RANK: Record<RequestPriority, number> = {
@@ -642,14 +644,20 @@ export const getJson = async <T>(path: string, options?: FetchOptions): Promise<
   const inflightKey = `${url}|${options?.allowBizError ? 'allow' : 'strict'}`
   let entry = inFlightGet.get(inflightKey)
   if (!entry) {
+    const controller = new AbortController()
     const created: InFlightEntry = {
       promise: Promise.resolve(),
       subscribers: 0,
       dispatched: false,
+      controller,
     }
     created.promise = enqueueRequest(
       async () => {
-        const res = await fetch(url, { headers: options?.headers, credentials: 'include' })
+        const res = await fetch(url, {
+          headers: options?.headers,
+          credentials: 'include',
+          signal: controller.signal,
+        })
         if (!res.ok) {
           throw new Error(`Request failed: ${res.status}`)
         }
@@ -663,7 +671,7 @@ export const getJson = async <T>(path: string, options?: FetchOptions): Promise<
         return parsed
       },
       options?.priority ?? 'normal',
-      undefined,
+      controller.signal,
       () => {
         created.dispatched = true
       },
@@ -672,6 +680,8 @@ export const getJson = async <T>(path: string, options?: FetchOptions): Promise<
         inFlightGet.delete(inflightKey)
       }
     })
+    // Prevent unhandled rejection if every subscriber aborts while queued/in-flight
+    created.promise.catch(() => undefined)
     entry = created
     inFlightGet.set(inflightKey, entry)
   }
@@ -688,10 +698,11 @@ export const getJson = async <T>(path: string, options?: FetchOptions): Promise<
       if (settled) return
       settled = true
       activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1)
-      if (activeEntry.subscribers <= 0 && !activeEntry.dispatched) {
+      if (activeEntry.subscribers <= 0) {
         if (inFlightGet.get(inflightKey) === activeEntry) {
           inFlightGet.delete(inflightKey)
         }
+        activeEntry.controller.abort()
         dropAbortedTasks()
       }
       reject(createAbortError())
@@ -824,6 +835,9 @@ export type RespPlayerInfoData = {
   group?: number[]
   group_list?: Array<{ id?: number; name?: string }>
   tab?: number
+  friend?: number
+  friend_type?: number
+  friendType?: number
 }
 
 export type RespPlayerInfo = {
@@ -1481,6 +1495,17 @@ export const fetchPlayerLabels = (params: { uid: number }, reqOpts?: RequestCont
     params: { touid: params.uid },
     allowBizError: true,
     ...reqOpts,
+  })
+
+/**
+ * Toggle friend status with another player (`POST /player/friend/toggle`).
+ * Live API returns `{ code: 0 }` (removed), `{ code: 1 }` (following/friend), or `{ code: 2 }` (mutual friend);
+ * negative codes indicate business errors (e.g. -1000 not logged in).
+ */
+export const togglePlayerFriend = (touid: number) =>
+  postForm<{ code: number }>('/player/friend/toggle', {
+    body: { touid },
+    allowBizError: true,
   })
 
 export const fetchPlayerAchievements = (

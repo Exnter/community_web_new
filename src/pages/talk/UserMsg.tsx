@@ -528,6 +528,8 @@ export default function UserMsg() {
                       <AvatarImage
                         src={item.avatar ? avatarUrl(item.avatar, uidVal || item.name, 64) : uidVal > 0 ? avatarUidUrl(uidVal) : undefined}
                         seed={uidVal || item.name}
+                        ringUid={uidVal}
+                        showRing
                         alt={item.name ?? ''}
                         width={40}
                         height={40}
@@ -629,6 +631,8 @@ export default function UserMsg() {
                     <AvatarImage
                       src={item.avatar ? avatarUrl(item.avatar, uidVal || item.name, 64) : uidVal > 0 ? avatarUidUrl(uidVal) : undefined}
                       seed={uidVal || item.name}
+                      ringUid={uidVal}
+                      showRing
                       alt={item.name ?? ''}
                       width={40}
                       height={40}

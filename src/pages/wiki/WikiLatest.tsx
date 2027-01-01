@@ -10,6 +10,7 @@ import { num } from '../../utils/data'
 import { listOf } from '../../utils/response'
 import { sanitizeHref } from '../../utils/security'
 import { vt } from '../../utils/v3Text'
+import { localizePlayerActivity } from '../../utils/serverText'
 import { useFeatureFlag } from '../../config/features'
 import AvatarImage from '../../components/AvatarImage'
 import { changeKeyOf, nameOf, uidOf, type ChangeItem } from './wikiChangeModel'
@@ -80,16 +81,19 @@ export default function WikiLatest() {
               const linkHref =
                 sanitizeHref(it.link, { allowExternal: false, allowHash: false })?.href ?? '#'
               const rawMsg = String(it.msg || linkHref).trim()
-              const displayMsg =
+              const strippedMsg =
                 editorName && rawMsg.startsWith(`${editorName} `)
                   ? rawMsg.slice(editorName.length).trimStart()
                   : rawMsg
+              const displayMsg = localizePlayerActivity(lang, strippedMsg)
               return (
                 <div className="v3-row-card" key={changeKeyOf(it, i)}>
                   <Link href={editorUid > 0 ? `/accounts/user/${editorUid}` : '#'}>
                     <AvatarImage
                       src={avatarUidUrl(editorUid)}
                       seed={editorUid || editorName}
+                      ringUid={editorUid}
+                      showRing
                       alt={editorName}
                       width={34}
                       height={34}

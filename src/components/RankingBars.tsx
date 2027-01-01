@@ -275,6 +275,8 @@ export function RankingBars({
                             : undefined
                       }
                       seed={uid || displayName}
+                      ringUid={uid}
+                      showRing
                       alt={displayName}
                       className={`avatar-img ${isTop3 ? 'avatar-lg' : 'avatar-sm'}`}
                       width={isTop3 ? 52 : 28}

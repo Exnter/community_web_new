@@ -218,6 +218,8 @@ export default function Notify() {
                   <AvatarImage
                     src={avatarUidUrl(senderId)}
                     seed={senderId || senderName}
+                    ringUid={senderId}
+                    showRing
                     alt={senderName}
                     width={38}
                     height={38}

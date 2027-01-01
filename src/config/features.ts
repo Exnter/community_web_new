@@ -91,6 +91,23 @@ export const FEATURES = {
    * - Connected to live `GET /player/dan?touid=<uid>` and `/player/info` `showDanCertification`.
    */
   danCertification: true,
+
+  /**
+   * [HIDDEN — awaiting upstream backend profile-layout persistence]
+   * Customizable player profile module ordering & visibility (`src/utils/profileLayout.ts`,
+   * `src/components/ProfileModuleManager.tsx`, `PlayerEditPage.tsx` & `PlayerPage.tsx`).
+   *
+   * - Upstream status: `/player/info` does not yet persist `profileLayout` JSON across
+   *   devices/visitors; on dev branches this flag is enabled via DEV overrides and stored
+   *   in browser localStorage keyed by UID.
+   * - Required backend contract:
+   *     - `GET /player/info` returns optional `profileLayout?: { version: 1; modules: Array<{ id: string; visible: boolean }> }`
+   *     - `POST /player/info` accepts optional `profileLayout` JSON string.
+   * - How to enable:
+   *     Set `VITE_ENABLE_PROFILE_MODULE_LAYOUT=1` or flip default to `true` here once
+   *     backend persistence lands, and pass `info?.profileLayout` to `useProfileLayout`.
+   */
+  profileModuleLayout: readEnvFlag('VITE_ENABLE_PROFILE_MODULE_LAYOUT'),
 } as const
 
 export type FeatureFlagKey = keyof typeof FEATURES

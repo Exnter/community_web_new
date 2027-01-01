@@ -365,6 +365,8 @@ export function SearchPage() {
                     <AvatarImage
                       src={avatarUidUrl(item.uid)}
                       seed={item.uid}
+                      ringUid={item.uid}
+                      showRing
                       alt={item.username}
                       className="avatar-img avatar-sm"
                       width={28}

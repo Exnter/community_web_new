@@ -349,9 +349,17 @@
 }
 
 /* Friend / Player Grid Cards */
+.v3-friend-search {
+  inline-size: min(280px, 100%);
+}
+.v3-friend-search .clarity-field-control {
+  min-block-size: 38px;
+  padding-block: 6px;
+  border-radius: var(--r-pill);
+}
 .v3-player-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: 12px;
 }
 .v3-player-tile {
@@ -372,7 +380,7 @@
 .v3-player-tile-link {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-inline-size: 0;
   flex: 1;
   text-decoration: none;
@@ -386,9 +394,42 @@
   border-radius: inherit;
 }
 .v3-player-tile > .btn-white,
-.v3-player-tile > button {
+.v3-player-tile > button,
+.v3-friend-actions {
   position: relative;
   z-index: 2;
+}
+.v3-friend-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.v3-friend-remove-btn {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 30px;
+  block-size: 30px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--ink-400);
+}
+.v3-friend-remove-btn:hover:not(:disabled) {
+  color: var(--danger-ink);
+  background: var(--danger-bg);
+}
+.v3-player-tile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+  flex: 1;
+}
+.v3-player-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
 }
 .v3-player-tile-name {
   font-size: 14px;
@@ -396,6 +437,20 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.v3-player-tile-name.is-red-name {
+  color: #ef6666;
+}
+.v3-player-tile-sub {
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+.v3-friend-mutual-pill {
+  flex: none;
+  font-size: 10.5px;
+  padding: 1px 7px;
+  background: var(--mist-row);
+  color: var(--brand-600);
 }
 
 /* Store & Item Cards */

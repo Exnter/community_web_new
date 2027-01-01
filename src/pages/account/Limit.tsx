@@ -104,6 +104,8 @@ export default function Limit() {
                             <AvatarImage
                               src={avatarUidUrl(uid)}
                               seed={uid}
+                              ringUid={uid}
+                              showRing
                               alt={name}
                               width={30}
                               height={30}

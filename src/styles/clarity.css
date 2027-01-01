@@ -1337,7 +1337,7 @@ img { display: block; max-inline-size: 100%; }
 .notify-item.pm-pop-item {
   grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
-  gap: 11px;
+  gap: 13px;
 }
 .notify-item.pm-pop-item .avatar-img {
   inline-size: 36px;
@@ -1533,6 +1533,36 @@ img { display: block; max-inline-size: 100%; }
 .avatar-md { inline-size: 38px; block-size: 38px; }
 .avatar-lg { inline-size: 52px; block-size: 52px; }
 .avatar-xl { inline-size: 72px; block-size: 72px; }
+
+.avatar-ring-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  overflow: visible;
+  line-height: 0;
+  vertical-align: middle;
+}
+.avatar-ring-wrap > .avatar-img {
+  display: block;
+}
+.avatar-ring-overlay {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 136%;
+  block-size: 136%;
+  max-inline-size: none;
+  max-block-size: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+  object-fit: contain;
+}
+.user-pill .avatar-ring-wrap.has-ring {
+  margin-inline-end: 2px;
+}
 
 /* ==========================================================================
    Main Centered Portal Column (Open Whitespace — Zero Vertical Side Borders)
@@ -3506,7 +3536,7 @@ img { display: block; max-inline-size: 100%; }
 .table-player-cell {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   min-inline-size: 0;
 }
 .table-player-cell > a,
@@ -3514,6 +3544,15 @@ img { display: block; max-inline-size: 100%; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.table-player-cell > .avatar-ring-wrap {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  flex: none;
+}
+.table-player-cell > .avatar-ring-wrap.has-ring {
+  margin-inline-end: 2px;
 }
 /* Hovering anywhere on a ranking row illuminates special-colored player IDs in their name color;
    hovering directly on the player name link restores the standard link hover highlight */

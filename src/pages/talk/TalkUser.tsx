@@ -227,6 +227,8 @@ export default function TalkUser() {
                     <AvatarImage
                       src={avatarUidUrl(peerId)}
                       seed={peerId || peerName}
+                      ringUid={peerId}
+                      showRing
                       alt={peerName}
                       width={40}
                       height={40}
@@ -288,6 +290,8 @@ export default function TalkUser() {
                   <AvatarImage
                     src={avatarUidUrl(peerId)}
                     seed={peerId || peerName}
+                    ringUid={peerId}
+                    showRing
                     alt={peerName}
                     width={40}
                     height={40}
